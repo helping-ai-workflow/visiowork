@@ -39,13 +39,18 @@ and reports every defect that must not reach the user. Each rule here comes from
   D019 net spacing (error / warn): two different nets' parallel wires closer than 0.05 in (one doubled wire) / 0.1 in.
   D020 arrow time (error): an arrow end drawn more than 0.02 in away from its mark time (Shape Data T0 / T1: the node's cell start, or
        an exact `marks` time inside the cell), or glued to a cell that does not hold that time.
-  D021 label attachment (error): a span label outside the vertical extent of its span's rows (unless joined to it by a leader), or more
-       than 0.3 in beside the span; an arrow label more than 0.25 in from its arrow, or inside a span holding neither of its ends.
+  D021 label attachment (error): a span label outside the vertical extent of its span's rows (unless placed right above / below them,
+       Shape Data LabelAt, or joined to it by a leader), centred outside its span's time range, or running more than 0.15 in past
+       either end of the span over a row whose lane changes value there; an arrow label more than 0.25 in from its arrow, or inside a
+       span holding neither of its ends.
   D022 ruler (warn): a diagram with exact times (run lanes / a VCD window) and a time base but no ns ruler (unless built with it off).
   D023 arrows read as waveform (error / warn): a level leg within 0.06 in of a trace for over 0.3 in, a vertical leg within 0.03 in of
        another lane's edge (errors); a level leg inside a lane's level band within 0.12 in of its trace for over 0.3 in, a vertical leg
        within 0.05 in of a trace's edge, an arrow in a lane trace's colour (warn).
   D024 span z-order (error): a span drawn in front of a waveform cell it covers.
+  D025 hidden label (error): a span label under the fill of another span drawn in front of it.
+  D026 span rows (error): a span whose stored box does not cover exactly the rows of its lanes (Shape Data Lanes), or a reset span
+       widened over more than one clock-domain group.
   D009 causality (error): in a span that marks a reset (it covers a reset lane), no other lane (clocks aside) changes after the span
        starts but before the reset lane's edge in it (a response drawn before its cause).
 
@@ -804,8 +809,67 @@ def d024(doc) -> list:
     return out
 
 
+ROW_TOL = 0.02           # D026: inches a span's stored box may differ from its lanes' rows
+
+
+def _lane_paths(p) -> dict:
+    """{lane path ("<group>/.../<lane>", as `wave import` records it): [row (y0, y1)]} of every live lane on the page (a path repeats
+    when two diagrams hold the same lanes)."""
+    from visiowork.wave import struct as st
+    out: dict = {}
+    for d in st.diagrams(p):
+        for ln in st.live_lanes(p, d):
+            try:
+                g = json.loads(ln.data.get("Group") or "[]")
+            except ValueError:
+                g = []
+            b = ln.bbox()
+            out.setdefault("/".join([*g, ln.data.get("Lane") or st.lane_name(p, ln)]), []).append((b[1], b[3]))
+    return out
+
+
+def d026(doc) -> list:
+    """A span whose stored box does not cover exactly the rows of its lanes (error): `wave import` records the lanes a span covers
+    (Shape Data Lanes, group-qualified); its box (the glued ends as stored) must run from the top of the first to the bottom of the last
+    (a span glued to the block's first and last lanes shades every lane of the block). A span widened to a reset's domain (Widened = 1)
+    must stay inside one clock-domain group."""
+    out = []
+    for p in doc.pages:
+        rows = None
+        for s in p.shapes.values():
+            if s.master != "WaveSpan" or not s.data.get("Lanes"):
+                continue
+            r = _span_rect(s)
+            try:
+                lanes = json.loads(s.data["Lanes"])
+            except ValueError:
+                continue
+            if r is None or not lanes:
+                continue
+            rows = rows if rows is not None else _lane_paths(p)
+            name = s.data.get("Label") or s.id
+            # the lanes' rows in the diagram the span sits in (the copy whose rows overlap the box, when two diagrams share lane paths)
+            cand = [rows.get(x, []) for x in lanes]
+            if not all(cand):
+                out.append(_v(f"span {name!r} names lane(s) {', '.join(repr(x) for x, c in zip(lanes, cand) if not c)} that the page "
+                              "does not draw", [s.id], p.index))
+                continue
+            near = [min(c, key=lambda y: abs((y[0] + y[1]) / 2 - (r[1] + r[3]) / 2)) for c in cand]
+            y0, y1 = min(y[0] for y in near), max(y[1] for y in near)
+            if abs(r[1] - y0) > ROW_TOL or abs(r[3] - y1) > ROW_TOL:
+                out.append(_v(f"span {name!r} covers {r[1]:.2f}..{r[3]:.2f} in but its lanes ({', '.join(lanes)}) are the rows "
+                              f"{y0:.2f}..{y1:.2f} in: it shades lanes that are not its own; glue its ends to its own lanes' cells",
+                              [s.id], p.index))
+            elif str(s.data.get("Widened", "")).strip() in ("1", "1.0") and len({x.rpartition("/")[0] for x in lanes}) > 1:
+                out.append(_v(f"span {name!r} is a reset span widened over {len({x.rpartition('/')[0] for x in lanes})} groups "
+                              f"({', '.join(sorted({x.rpartition('/')[0] for x in lanes}))}): a reset covers its own clock-domain group only",
+                              [s.id], p.index))
+    return out
+
+
 EDGE_LABEL_NEAR = 0.25   # D021: inches an arrow label may sit from its own arrow
-SPAN_BESIDE = 0.3        # D021: inches a span label beside its span may sit from it (build.BESIDE_GAP)
+SPAN_OVERHANG = 0.15     # D021: inches a span label may run past either end of its span over a row whose lane changes value there
+SPAN_ADJ = 0.15          # D021: inches between a span's rows and a label placed right above / below them (Shape Data LabelAt)
 
 
 def _box_pt_dist(box, q) -> float:
@@ -827,8 +891,10 @@ def _scene(src, p):
 
 def d021(doc, src) -> list:
     """A span label not attached to its span (error): its box leaves the vertical extent of the span's own rows (it reads as a note
-    on another lane: a reset label on another group's lane) unless a leader line (Role WaveLeader) joins it to the span, or it sits
-    more than SPAN_BESIDE beside the span. An arrow label farther than EDGE_LABEL_NEAR from its own arrow, or drawn inside a span that
+    on another lane: a reset label on another group's lane) unless `wave import` placed it right above / below them (Shape Data LabelAt)
+    or a leader line (Role WaveLeader) joins it to the span; its centre lies outside the span's time range (the x axis is time: a label
+    beside its span reads as a note on another time), or it runs more than SPAN_OVERHANG past either end of the span over a row whose
+    lane changes value there. An arrow label farther than EDGE_LABEL_NEAR from its own arrow, or drawn inside a span that
     holds neither of the arrow's ends, likewise. Judged where the stored cells put the labels."""
     from visiowork.wave import struct as st
     out = []
@@ -842,6 +908,9 @@ def d021(doc, src) -> list:
         leaders = [(_f(x.data.get("X0"), 0), _f(x.data.get("Y0"), 0), _f(x.data.get("X1"), 0), _f(x.data.get("Y1"), 0))
                    for x in p.shapes.values() if x.data.get("Role") == "WaveLeader"]
         spans = {x.id: _span_rect(x) for x in p.shapes.values() if x.master == "WaveSpan"}
+        lane_rows = [y for ys in _lane_paths(p).values() for y in ys]
+        edges = [(a, b) for i in sc.items if i.get("k") == "poly" and i.get("tag") in ("cell", "bus", "lead")
+                 for a, b in zip(i["pts"], i["pts"][1:]) if abs(a[1] - b[1]) > 1e-6]
         for t in sc.items:
             if t.get("k") != "text" or "box" not in t or t.get("sid") is None:
                 continue
@@ -855,13 +924,35 @@ def d021(doc, src) -> list:
                     _box_pt_dist(bx, (q[0], q[1])) <= 0.03 and _box_pt_dist(r, (q[2], q[3])) <= 0.03 for q in leaders)
                 if joined:
                     continue
-                if bx[1] < r[1] - 0.01 or bx[3] > r[3] + 0.01:
+                at = str(s.data.get("LabelAt", "")).strip()
+                if at == "above":
+                    rows_ok = r[3] - 0.01 <= bx[1] <= r[3] + SPAN_ADJ
+                elif at == "below":
+                    rows_ok = r[1] - SPAN_ADJ <= bx[3] <= r[1] + 0.01
+                else:
+                    rows_ok = bx[1] >= r[1] - 0.01 and bx[3] <= r[3] + 0.01
+                if not rows_ok:
+                    where = {"above": "right above its span's rows", "below": "right below its span's rows"}.get(at, "inside its span's rows")
                     out.append(_v(f"span label {name!r} is drawn outside its span's rows ({bx[1]:.2f}..{bx[3]:.2f} in, the span's rows "
-                                  f"{r[1]:.2f}..{r[3]:.2f} in): it reads as a note on another lane; put it inside or beside the span in its "
-                                  "own rows, or join it with a leader", [t["sid"]], p.index))
-                elif bx[2] < r[0] - SPAN_BESIDE - 0.02 or bx[0] > r[2] + SPAN_BESIDE + 0.02:
-                    out.append(_v(f"span label {name!r} is drawn away from its span ({bx[0]:.2f}..{bx[2]:.2f} in, the span "
-                                  f"{r[0]:.2f}..{r[2]:.2f} in): put it inside the span or right beside it", [t["sid"]], p.index))
+                                  f"{r[1]:.2f}..{r[3]:.2f} in; placed {where}): it reads as a note on another lane; put it inside the "
+                                  "span, centred right above / below it, or join it with a leader", [t["sid"]], p.index))
+                    continue
+                xc = (bx[0] + bx[2]) / 2
+                if not r[0] - 0.005 <= xc <= r[2] + 0.005:
+                    out.append(_v(f"span label {name!r} is centred at x {xc:.2f} in, outside its span's time range ({r[0]:.2f}..{r[2]:.2f} "
+                                  "in): the x axis is time, so it reads as a note on another time; centre it on its span (wrap it, or "
+                                  "put it above / below the span)", [t["sid"]], p.index))
+                    continue
+                if bx[0] < r[0] - SPAN_OVERHANG or bx[2] > r[2] + SPAN_OVERHANG:
+                    band = [y for y in lane_rows if min(bx[3], y[1]) - max(bx[1], y[0]) > 0.005]
+                    ya, yb = min((y[0] for y in band), default=bx[1]), max((y[1] for y in band), default=bx[3])
+                    hit = [a[0] for a, b in edges if min(a[1], b[1]) < yb and max(a[1], b[1]) > ya
+                           and ((bx[0] < a[0] < r[0] - 1e-6) or (r[2] + 1e-6 < a[0] < bx[2]))]
+                    if hit:
+                        out.append(_v(f"span label {name!r} runs {max(r[0] - bx[0], bx[2] - r[2]):.2f} in past its span "
+                                      f"({bx[0]:.2f}..{bx[2]:.2f} in, the span {r[0]:.2f}..{r[2]:.2f} in) over a row whose lane changes "
+                                      f"value there (x {hit[0]:.2f} in): it reads as a note on that change; keep it within "
+                                      f"{SPAN_OVERHANG:g} in of the span's ends", [t["sid"]], p.index))
             elif t.get("tag") == "txt_edge" and len(paths.get(t["sid"]) or []) >= 2:
                 pts = paths[t["sid"]]
                 d = min(_box_seg_dist(bx, a, b) for a, b in zip(pts, pts[1:]))
@@ -875,6 +966,37 @@ def d021(doc, src) -> list:
                         out.append(_v(f"arrow label {name!r} is drawn inside span {p.shapes[sid].data.get('Label') or sid!r}, which is not "
                                       "the arrow's: it reads as that span's note; keep it next to its arrow, outside the span",
                                       [t["sid"], sid], p.index))
+    return out
+
+
+def d025(doc, src) -> list:
+    """A span label hidden under another span's fill (error): a span's label is its own text, drawn with the span; a span drawn in front
+    of it (later in page order) whose box overlaps the label tints or hides it (a reset label half covered by a span drawn after it at
+    the same time). Judged where the stored cells put the labels."""
+    from visiowork.wave import struct as st
+    out = []
+    for p in doc.pages:
+        if not st.diagrams(p):
+            continue
+        spans = [x for x in p.shapes.values() if x.master == "WaveSpan"]
+        if len(spans) < 2:
+            continue
+        sc = _scene(src, p)
+        if sc is None:
+            continue
+        z = {sid: k for k, sid in enumerate(p.shapes)}
+        rects = {x.id: _span_rect(x) for x in spans}
+        for t in sc.items:
+            if t.get("k") != "text" or t.get("tag") != "txt_span" or "box" not in t or t.get("sid") not in z:
+                continue
+            bx = t["box"]
+            over = [o for o in spans if o.id != t["sid"] and z[o.id] > z[t["sid"]] and rects[o.id] is not None
+                    and min(bx[2], rects[o.id][2]) - max(bx[0], rects[o.id][0]) > 0.01
+                    and min(bx[3], rects[o.id][3]) - max(bx[1], rects[o.id][1]) > 0.01]
+            if over:
+                out.append(_v(f"span label {t.get('label') or t['s']!r} is covered by the fill of span(s) "
+                              f"{', '.join(repr(o.data.get('Label') or o.id) for o in over)} drawn in front of it: move the label off them",
+                              [t["sid"]] + [o.id for o in over], p.index))
     return out
 
 
@@ -1486,7 +1608,8 @@ def check(path, vcd_root=None, vcd=None) -> Report:
                         ("D004", d004(doc, str(path))), ("D005", d005(path)), ("D006", d006(doc)), ("D007", d007(doc)),
                         ("D008", d008(doc, path, vcd_root, vcd)), ("D009", d009(doc)), ("D010", d010(doc)), ("D011", d011(doc, str(path))),
                         ("D012", d012(doc)), ("D013", d013(doc)), ("D014", d014(doc, str(path))), ("D015", d015(doc)), ("D016", d016(doc)), ("D017", d017(path)), ("D018", d018(doc)), ("D019", d019(doc)), ("D020", d020(doc)),
-                        ("D021", d021(doc, str(path))), ("D022", d022(doc)), ("D023", d023(doc, str(path))), ("D024", d024(doc))):
+                        ("D021", d021(doc, str(path))), ("D022", d022(doc)), ("D023", d023(doc, str(path))), ("D024", d024(doc)),
+                        ("D025", d025(doc, str(path))), ("D026", d026(doc))):
         for v in viols:
             v.rule = rule
             v.severity = getattr(v, "severity", None) or "error"

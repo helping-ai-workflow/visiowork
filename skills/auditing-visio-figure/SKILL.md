@@ -43,10 +43,12 @@ Prerequisite: `using-visiowork`.
 - **D018 dropped arrows:** an edge of the source that the page does not draw (its node is on no cell).
 - **D019 net spacing:** two different nets' parallel wires closer than 0.05 in (error) or 0.1 in (warning).
 - **D020 arrow time:** an arrow end drawn more than 0.02 in away from its mark time (the node cell's start, or a lane `marks` time inside the cell).
-- **D021 label attachment:** a span label outside the vertical extent of its span's own rows (unless joined to the span by a leader line), or more than 0.3 in beside the span; an arrow label more than 0.25 in from its arrow, or inside a span that holds neither of its ends.
+- **D021 label attachment:** a span label outside the vertical extent of its span's own rows (unless `wave import` placed it centred right above / below them, Shape Data `LabelAt`, or a leader line joins it to the span); a span label centred outside its span's time range (the x axis is time: a label beside its span reads as a note on another time), or running more than 0.15 in past either end of the span over a row whose lane changes value there; an arrow label more than 0.25 in from its arrow, or inside a span that holds neither of its ends.
 - **D022 ruler** (warning): a diagram with exact times (run lanes or a VCD window) and `unit_ns` but no ns ruler under it (unless built with `--ruler off`).
 - **D023 arrows read as waveform:** a level leg within 0.06 in of a trace for over 0.3 in, or a vertical leg within 0.03 in of another lane's edge (errors); a level leg inside a lane's level band within 0.12 in of its trace for over 0.3 in, a vertical leg within 0.05 in of a trace's edge, or an arrow in a lane trace's colour (warnings).
 - **D024 span z-order:** a span drawn in front of a waveform cell it covers.
+- **D025 hidden label:** a span label under the fill of another span drawn in front of it.
+- **D026 span rows:** a span whose stored box does not cover exactly the rows of its lanes (Shape Data `Lanes`), or a reset span widened over more than one clock-domain group.
 - **D016 page fit** (warning): the figure uses less than 60% of the page's width or height.
 - **D007 pages:** every page named, and names unique. Two pages with the same title is an error; a page without a title is a warning.
 

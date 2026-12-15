@@ -250,7 +250,9 @@ def _pin_cells(xp: str, yp: str, c: str, sn: str, w: float, h: float, size: Opti
             "Char.Size": f"{_num(round(label_font() if size is None else size, 2))} pt"}
 
 
-BESIDE_GAP = 0.3                  # inches: a span label beside its span is at most this far from the span's end
+SPAN_OVERHANG = 0.1               # inches a span label may run past either end of its span (D021 allows 0.15 over a changing row)
+SPAN_CENTRE = 0.03                # inches a span label placed above / below its span may sit off the span's centre
+SPAN_ADJ = 0.14                   # inches between a span's rows and a label placed right above / below them (D021: check.SPAN_ADJ)
 LEADER_REACH = 1.0                # inches: how far from its span a label joined by a leader may sit
 
 
@@ -478,6 +480,13 @@ def _mark_cell(lane: Lane, t: float) -> int:
         if a - 1e-9 <= t < b:
             return k
     return 0 if t < sp[0][0] else len(sp) - 1
+
+
+def _cp_name(prefix: str, t: float) -> str:
+    """A connection-point row name for time t: the formula `Connections.<name>.X` refers to it, so the name holds letters, digits and
+    `_` only (t = 200.5 is `nd200_5`; a `.` in the name made Visio read `Connections.nd200.5.X`, which names no row: the glued end fell
+    to the page origin)."""
+    return prefix + _num(round(t, 6)).replace("-", "m").replace(".", "_")
 
 
 def _mark_fraction(lane: Lane, ci: int, t: float) -> float:
@@ -843,7 +852,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         """The cell's connection point at time t, mid-row (an arrow end): `nd` at the cell's start, else one at that fraction."""
         ref = cell_ref(li, ci)
         f = _mark_fraction(doc.lanes[li], ci, t)
-        name = NODE_CP if abs(f) < 1e-9 else f"nd{_num(round(t, 6))}"
+        name = NODE_CP if abs(f) < 1e-9 else _cp_name("nd", t)
         if (li, ci, name) not in node_cps:
             node_cps[(li, ci, name)] = True
             o.add("cp_add", shape=ref, name=name, fx=round(f, 6), fy=0.5)
@@ -877,14 +886,22 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
     def blocked(box) -> bool:
         return any(_seg_box(a, b, box) for pts in obstacles for a, b in zip(pts, pts[1:]))
 
-    def span_label(s, idx, own_only: bool = False):
-        """(drop kwargs, extra Shape Data, leader) of span s's label, on the span's OWN rows (on the free side of a flat trace, clear of
-        the other labels and of every arrow, never in the lane-name column), at the page's one span-label size: inside the span (one
-        line, else two), else beside it in its rows (horizontally adjacent, running past the span only where the row is flat: no edge
-        under it), else in the nearest free spot joined to the span by a short leader line (Shape Data Leader = 1), else centred on
-        the span's rows. Placed before the arrows' labels. `leader`: (x0, depth0, x1, depth1) of the leader line, or None.
-        `own_only`: None when the label finds no room inside / beside the span (every span gets its own rows before any leader is
-        placed: a leader label never takes another span's only room)."""
+    # z order of the spans: the widest at the back (see below), so a span is covered by every span after it in `order`; a label is the
+    # span's own text, drawn with its span: it stays off the box of every span drawn in front of its own
+    order = sorted(zip(doc.spans, span_idx), key=lambda x: -(0 if not x[1] else
+                                                              (x[0].end - x[0].start) * (max(x[1]) - min(x[1]) + 1)))
+    front: dict = {}
+    for k_, (s_, i_) in enumerate(order):
+        front[id(s_)] = [(o_.start * unit_in, min(j_) * pitch, o_.end * unit_in, (max(j_) + 1) * pitch) for o_, j_ in order[k_ + 1:] if j_]
+
+    def span_label(s, idx, stage: int):
+        """(drop kwargs, extra Shape Data, leader) of span s's label, at the page's one span-label size, clear of the other labels, of
+        every arrow, of the lane-name column and of every span drawn in front of s (its fill would cover the label). The x axis is time:
+        the label stays over the span's own time range, centred on it, never moved sideways. Stage 1: inside the span's rows, on the free
+        side of a flat trace, at most SPAN_OVERHANG past either end (one line, else two). Stage 2: centred right above or below the span's
+        rows (Shape Data LabelAt), over flat stretches. Stage 3: the nearest free spot joined to the span by a short leader line
+        (Leader = 1), else centred on the span in its rows (D014 may warn). None when the stage finds no spot (every span gets its own
+        rows before any label takes a neighbour's row or a leader). `leader`: (x0, depth0, x1, depth1) of the leader line, or None."""
         lo, hi = min(idx), max(idx)
         top = doc.lanes[lo]
         k0, f0 = _cell_at(top, s.start, False)
@@ -893,40 +910,61 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         if not s.label:
             return {}, {}, None
         x0s, x1s = s.start * unit_in, s.end * unit_in
+        xm = (x0s + x1s) / 2
         y0s, y1s = lo * pitch, (hi + 1) * pitch
         rows = list(range(lo, hi + 1))
         size = span_pt
-        pref = ((x0s + x1s) / 2, (y0s + y1s) / 2)
+        pref = (xm, (y0s + y1s) / 2)
+        covers = front.get(id(s), [])
 
-        def own(box):                     # inside the span's rows, right of the lane-name column
-            return box[1] >= y0s - 1e-6 and box[3] <= y1s + 1e-6 and box[0] >= LABEL_CLEAR - 1e-6
+        def avoid(box):
+            return blocked(box) or any(box[0] < r[2] - 0.005 and r[0] < box[2] - 0.005 and box[1] < r[3] - 0.005 and r[1] < box[3] - 0.005
+                                       for r in covers)
 
-        def beside(box):                  # ... and over or right next to the span
-            return own(box) and box[0] <= x1s + BESIDE_GAP + 1e-6 and box[2] >= x0s - BESIDE_GAP - 1e-6
-        free, lines_n, leader = None, 1, None
+        def within(box):                  # over the span's time range (a small overhang), right of the lane-name column
+            return box[0] >= max(x0s - SPAN_OVERHANG, LABEL_CLEAR) - 1e-6 and box[2] <= x1s + SPAN_OVERHANG + 1e-6
+
+        def own(box):                     # ... and inside the span's rows
+            return within(box) and box[1] >= y0s - 1e-6 and box[3] <= y1s + 1e-6
+        free, lines_n, leader, at = None, 1, None, ""
+        reach = SPAN_OVERHANG / unit_in
         for n_ in (1, 2):
-            free = _free_spot(doc, rows, s.start, s.end, pref, s.label, unit_in, pitch, label_boxes, avoid=blocked, size=size,
-                              lines=n_, ok=own, clip=(y0s, y1s))
+            free = _free_spot(doc, rows, max(s.start - reach, 0.0), s.end + reach, pref, s.label, unit_in, pitch, label_boxes,
+                              avoid=avoid, size=size, lines=n_, ok=own, clip=(y0s, y1s))
             if free is not None:
                 lines_n = n_
                 break
-        if free is None:
-            for n_ in (1, 2):
-                reach = (_label_wh(s.label, size, n_)[0] + BESIDE_GAP + LABEL_CLEAR) / unit_in
-                free = _free_spot(doc, rows, max(s.start - reach, 0.0), s.end + reach, pref, s.label, unit_in, pitch, label_boxes,
-                                  avoid=blocked, size=size, lines=n_, ok=beside, clip=(y0s, y1s))
-                if free is not None:
-                    lines_n = n_
-                    break
-        if free is None and own_only:
+        if free is None and stage >= 2:
+            # centred right above / below the span's rows (same time range: never moved sideways), over flat stretches of that row
+            cands = []
+            for side, near_, clip_, py in (("above", [lo - 1, lo], (y0s - pitch, y0s), lambda h: y0s - h / 2),
+                                           ("below", [hi, hi + 1], (y1s, y1s + pitch), lambda h: y1s + h / 2)):
+                if not (0 <= near_[0] and near_[-1] < len(doc.lanes)):
+                    continue
+                for n_ in (1, 2):
+                    w_, h_ = _label_wh(s.label, size, n_)
+
+                    def ok(box, side=side, w_=w_):
+                        if abs((box[0] + box[2]) / 2 - xm) > SPAN_CENTRE + 1e-6 or box[0] < LABEL_CLEAR - 1e-6:
+                            return False
+                        return y0s - SPAN_ADJ <= box[3] <= y0s + 1e-6 if side == "above" else y1s - 1e-6 <= box[1] <= y1s + SPAN_ADJ
+                    half = (w_ / 2 + LABEL_CLEAR + SPAN_CENTRE) / unit_in
+                    got = _free_spot(doc, near_, max(xm / unit_in - half, 0.0), xm / unit_in + half, (xm, py(h_)), s.label, unit_in,
+                                     pitch, label_boxes, avoid=avoid, size=size, lines=n_, ok=ok, clip=clip_)
+                    if got is not None:
+                        cands.append((abs(got[1] - py(h_)) + (0.5 if n_ == 2 else 0.0), side, n_, got))
+                        break
+            if cands:
+                _, at, lines_n, free = min(cands, key=lambda c: c[0])
+        if free is None and stage < 3:
             return None
-        for far, more in ((LEADER_REACH, 2), (2 * LEADER_REACH, 3)):   # no room in its rows: the nearest free spot, with a leader
+        for far, more in ((LEADER_REACH, 2), (2 * LEADER_REACH, 3)):   # no room in or next to its rows: the nearest free spot, a leader
             if free is not None:
                 break
             reach = (_label_wh(s.label, size)[0] + far) / unit_in
             near = [k for k in range(lo - more, hi + more + 1) if 0 <= k < len(doc.lanes)]
             free = _free_spot(doc, near, max(s.start - reach, 0.0), s.end + reach, (pref[0], y0s), s.label, unit_in, pitch,
-                              label_boxes, avoid=blocked, size=size, ok=lambda b: b[0] >= LABEL_CLEAR - 1e-6,
+                              label_boxes, avoid=avoid, size=size, ok=lambda b: b[0] >= LABEL_CLEAR - 1e-6,
                               max_dx=_label_wh(s.label, size)[0] / 2 + (x1s - x0s) / 2 + far)
             if free is not None:
                 bx = free[2]
@@ -934,41 +972,36 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                 ins = min(0.1, (bx[2] - bx[0]) / 2)     # the label's nearest point to it (well inside its width: text widths vary)
                 sx, sy = min(max(tx, bx[0] + ins), bx[2] - ins), min(max(ty, bx[1]), bx[3])
                 leader = (sx, sy, tx, ty)
-        if free is None:                  # nowhere free: in its rows over its traces (D014 warns), clear of the other labels and arrows
+        if free is None:                  # nowhere free: centred on the span in its rows, over its traces (D014 warns)
             w_, h_ = _label_wh(s.label, size)
-            cx0 = max((x0s + x1s) / 2, LABEL_CLEAR + w_ / 2)
+            xc = max(xm, LABEL_CLEAR + w_ / 2)
             ycs = [(y0s + y1s) / 2] + [y for k in rows for y in ((k + 0.5) * pitch, k * pitch + h_ / 2, (k + 1) * pitch - h_ / 2)]
             ycs = [y for y in dict.fromkeys(ycs) if y0s - 1e-6 <= y - h_ / 2 and y + h_ / 2 <= y1s + 1e-6] or [(y0s + y1s) / 2]
-            cands = [(cx0 + d * sgn, y) for d in [i * 0.05 for i in range(0, 200)] for sgn in (1, -1) for y in ycs
-                     if cx0 + d * sgn - w_ / 2 >= LABEL_CLEAR - 1e-6 and cx0 + d * sgn - w_ / 2 <= x1s + BESIDE_GAP
-                     and cx0 + d * sgn + w_ / 2 >= x0s - BESIDE_GAP]
 
             def clear_of(box):
                 ap = (box[0] - LABEL_GAP, box[1] - LABEL_CLEAR, box[2] + LABEL_GAP, box[3] + LABEL_CLEAR)
                 return not any(ap[0] < q[2] and q[0] < ap[2] and ap[1] < q[3] and q[1] < ap[3] for q in label_boxes) and \
-                    not blocked(box)
-            xc, yc = next(((x, y) for x, y in cands if clear_of((x - w_ / 2, y - h_ / 2, x + w_ / 2, y + h_ / 2))), (cx0, ycs[0]))
+                    not avoid(box)
+            yc = next((y for y in ycs if clear_of((xc - w_ / 2, y - h_ / 2, xc + w_ / 2, y + h_ / 2))), ycs[0])
             free = (xc, yc, (xc - w_ / 2, yc - h_ / 2, xc + w_ / 2, yc + h_ / 2))
         xc, yc, box = free
         label_boxes.append(box)
         w_l, h_l = _label_wh(s.label, size, lines_n)
         kw = {"cells": _pin_cells(f"(BeginX{_sg(xc - t_b * unit_in)})", f"(BeginY{_sg(-(yc - lo * pitch))})", "User.C", "User.Sn",
                                   w_l, h_l, size)}
-        return kw, ({"Leader": "1"} if leader else {}), leader
+        return kw, ({"Leader": "1"} if leader else {"LabelAt": at} if at else {}), leader
 
-    order = sorted(zip(doc.spans, span_idx), key=lambda x: -(0 if not x[1] else
-                                                              (x[0].end - x[0].start) * (max(x[1]) - min(x[1]) + 1)))
     span_labels: dict = {}
-    later = []
-    for s_, idx_ in reversed(order):
-        if idx_ and doc.lanes[min(idx_)].cells and doc.lanes[max(idx_)].cells:
-            got = span_label(s_, idx_, own_only=True)
+    pending = [(s_, idx_) for s_, idx_ in reversed(order) if idx_ and doc.lanes[min(idx_)].cells and doc.lanes[max(idx_)].cells]
+    for stage in (1, 2, 3):
+        left = []
+        for s_, idx_ in pending:
+            got = span_label(s_, idx_, stage)
             if got is None:
-                later.append((s_, idx_))
+                left.append((s_, idx_))
             else:
                 span_labels[id(s_)] = got
-    for s_, idx_ in later:
-        span_labels[id(s_)] = span_label(s_, idx_)
+        pending = left
     ecol = edge_color(doc)
     erg = "RGB({},{},{})".format(*_rgb(ecol))
     span_rects = [(s_.start * unit_in, min(i_) * pitch, s_.end * unit_in, (max(i_) + 1) * pitch) for s_, i_ in zip(doc.spans, span_idx)
@@ -1026,7 +1059,9 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         # the cell when the diagram moves or re-flows); an end on a cell boundary keeps the cell corner (lt / rb), as before
         exact = (f0 != 0 and f0 < 1) or 0 < f1 < 1
         r, g, b = span_rgb(s.color)
-        data = {"Label": s.label, "Color": s.color}
+        # the lanes it covers (group-qualified), for `visiowork check` (D026: its stored box covers exactly their rows)
+        data = {"Label": s.label, "Color": s.color, "Lanes": json.dumps([lane_path(doc.lanes[i]) for i in idx], ensure_ascii=False),
+                **({"Widened": "1"} if s.widened else {})}
         if exact:
             data.update(Start=_num(s.start), End=_num(s.end))
         kw, extra, leader = span_labels.get(id(s), ({}, {}, None))
@@ -1038,10 +1073,10 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         b0, b1 = cell_ref(min(idx), k0), cell_ref(max(idx), k1)
         cp0, cp1 = "lt", "rb"
         if f0 != 0 and f0 < 1:          # inside the cell, or in the lane's lead left of its first cell (fx < 0)
-            cp0 = f"s{_num(s.start)}"
+            cp0 = _cp_name("s", s.start)
             o.add("cp_add", shape=b0, name=cp0, fx=round(f0, 6), fy=1)
         if 0 < f1 < 1:
-            cp1 = f"e{_num(s.end)}"
+            cp1 = _cp_name("e", s.end)
             o.add("cp_add", shape=b1, name=cp1, fx=round(f1, 6), fy=0)
         o.add("glue", connector=sp, end="begin", shape=b0, cp=cp0)
         o.add("glue", connector=sp, end="end", shape=b1, cp=cp1)
@@ -1214,7 +1249,8 @@ def _sub_doc(doc: WaveDoc, idx: list, first: bool, last: bool) -> WaveDoc:
     for sp in doc.spans:
         hit = [idx.index(i) for i in span_lane_index(doc, sp) if i in idx]
         if hit:
-            sub.spans.append(Span(span_lane_names(sub, min(hit), max(hit)), sp.start, sp.end, sp.label, sp.color, sp.exact))
+            sub.spans.append(Span(span_lane_names(sub, min(hit), max(hit)), sp.start, sp.end, sp.label, sp.color, sp.exact,
+                                  sp.widened))
     nodes = {c.node for ln in lanes for c in ln.cells if c.node} | {k for ln in lanes for k in ln.marks}
     sub.edges = [e for e in doc.edges if e.src_node in nodes and (not e.dst_node or e.dst_node in nodes)]
     return sub

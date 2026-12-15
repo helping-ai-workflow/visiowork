@@ -78,6 +78,7 @@ class Span:
     label: str
     color: str
     exact: bool = False  # True: cover exactly the named lanes (a reset-only span is not widened to its domain group)
+    widened: bool = False  # set by the house style: a reset-only span widened to its reset lane's clock-domain group
 
 
 @dataclass
