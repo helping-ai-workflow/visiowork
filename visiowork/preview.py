@@ -706,7 +706,11 @@ def _inst_name(sc: Scene, s, m: str, inst: str, col: str) -> None:
         sc.text((x0 + x1) / 2, y1 + 0.04, inst, 8, col, "middle", "bottom", tag="txt_inst")
     elif not (m.startswith("DFF") or m == "ff"):
         sc.text((x0 + x1) / 2, y0 - 0.1, inst, 8, col, "middle", "top", tag="txt_inst")
-    elif s.user.get("InstLeft") == "1":
+    elif str(s.user.get("InstSide") or "").strip('"') == "right":
+        sc.text((x0 + x1) / 2 + 0.12, y0 - 0.1, inst, 8, col, "start", "middle", tag="txt_inst")
+    elif str(s.user.get("InstSide") or "").strip('"') == "left":
+        sc.text((x0 + x1) / 2 - 0.12, y0 - 0.1, inst, 8, col, "end", "middle", tag="txt_inst")
+    elif str(s.user.get("InstSide") or "").strip('"') != "below" and s.user.get("InstLeft") == "1":
         sc.text((x0 + x1) / 2 - 0.06, y0 - 0.1, inst, 8, col, "end", "middle", tag="txt_inst")
     else:
         sc.text((x0 + x1) / 2, y0 - 0.1, inst, 8, col, "middle", "top", tag="txt_inst")
