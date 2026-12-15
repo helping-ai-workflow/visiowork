@@ -1004,12 +1004,11 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             w_, h_ = _label_wh(s.label, size)
             xc_ = max(xm, LABEL_CLEAR + w_ / 2)
             box_ = (xc_ - w_ / 2, y1s, xc_ + w_ / 2, y1s + h_)
-            if clear_of(box_) and not avoid(box_):
-                if foot_rows:
-                    free, at = (xc_, y1s + h_ / 2, box_), "below"
-                elif probe is not None:
-                    probe["foot"] = 1
+            if clear_of(box_) and not avoid(box_) and (foot_rows or probe is not None):   # probing: as if the room were kept
+                free, at = (xc_, y1s + h_ / 2, box_), "below"
+                state["foot"] = 1
         if free is None:                  # nowhere free: centred on the span over its traces (D014 warns), clear of the other labels
+            state["fell"] += 1
             steps = [j * 0.02 for j in range(int(SPAN_ADJ / 0.02) + 1)]
             cands = []                    # (x centre, y centre, LabelAt, lines, w, h)
             for n_ in (1, 2):
@@ -1040,17 +1039,38 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                                   w_l, h_l, size)}
         return kw, ({"Leader": "1"} if leader else {"LabelAt": at} if at else {}), leader
 
-    span_labels: dict = {}
-    pending = [(s_, idx_) for s_, idx_ in reversed(order) if idx_ and doc.lanes[min(idx_)].cells and doc.lanes[max(idx_)].cells]
-    for stage in (0, 1, 2, 3):
-        left = []
-        for s_, idx_ in pending:
-            got = span_label(s_, idx_, stage)
-            if got is None:
-                left.append((s_, idx_))
-            else:
-                span_labels[id(s_)] = got
-        pending = left
+    def place(first: bool):
+        """Every span's label, stage by stage; `first`: the spans with no spot of their own (stage 0) pick before the others."""
+        state.update(fell=0, foot=0)
+        del label_boxes[base:]
+        got_: dict = {}
+        pending = [(s_, idx_) for s_, idx_ in reversed(order) if idx_ and doc.lanes[min(idx_)].cells and doc.lanes[max(idx_)].cells]
+        for stage in ((0,) if first else ()) + (1, 2, 3):
+            left = []
+            for s_, idx_ in pending:
+                got = span_label(s_, idx_, stage)
+                if got is None:
+                    left.append((s_, idx_))
+                else:
+                    got_[id(s_)] = got
+            pending = left
+        return got_, dict(state)
+
+    # the usual order first; when a label finds no free spot, again with the spans that have no spot of their own picking first
+    # (a span over bus / clock lanes only needs a neighbour's free side, which a label with its own rows may have taken); the
+    # arrangement with fewer labels left without a free spot wins (the usual one on a tie)
+    state = {"fell": 0, "foot": 0}
+    base = len(label_boxes)
+    span_labels, got_state = place(False)
+    if got_state["fell"]:
+        boxes_a = label_boxes[base:]
+        alt, alt_state = place(True)
+        if alt_state["fell"] < got_state["fell"]:
+            span_labels, got_state = alt, alt_state
+        else:
+            label_boxes[base:] = boxes_a
+    if probe is not None and got_state["foot"]:
+        probe["foot"] = 1
     ecol = edge_color(doc)
     erg = "RGB({},{},{})".format(*_rgb(ecol))
     span_rects = [(s_.start * unit_in, min(i_) * pitch, s_.end * unit_in, (max(i_) + 1) * pitch) for s_, i_ in zip(doc.spans, span_idx)
