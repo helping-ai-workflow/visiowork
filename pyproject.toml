@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "visiowork"
-version = "0.5.2"
+version = "0.6.0"
 description = "Digital IC Visio figures: editable logic schematics and timing waveforms"
 requires-python = ">=3.10"
 license = {text = "MIT"}
