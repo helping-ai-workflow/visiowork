@@ -340,15 +340,17 @@ def _edge_label_near(pts: list, label: str, placed: list, blocked) -> tuple:
             for dx, dy in offs:
                 tries.append((x + dx, y + dy))
     pick = None
-    for xc, yc in tries:
+    # LABEL_GAP all round first (a label right above / below a span's rows sits near the band), else LABEL_CLEAR above / below
+    for (xc, yc), vgap in [(t, g) for g in (LABEL_GAP, LABEL_CLEAR) for t in tries]:
+        if pick is not None:
+            break
         box = (xc - w / 2, yc - h / 2, xc + w / 2, yc + h / 2)
-        apart = (box[0] - LABEL_GAP, box[1] - LABEL_CLEAR, box[2] + LABEL_GAP, box[3] + LABEL_CLEAR)
+        apart = (box[0] - LABEL_GAP, box[1] - vgap, box[2] + LABEL_GAP, box[3] + vgap)
         if any(apart[0] < q[2] and q[0] < apart[2] and apart[1] < q[3] and q[1] < apart[3] for q in placed):
             continue
         if blocked((box[0] - 0.01, box[1] - 0.01, box[2] + 0.01, box[3] + 0.01)):
             continue
         pick = (xc, yc, box)
-        break
     if pick is None:
         xc, yc = tries[0]
         pick = (xc, yc, (xc - w / 2, yc - h / 2, xc + w / 2, yc + h / 2))
