@@ -98,10 +98,12 @@ def test_a_label_that_fits_inside_its_span_shrinks_or_wraps_before_leaving_it(en
     sc = _scene(doc)
     t = _labels(sc, "txt_span")[0]
     r = next(iter(_span_rects(doc).values()))
-    # round 6: one size per page (no shrinking it alone), no room for two lines in one lane: over the span in its own lane, running
-    # past it only over a flat stretch (lane a is low throughout)
-    assert t["box"][0] <= r[2] and t["box"][2] >= r[0], (t["box"], r)
-    assert r[1] - 0.01 <= t["box"][1] and t["box"][3] <= r[3] + 0.01      # in the span's own lane (its free side)
+    # round 6: one size per page (no shrinking it alone), no room for two lines in one lane; round 7: never moved sideways in time,
+    # so centred right below the span's row (lane a is the first lane: nothing above it)
+    s = next(x for x in vread.read(doc).pages[0].shapes.values() if x.master == "WaveSpan")
+    assert s.data.get("LabelAt") == "below", s.data
+    assert abs((t["box"][0] + t["box"][2]) / 2 - (r[0] + r[2]) / 2) < 0.05, (t["box"], r)
+    assert r[1] - 0.15 <= t["box"][3] <= r[1] + 0.01, (t["box"], r)
     assert t["size"] >= 8.0 - 1e-6
     assert C.d014(vread.read(doc), doc) == [] and C.d021(vread.read(doc), doc) == []
 

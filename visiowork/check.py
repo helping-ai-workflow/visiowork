@@ -832,7 +832,7 @@ def d026(doc) -> list:
     """A span whose stored box does not cover exactly the rows of its lanes (error): `wave import` records the lanes a span covers
     (Shape Data Lanes, group-qualified); its box (the glued ends as stored) must run from the top of the first to the bottom of the last
     (a span glued to the block's first and last lanes shades every lane of the block). A span widened to a reset's domain (Widened = 1)
-    must stay inside one clock-domain group."""
+    must stay inside one clock-domain group. A recorded lane the page no longer draws (renamed by hand) is a warning."""
     out = []
     for p in doc.pages:
         rows = None
@@ -851,8 +851,10 @@ def d026(doc) -> list:
             # the lanes' rows in the diagram the span sits in (the copy whose rows overlap the box, when two diagrams share lane paths)
             cand = [rows.get(x, []) for x in lanes]
             if not all(cand):
-                out.append(_v(f"span {name!r} names lane(s) {', '.join(repr(x) for x, c in zip(lanes, cand) if not c)} that the page "
-                              "does not draw", [s.id], p.index))
+                v = _v(f"span {name!r} records lane(s) {', '.join(repr(x) for x, c in zip(lanes, cand) if not c)} that the page does "
+                       "not draw (renamed or deleted by hand?): its rows are not checked; re-import to record them", [s.id], p.index)
+                v.severity = "warn"
+                out.append(v)
                 continue
             near = [min(c, key=lambda y: abs((y[0] + y[1]) / 2 - (r[1] + r[3]) / 2)) for c in cand]
             y0, y1 = min(y[0] for y in near), max(y[1] for y in near)

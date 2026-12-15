@@ -972,17 +972,24 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                 ins = min(0.1, (bx[2] - bx[0]) / 2)     # the label's nearest point to it (well inside its width: text widths vary)
                 sx, sy = min(max(tx, bx[0] + ins), bx[2] - ins), min(max(ty, bx[1]), bx[3])
                 leader = (sx, sy, tx, ty)
-        if free is None:                  # nowhere free: centred on the span in its rows, over its traces (D014 warns)
+        if free is None:                  # nowhere free: centred on the span over its traces (D014 warns), clear of the other labels
             w_, h_ = _label_wh(s.label, size)
             xc = max(xm, LABEL_CLEAR + w_ / 2)
             ycs = [(y0s + y1s) / 2] + [y for k in rows for y in ((k + 0.5) * pitch, k * pitch + h_ / 2, (k + 1) * pitch - h_ / 2)]
-            ycs = [y for y in dict.fromkeys(ycs) if y0s - 1e-6 <= y - h_ / 2 and y + h_ / 2 <= y1s + 1e-6] or [(y0s + y1s) / 2]
+            ycs = [(y, "") for y in dict.fromkeys(ycs) if y0s - 1e-6 <= y - h_ / 2 and y + h_ / 2 <= y1s + 1e-6] or [((y0s + y1s) / 2, "")]
+            # ... else centred right above / below the span's rows (within SPAN_ADJ of them), where a neighbour lane is
+            steps = [j * 0.02 for j in range(int(SPAN_ADJ / 0.02) + 1)]
+            if lo > 0:
+                ycs += [(y0s - h_ / 2 - d, "above") for d in steps]
+            if hi + 1 < len(doc.lanes):
+                ycs += [(y1s + h_ / 2 + d, "below") for d in steps]
 
-            def clear_of(box):
+            def clear_of(box, strict=True):
                 ap = (box[0] - LABEL_GAP, box[1] - LABEL_CLEAR, box[2] + LABEL_GAP, box[3] + LABEL_CLEAR)
                 return not any(ap[0] < q[2] and q[0] < ap[2] and ap[1] < q[3] and q[1] < ap[3] for q in label_boxes) and \
-                    not avoid(box)
-            yc = next((y for y in ycs if clear_of((xc - w_ / 2, y - h_ / 2, xc + w_ / 2, y + h_ / 2))), ycs[0])
+                    (not strict or not avoid(box))
+            yc, at = next((c for strict in (True, False) for c in ycs
+                           if clear_of((xc - w_ / 2, c[0] - h_ / 2, xc + w_ / 2, c[0] + h_ / 2), strict)), ycs[0])
             free = (xc, yc, (xc - w_ / 2, yc - h_ / 2, xc + w_ / 2, yc + h_ / 2))
         xc, yc, box = free
         label_boxes.append(box)
