@@ -13,6 +13,14 @@ Round-7 review: four defects of `wave import` (WaveDrom JSON with run lanes, lan
 ### Migration
 - None required. A re-import moves span labels that sat beside their span (now inside, on two lines, or centred above / below it), widens reset spans to their clock-domain group instead of their IP block, and records `Lanes` / `Widened` / `LabelAt` on spans. Documents built with v0.6.0 may now fail D021 (a label beside its span), D025 or D026; D026 skips a span without `Lanes` (built before 0.6.2).
 
+## [0.6.1] - 2026-12-15
+
+### Fixed
+- **A flip-flop's instance name keeps clear of the wires** (schematics). The name was always put 0.06 in left of its clr / set wire (User.InstLeft), and the last piece into a net's trunk-end pin is one straight vertical, so on a clr pin ending its net's trunk the name sat right beside the red reset drop and read as a label on it. After the stored routes are written (`--via vsdx`), each flip-flop's name keeps its spot when no wire runs within 0.1 in of it, else moves left (0.12 in off the pin's centre line), right, or below-centre, the first that is clear (User.InstSide records it; the preview and the lint read it). **New lint S023** (warn): an instance name within 0.08 in of a wire. The COM path (`--via com`, Visio routes) keeps the builder's spot; S023 reports it there.
+
+### Migration
+- None required. A rebuild (`--via vsdx`) moves a flip-flop's name that sat beside a wire; older documents may now get S023 warnings.
+
 ## [0.6.0] - 2026-12-15
 
 ### Changed

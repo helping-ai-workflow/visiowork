@@ -1,4 +1,4 @@
-"""Schematic lint rules S001-S022 (unconnected part pins, net-label tags clear of text, junction dots, junctions / fixed wire segments clear of part bodies, sync cell / qualified CDC crossings, RTL cross-check incl. black-box sub-modules, straight data paths, dynamic
+"""Schematic lint rules S001-S023 (unconnected part pins, net-label tags clear of text, junction dots, junctions / fixed wire segments clear of part bodies, sync cell / qualified CDC crossings, RTL cross-check incl. black-box sub-modules, straight data paths, dynamic
 connectors).
 
 A black box (schem spec `submodules:`) is a Text-master box with Shape Data Role = BlackBox, Inst, Module, Parent (and Omit); its ports
@@ -1042,15 +1042,59 @@ def _text_boxes(p) -> list:
         elif _is(s, "port"):
             out.append((f"port {_g(s, 'Port')}", (x0, y0, x1, y1)))
         elif _g(s, "Inst") and (_is(s, "dff") or _is(s, "ff") or _is_sync(s)):
-            inst = _g(s, "Label") or _g(s, "Inst")
-            w = len(inst) * CH_W + 0.05
-            if _is_sync(s):
-                box = (cx - w / 2, y1 + 0.02, cx + w / 2, y1 + 0.18)
-            elif s.user.get("InstLeft") == "1":             # right-aligned, ending just left of the clr stub
-                box = (cx - 0.06 - w, y0 - 0.18, cx - 0.06, y0 - 0.02)
-            else:
-                box = (cx - w / 2, y0 - 0.18, cx + w / 2, y0 - 0.02)
-            out.append((f"the name of {inst}", box))
+            out.append((f"the name of {_g(s, 'Label') or _g(s, 'Inst')}", inst_name_box(s)))
+    return out
+
+
+def inst_name_box(s) -> tuple:
+    """The estimated box of a part's instance name: above a sync cell; under a flip-flop centred (User.InstSide below), ending left
+    of its clr wire / stub (InstLeft = 1: 0.06 in left of the centre line as the builder puts it, InstSide left: 0.12 in), or
+    starting 0.12 in right of it (InstSide right)."""
+    x0, y0, x1, y1 = s.bbox()
+    cx = (x0 + x1) / 2
+    inst = _g(s, "Label") or _g(s, "Inst")
+    w = len(inst) * CH_W + 0.05
+    side = str(s.user.get("InstSide") or "").strip('"')
+    if _is_sync(s):
+        return (cx - w / 2, y1 + 0.02, cx + w / 2, y1 + 0.18)
+    if side == "right":
+        return (cx + 0.12, y0 - 0.18, cx + 0.12 + w, y0 - 0.02)
+    if side == "left":
+        return (cx - 0.12 - w, y0 - 0.18, cx - 0.12, y0 - 0.02)
+    if side != "below" and str(s.user.get("InstLeft")) in ("1", "1.0"):   # right-aligned, ending just left of the clr stub
+        return (cx - 0.06 - w, y0 - 0.18, cx - 0.06, y0 - 0.02)
+    return (cx - w / 2, y0 - 0.18, cx + w / 2, y0 - 0.02)
+
+
+INST_WIRE_NEAR = 0.08     # S023: inches between an instance name and a wire under which the name reads as the wire's label (the old
+                          # fixed spot left of a clr drop was 0.06 in off it; the builder keeps 0.1 in)
+
+
+def _box_seg_dist(box, a, b) -> float:
+    from visiowork.wave.build import _box_seg_dist as f
+    return f(box, a, b)
+
+
+@_scoped
+def s023(doc, ctx: LintCtx):
+    """A flip-flop / sync cell's instance name within INST_WIRE_NEAR of a wire (warn): it reads as a label on that wire (a name beside
+    the red reset drop into a clr pin). Judged on the stored routes and the name's estimated box."""
+    out = []
+    for p in doc.pages:
+        wires = [w for w in p.shapes.values() if w.one_d and w.verts and len(w.verts) >= 2 and _g(w, "Net")]
+        for s in sorted(p.shapes.values(), key=lambda s: s.id):
+            if s.one_d or not _g(s, "Inst") or not (_is(s, "dff") or _is(s, "ff") or _is_sync(s)):
+                continue
+            if not (_g(s, "Label") or _g(s, "Inst")).strip():
+                continue
+            box = inst_name_box(s)
+            hit = [(_box_seg_dist(box, a, b), w) for w in wires for a, b in zip(w.verts, w.verts[1:])]
+            d, w = min(hit, key=lambda t: t[0], default=(9.9, None))
+            if w is not None and d < INST_WIRE_NEAR - 1e-6:
+                v = _v(f"the instance name of {_g(s, 'Inst')!r} is {d:.2f} in from net {_g(w, 'Net')!r}'s wire: it reads as a label on "
+                       "the wire; rebuild (the name moves clear) or move the part", [s.id, w.id], p.index)
+                v.severity = "warn"
+                out.append(v)
     return out
 
 

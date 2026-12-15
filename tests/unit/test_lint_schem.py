@@ -376,7 +376,7 @@ def test_stale_names_warn():
 
 def test_rules_yaml_loads_and_gated_on_rtl():
     rules = runner.load_rules([RULES])
-    assert [r["id"] for r in rules] == [f"S00{i}" for i in range(1, 10)] + ["S010", "S011", "S012", "S013", "S014", "S015", "S016", "S017", "S018", "S019", "S020", "S021", "S022"]
+    assert [r["id"] for r in rules] == [f"S00{i}" for i in range(1, 10)] + ["S010", "S011", "S012", "S013", "S014", "S015", "S016", "S017", "S018", "S019", "S020", "S021", "S022", "S023"]
     assert all(r["applies"] == "schematic" and callable(runner.resolve(r["check"])) for r in rules)
     sev = {r["id"]: r["severity"] for r in rules}
     assert sev["S002"] == "warn" and sev["S009"] == "warn" and sev["S010"] == "warn" and sev["S001"] == "error" and sev["S019"] == "error"
