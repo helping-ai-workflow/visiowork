@@ -14,7 +14,8 @@
 * Colours (theme `wave.roles`): input orange bold, cdc blue bold, sync blue, output red bold, the rest black. Inferred roles colour
   lanes only when the source colours no lane at all (an author who coloured anything keeps their look); an explicit role colours
   its lane unless that lane has its own colour.
-* Reset spans: a span that names only reset lanes covers the whole domain group of each (unless `exact: true`). With
+* Reset spans: a span that names only reset lanes covers the whole clock-domain (innermost) group of each (unless `exact: true`; a
+  reset that holds one value for the whole window is not widened). With
   `reset_spans=True` (VCD import), every window in which a reset lane is asserted (active low when its name ends in n) becomes such a
   span, colour `wave.reset_span`, label "reset".
 """
@@ -187,18 +188,30 @@ def reset_windows(doc: WaveDoc, roles: dict) -> list:
     return out
 
 
+def _moves(ln: Lane) -> bool:
+    """The lane changes value inside the window (a reset that never moves holds one value: one run cell, or one level throughout)."""
+    vals = {c.value for c in ln.cells if c.value != "."}
+    return len(vals) > 1 or bool(ln.lead and vals and ln.lead not in vals)
+
+
 def widen_reset_spans(doc: WaveDoc, roles: dict) -> None:
-    """A span that names only reset lanes covers the whole (outermost) group of those lanes, unless `exact`."""
+    """A span that names only reset lanes covers the whole clock-domain group of those lanes (the INNERMOST group: in a page of IP
+    blocks split into domain groups, the reset's domain, never the whole block), unless `exact`. A reset lane that holds one value for
+    the whole window has no assertion to mark across its domain: a span on it is a note on that lane and covers its row only."""
     for s in doc.spans:
         if s.exact:
             continue
         idx = span_lane_index(doc, s)
         if not idx or any(roles.get(doc.lanes[i].name) != "reset" for i in idx):
             continue
-        groups = {doc.lanes[i].group[0] for i in idx if doc.lanes[i].group}
+        if not any(_moves(doc.lanes[i]) for i in idx):
+            continue
+        groups = [doc.lanes[i].group for i in idx if doc.lanes[i].group]
         if not groups:
             continue
-        s.lanes = [lane_path(ln) for i, ln in enumerate(doc.lanes) if (ln.group and ln.group[0] in groups) or i in idx]
+        lanes = [lane_path(ln) for i, ln in enumerate(doc.lanes) if ln.group in groups or i in idx]
+        if lanes != [lane_path(doc.lanes[i]) for i in idx]:
+            s.lanes, s.widened = lanes, True
 
 
 def apply_roles(doc: WaveDoc, specs: list) -> None:

@@ -133,20 +133,32 @@ def test_every_span_label_sits_inside_its_span_rows(page_doc):
         y0, y1 = _rows_of(s)
         if s.data.get("Leader") in ("1", "1.0"):
             continue
-        assert y0 - 0.01 <= t["box"][1] and t["box"][3] <= y1 + 0.01, (t["label"], t["box"], (y0, y1))
+        if s.data.get("LabelAt") == "above":                                # round 7: centred right above / below its rows
+            assert y1 - 0.01 <= t["box"][1] <= y1 + 0.15, (t["label"], t["box"], (y0, y1))
+        elif s.data.get("LabelAt") == "below":
+            assert y0 - 0.15 <= t["box"][3] <= y0 + 0.01, (t["label"], t["box"], (y0, y1))
+        else:
+            assert y0 - 0.01 <= t["box"][1] and t["box"][3] <= y1 + 0.01, (t["label"], t["box"], (y0, y1))
     assert _errors(page_doc, "D011") == [] and _errors(page_doc, "D021") == []
 
 
-def test_a_wide_one_lane_label_goes_beside_its_span_in_its_row(page_doc):
+def test_a_wide_one_lane_label_stays_over_its_span_time_range(page_doc):
+    # round 7 (supersedes "beside the span in its row"): the x axis is time, so a label wider than its span is wrapped, or centred
+    # right above / below the span, never moved sideways
     sc = pv.scene(page_doc, 1)
     spans = _spans(page_doc)
     for name in ("high from an earlier event", "violation: pulse < 2 cycles", "cleared: lines only fall"):
         t = next(x for x in _labels(sc, "txt_span") if x["label"] == name)
-        r = C._span_rect(spans[t["sid"]])
+        s = spans[t["sid"]]
+        r = C._span_rect(s)
         bx = t["box"]
-        assert r[1] - 0.01 <= bx[1] and bx[3] <= r[3] + 0.01, (name, bx, r)           # in the span's own row
-        # over the span (running past it over a flat stretch of its row) or right beside it: never moved off along the lanes
-        assert bx[0] <= r[2] + 0.4 and bx[2] >= r[0] - 0.4, (name, bx, r)
+        if s.data.get("Leader") in ("1", "1.0"):
+            continue                                                      # no room in or next to its rows: joined by a leader
+        if s.data.get("LabelAt") in ("above", "below"):
+            assert abs((bx[0] + bx[2]) / 2 - (r[0] + r[2]) / 2) < 0.05, (name, bx, r)
+        else:
+            assert r[1] - 0.01 <= bx[1] and bx[3] <= r[3] + 0.01, (name, bx, r)
+            assert bx[0] >= r[0] - 0.15 and bx[2] <= r[2] + 0.15, (name, bx, r)
 
 
 def test_no_label_enters_the_lane_name_column(page_doc):

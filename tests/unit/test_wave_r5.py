@@ -85,8 +85,14 @@ def test_span_labels_stay_over_their_own_span(env):
         bx = t["box"]
         if p.shapes[t["sid"]].data.get("Leader") in ("1", "1.0"):
             continue                                                      # round 6: no room in its rows, joined by a leader
-        # round 6: in the span's own rows, over the span or right beside it (never off along the lanes)
-        assert bx[0] <= r[2] + 0.3 + 1e-6 and bx[2] >= r[0] - 0.3 - 1e-6, (t["s"], bx, r)
+        at = p.shapes[t["sid"]].data.get("LabelAt")
+        if at in ("above", "below"):                                      # round 7: centred right above / below its rows
+            # centred on the span, or pushed right only as far as the lane-name column needs: its centre over the span's time
+            assert r[0] <= (bx[0] + bx[2]) / 2 <= r[2], (t["s"], bx, r)
+            assert (r[3] - 0.01 <= bx[1] <= r[3] + 0.15) if at == "above" else (r[1] - 0.15 <= bx[3] <= r[1] + 0.01), (t["s"], bx, r)
+            continue
+        # round 6: in the span's own rows; round 7: over the span's time range (never moved sideways)
+        assert bx[0] >= r[0] - 0.15 - 1e-6 and bx[2] <= r[2] + 0.15 + 1e-6, (t["s"], bx, r)
         assert bx[1] >= r[1] - 0.01 and bx[3] <= r[3] + 0.01, (t["s"], bx, r)
     assert C.d021(vread.read(doc), doc) == []
 
@@ -98,10 +104,12 @@ def test_a_label_that_fits_inside_its_span_shrinks_or_wraps_before_leaving_it(en
     sc = _scene(doc)
     t = _labels(sc, "txt_span")[0]
     r = next(iter(_span_rects(doc).values()))
-    # round 6: one size per page (no shrinking it alone), no room for two lines in one lane: over the span in its own lane, running
-    # past it only over a flat stretch (lane a is low throughout)
-    assert t["box"][0] <= r[2] and t["box"][2] >= r[0], (t["box"], r)
-    assert r[1] - 0.01 <= t["box"][1] and t["box"][3] <= r[3] + 0.01      # in the span's own lane (its free side)
+    # round 6: one size per page (no shrinking it alone), no room for two lines in one lane; round 7: never moved sideways in time,
+    # so centred right below the span's row (lane a is the first lane: nothing above it)
+    s = next(x for x in vread.read(doc).pages[0].shapes.values() if x.master == "WaveSpan")
+    assert s.data.get("LabelAt") == "below", s.data
+    assert abs((t["box"][0] + t["box"][2]) / 2 - (r[0] + r[2]) / 2) < 0.05, (t["box"], r)
+    assert r[1] - 0.15 <= t["box"][3] <= r[1] + 0.01, (t["box"], r)
     assert t["size"] >= 8.0 - 1e-6
     assert C.d014(vread.read(doc), doc) == [] and C.d021(vread.read(doc), doc) == []
 
