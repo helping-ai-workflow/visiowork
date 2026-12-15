@@ -1218,13 +1218,15 @@ def d019(doc) -> list:
     return out
 
 
-def _f_of(el, mel, key: str):
-    """The formula of a cell (raw_cells key): the shape's own unless it inherits (F='Inh' / none), else the master's."""
+def _f_of(el, mel, key: str, cells=None):
+    """The formula of a cell (raw_cells key): the shape's own unless it inherits (F='Inh' / none), else the master's. `cells`: the
+    raw_cells function to use (a memoised one)."""
     from visiowork.vsdx.effective import raw_cells
+    cells = cells or raw_cells
     for src in (el, mel):
         if src is None:
             continue
-        c = raw_cells(src).get(key)
+        c = cells(src).get(key)
         if c is None:
             continue
         f = c.get("F")
@@ -1256,6 +1258,13 @@ def d017(path, pages=None) -> list:
         pkg = load(str(path))
     except Exception:                                  # noqa: BLE001 - not a package: other rules report it
         return out
+    memo: dict = {}
+
+    def cells(e):                                      # raw_cells once per element (a shape's and its master's, many keys each)
+        hit = memo.get(id(e))
+        if hit is None or hit[0] is not e:
+            hit = memo[id(e)] = (e, raw_cells(e))
+        return hit[1]
     for pi, (_p, root) in enumerate(pkg.pages, start=1):
         if pages is not None and pi not in pages:
             continue
@@ -1272,10 +1281,10 @@ def d017(path, pages=None) -> list:
             def bad(what, stored, fresh, _name=name):
                 out.append(_v(f"{_name}: {what} is stored {stored} but its props make it {fresh}: the file shows another circuit "
                               "until Visio recalculates it", [int(el.get("ID"))], pi))
-            ixs = sorted({k.split("]")[0][len("Geometry["):] for k in raw_cells(mtop) if k.startswith("Geometry[")}, key=int)
+            ixs = sorted({k.split("]")[0][len("Geometry["):] for k in cells(mtop) if k.startswith("Geometry[")}, key=int)
             for ix in ixs:
                 key = f"Geometry[{ix}]//NoShow"
-                f = _f_of(el, mtop, key)
+                f = _f_of(el, mtop, key, cells)
                 if not f or key not in vals:
                     continue
                 try:
@@ -1293,7 +1302,7 @@ def d017(path, pages=None) -> list:
                     return view.value(n.split("!", 1)[1]) if n.startswith("Sheet.") and "!" in n else _sv.value(n)
                 cv = _values(pkg, c, mid)
                 lab = (msub.get("NameU") if msub is not None else None) or c.get("NameU") or c.get("ID")
-                f = _f_of(c, msub, "HideText")
+                f = _f_of(c, msub, "HideText", cells)
                 if f and "HideText" in cv:
                     try:
                         fresh = _truthy(evaluate(f, get, fn))
@@ -1301,7 +1310,7 @@ def d017(path, pages=None) -> list:
                             bad(f"label {lab}", "hidden" if _truthy(cv["HideText"]) else "shown", "hidden" if fresh else "shown")
                     except (EvalError, ValueError, TypeError, ZeroDivisionError, KeyError, RecursionError):
                         pass
-                ff = _f_of(c, msub, "Field/0/Value")
+                ff = _f_of(c, msub, "Field/0/Value", cells)
                 if ff:
                     t = c.find(V + "Text")
                     if t is None and msub is not None:

@@ -80,6 +80,14 @@ class Package:
                 root = ET.fromstring(z.read("visio/pages/" + rel[p.find(V + "Rel").get(RID)]))
                 self.pages.append((p, root))
         self._eff: dict = {}
+        self._raw: dict = {}                 # id(master element) -> (element, raw_cells)
+
+    def master_cells(self, el) -> dict:
+        """raw_cells(el) of an element of one of this package's masters, computed once (the masters never change). Read only."""
+        hit = self._raw.get(id(el))
+        if hit is None or hit[0] is not el:
+            hit = self._raw[id(el)] = (el, raw_cells(el))
+        return hit[1]
 
     # ---- effective cells
     def master_eff(self, mid: str, sid: str) -> dict:

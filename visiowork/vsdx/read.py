@@ -25,9 +25,9 @@ def _values(pkg: Package, s, mid) -> dict:
     base: dict = {}
     m = s.get("Master")
     if m is not None:
-        base = {k: c.get("V") for k, c in raw_cells(pkg.masters[m][2]).items()}
+        base = {k: c.get("V") for k, c in pkg.master_cells(pkg.masters[m][2]).items()}
     elif s.get("MasterShape") is not None and mid is not None:
-        base = {k: c.get("V") for k, c in raw_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
+        base = {k: c.get("V") for k, c in pkg.master_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
     out = dict(base)
     for k, c in raw_cells(s).items():
         if c.get("V") is not None or k not in out:
@@ -68,9 +68,9 @@ def _units(pkg: Package, s, mid) -> dict:
     base: dict = {}
     m = s.get("Master")
     if m is not None:
-        base = {k: c.get("U") for k, c in raw_cells(pkg.masters[m][2]).items()}
+        base = {k: c.get("U") for k, c in pkg.master_cells(pkg.masters[m][2]).items()}
     elif s.get("MasterShape") is not None and mid is not None:
-        base = {k: c.get("U") for k, c in raw_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
+        base = {k: c.get("U") for k, c in pkg.master_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
     for k, c in raw_cells(s).items():
         if c.get("V") is not None or k not in base:
             base[k] = c.get("U")
