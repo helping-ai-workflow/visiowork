@@ -973,24 +973,32 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                 sx, sy = min(max(tx, bx[0] + ins), bx[2] - ins), min(max(ty, bx[1]), bx[3])
                 leader = (sx, sy, tx, ty)
         if free is None:                  # nowhere free: centred on the span over its traces (D014 warns), clear of the other labels
-            w_, h_ = _label_wh(s.label, size)
-            xc = max(xm, LABEL_CLEAR + w_ / 2)
-            ycs = [(y0s + y1s) / 2] + [y for k in rows for y in ((k + 0.5) * pitch, k * pitch + h_ / 2, (k + 1) * pitch - h_ / 2)]
-            ycs = [(y, "") for y in dict.fromkeys(ycs) if y0s - 1e-6 <= y - h_ / 2 and y + h_ / 2 <= y1s + 1e-6] or [((y0s + y1s) / 2, "")]
-            # ... else centred right above / below the span's rows (within SPAN_ADJ of them), where a neighbour lane is
             steps = [j * 0.02 for j in range(int(SPAN_ADJ / 0.02) + 1)]
-            if lo > 0:
-                ycs += [(y0s - h_ / 2 - d, "above") for d in steps]
-            if hi + 1 < len(doc.lanes):
-                ycs += [(y1s + h_ / 2 + d, "below") for d in steps]
+            cands = []                    # (x centre, y centre, LabelAt, lines, w, h)
+            for n_ in (1, 2):
+                w_, h_ = _label_wh(s.label, size, n_)
+                xc_ = max(xm, LABEL_CLEAR + w_ / 2)
+                ys = [(y0s + y1s) / 2] + [y for k in rows for y in ((k + 0.5) * pitch, k * pitch + h_ / 2, (k + 1) * pitch - h_ / 2)]
+                cands += [(xc_, y, "", n_, w_, h_) for y in dict.fromkeys(ys) if y0s - 1e-6 <= y - h_ / 2 and y + h_ / 2 <= y1s + 1e-6]
+                if lo > 0:            # ... or centred right above / below the span's rows, where a neighbour lane is
+                    cands += [(xc_, y0s - h_ / 2 - d, "above", n_, w_, h_) for d in steps]
+                if hi + 1 < len(doc.lanes):
+                    cands += [(xc_, y1s + h_ / 2 + d, "below", n_, w_, h_) for d in steps]
+            if not cands:
+                w_, h_ = _label_wh(s.label, size)
+                cands = [(max(xm, LABEL_CLEAR + w_ / 2), (y0s + y1s) / 2, "", 1, w_, h_)]
 
-            def clear_of(box, strict=True):
+            def bx_of(c):
+                return (c[0] - c[4] / 2, c[1] - c[5] / 2, c[0] + c[4] / 2, c[1] + c[5] / 2)
+
+            def clear_of(box):
                 ap = (box[0] - LABEL_GAP, box[1] - LABEL_CLEAR, box[2] + LABEL_GAP, box[3] + LABEL_CLEAR)
-                return not any(ap[0] < q[2] and q[0] < ap[2] and ap[1] < q[3] and q[1] < ap[3] for q in label_boxes) and \
-                    (not strict or not avoid(box))
-            yc, at = next((c for strict in (True, False) for c in ycs
-                           if clear_of((xc - w_ / 2, c[0] - h_ / 2, xc + w_ / 2, c[0] + h_ / 2), strict)), ycs[0])
-            free = (xc, yc, (xc - w_ / 2, yc - h_ / 2, xc + w_ / 2, yc + h_ / 2))
+                return not any(ap[0] < q[2] and q[0] < ap[2] and ap[1] < q[3] and q[1] < ap[3] for q in label_boxes)
+            # over its span's time range (within SPAN_OVERHANG) first, clear of the arrows and the spans in front, then less
+            tests = [lambda b: within(b) and clear_of(b) and not avoid(b), lambda b: within(b) and clear_of(b),
+                     lambda b: clear_of(b) and not avoid(b), clear_of]
+            xc, yc, at, lines_n, w_, h_ = next((c for f_ in tests for c in cands if f_(bx_of(c))), cands[0])
+            free = (xc, yc, bx_of((xc, yc, at, lines_n, w_, h_)))
         xc, yc, box = free
         label_boxes.append(box)
         w_l, h_l = _label_wh(s.label, size, lines_n)

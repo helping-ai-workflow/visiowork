@@ -85,8 +85,14 @@ def test_span_labels_stay_over_their_own_span(env):
         bx = t["box"]
         if p.shapes[t["sid"]].data.get("Leader") in ("1", "1.0"):
             continue                                                      # round 6: no room in its rows, joined by a leader
-        # round 6: in the span's own rows, over the span or right beside it (never off along the lanes)
-        assert bx[0] <= r[2] + 0.3 + 1e-6 and bx[2] >= r[0] - 0.3 - 1e-6, (t["s"], bx, r)
+        at = p.shapes[t["sid"]].data.get("LabelAt")
+        if at in ("above", "below"):                                      # round 7: centred right above / below its rows
+            # centred on the span, or pushed right only as far as the lane-name column needs: its centre over the span's time
+            assert r[0] <= (bx[0] + bx[2]) / 2 <= r[2], (t["s"], bx, r)
+            assert (r[3] - 0.01 <= bx[1] <= r[3] + 0.15) if at == "above" else (r[1] - 0.15 <= bx[3] <= r[1] + 0.01), (t["s"], bx, r)
+            continue
+        # round 6: in the span's own rows; round 7: over the span's time range (never moved sideways)
+        assert bx[0] >= r[0] - 0.15 - 1e-6 and bx[2] <= r[2] + 0.15 + 1e-6, (t["s"], bx, r)
         assert bx[1] >= r[1] - 0.01 and bx[3] <= r[3] + 0.01, (t["s"], bx, r)
     assert C.d021(vread.read(doc), doc) == []
 

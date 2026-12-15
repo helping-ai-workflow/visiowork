@@ -152,6 +152,8 @@ def test_a_wide_one_lane_label_stays_over_its_span_time_range(page_doc):
         s = spans[t["sid"]]
         r = C._span_rect(s)
         bx = t["box"]
+        if s.data.get("Leader") in ("1", "1.0"):
+            continue                                                      # no room in or next to its rows: joined by a leader
         if s.data.get("LabelAt") in ("above", "below"):
             assert abs((bx[0] + bx[2]) / 2 - (r[0] + r[2]) / 2) < 0.05, (name, bx, r)
         else:
