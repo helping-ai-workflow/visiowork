@@ -114,7 +114,8 @@ def to_wavedoc(page: Page, diagram: Optional[int] = None) -> WaveDoc:
                     period=_int(d.get("Period"), 1), phase=_int(d.get("Phase"), 0),
                     group=_json_list(d.get("Group")), src=d.get("Src") or None,
                     async_=str(d.get("Async", "")).strip().lower() in ("1", "true"), lead=lead,
-                    color=norm_color(d.get("Color")), weight=_weight(d.get("Weight")))
+                    color=norm_color(d.get("Color")), weight=_weight(d.get("Weight")),
+                    alias=str(d.get("Alias", "")).strip().lower() in ("1", "1.0", "true"))
         lane.cells = _cells(blocks)
         lane.runs = str(d.get("Runs", "")).strip() == "1"   # a run lane: every cell keeps its own duration
         for c, b in zip(lane.cells, blocks):

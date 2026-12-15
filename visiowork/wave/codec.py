@@ -257,7 +257,7 @@ def _parse_lane_body(obj: dict, group: list) -> Lane:
                     c.node = ch
         lane = Lane(src=src if isinstance(src, str) else None, name=name if isinstance(name, str) else "", period=1, phase=start,
                     cells=cells, group=list(group), color=norm_color(obj.get("color")), weight=None if weight == 1 else weight,
-                    role=_role(obj), runs=True)
+                    role=_role(obj), runs=True, alias=obj.get("alias") is True)
         lane.node_aliases = aliases
         return lane
     wave = obj.get("wave")
@@ -302,7 +302,8 @@ def _parse_lane_body(obj: dict, group: list) -> Lane:
                 period=_num(obj.get("period"), 1), phase=_num(obj.get("phase"), 0),
                 cells=cells, group=list(group), async_=obj.get("async") is True,
                 lead=obj.get("lead") if isinstance(obj.get("lead"), str) else None,
-                color=norm_color(obj.get("color")), weight=None if weight == 1 else weight, role=_role(obj))
+                color=norm_color(obj.get("color")), weight=None if weight == 1 else weight, role=_role(obj),
+                alias=obj.get("alias") is True)
 
 
 def _role(obj: dict) -> Optional[str]:
@@ -464,6 +465,8 @@ def _emit_lane(lane: Lane) -> dict:
         out["lead"] = lane.lead
     if lane.src is not None:
         out["src"] = lane.src
+    if lane.alias:
+        out["alias"] = True
     if lane.color:
         out["color"] = lane.color
     if lane.weight is not None:
@@ -490,6 +493,8 @@ def _emit_runs(lane: Lane) -> dict:
     for k in ("src", "color", "weight", "role"):
         if getattr(lane, k) is not None and getattr(lane, k) != "":
             out[k] = getattr(lane, k)
+    if lane.alias:
+        out["alias"] = True
     if lane.marks:
         out["marks"] = {k: _n(v) for k, v in lane.marks.items()}
     return out

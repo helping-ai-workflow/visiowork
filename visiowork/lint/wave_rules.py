@@ -1,4 +1,4 @@
-"""Waveform lint rules W003-W012 (list-based structure: lanes / cells are found by their User cells and a diagram's lanes by its live
+"""Waveform lint rules W003-W013 (list-based structure: lanes / cells are found by their User cells and a diagram's lanes by its live
 registry; edges are derived live, so there is no Entry to check; 400-block limit, Src names, diagram lane lengths,
 slot / value agreement, soft-deleted lanes the tool has not swept yet)."""
 from __future__ import annotations
@@ -95,17 +95,37 @@ def _norm(n: str) -> str:
     return re.sub(r"\s*\[.*\]$", "", n.strip())
 
 
+def _alias(lane) -> bool:
+    return _g(lane, "Alias").lower() in ("1", "1.0", "true")
+
+
 def w006(doc, ctx: LintCtx):
     out = []
     for p in doc.pages:
         for lane in _lanes(p):
             src = _g(lane, "Src")
-            if not src:
+            if not src or _alias(lane):
                 continue
             name = lane.text or _g(lane, "Lane")
             last = _norm(src.split(".")[-1])
             if _norm(name) != last:
                 out.append(_v(f"lane {name!r} does not match the last segment of Src {src!r} (renamed signal?)",
+                              [lane.id], p.index))
+    return out
+
+
+def w013(doc, ctx: LintCtx):
+    """A lane marked as an intentional rename (Alias = 1) whose name equals the last segment of its Src anyway: the mark is unneeded,
+    and it keeps W006 from reporting the lane once the signal is renamed."""
+    out = []
+    for p in doc.pages:
+        for lane in _lanes(p):
+            src = _g(lane, "Src")
+            if not src or not _alias(lane):
+                continue
+            name = lane.text or _g(lane, "Lane")
+            if _norm(name) == _norm(src.split(".")[-1]):
+                out.append(_v(f"lane {name!r} is marked alias but matches the last segment of Src {src!r}: drop the alias",
                               [lane.id], p.index))
     return out
 

@@ -30,6 +30,7 @@ class Lane:
     role: Optional[str] = None  # clock | reset | input | output | cdc | sync | data (explicit; picks the default look, see style.py)
     runs: bool = False  # a run lane: one cell per run of a value, each with its own duration (Cell.dur): exact times, any spacing
     marks: dict = field(default_factory=dict)  # node letter -> exact time (base units) on this lane: an arrow end anywhere inside a cell
+    alias: bool = False  # the name differs from the last segment of src on purpose (W006 does not report it)
 
 
 def cell_spans(lane: Lane) -> list:
