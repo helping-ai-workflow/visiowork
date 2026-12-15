@@ -1,4 +1,4 @@
-# Schematic lint rules S001-S020, each run per Scope (two schematics on one page never mix names; audit --scope NAME = one scope) (S010 = reference straight data paths, S011 = vertical-entry pin alignment). S007-S009 and S016 need an RtlInfo (ctx.rtl) and are skipped otherwise.
+# Schematic lint rules S001-S023, each run per Scope (two schematics on one page never mix names; audit --scope NAME = one scope) (S010 = reference straight data paths, S011 = vertical-entry pin alignment). S007-S009 and S016 need an RtlInfo (ctx.rtl) and are skipped otherwise.
 - {id: S001, severity: error, check: "visiowork.lint.schem_rules:s001", applies: schematic, auto_fixable: false,
    message: "dot 至少接 3 條線"}
 - {id: S002, severity: warn, check: "visiowork.lint.schem_rules:s002", applies: schematic, auto_fixable: false,
@@ -43,3 +43,5 @@
    message: "元件的輸入腳沒有接線（FF 的 d / clk、gate 輸入……）：接上，或在 instance 標 open: {腳: 原因}"}
 - {id: S022, severity: warn, check: "visiowork.lint.schem_rules:s022", applies: schematic, auto_fixable: false,
    message: "元件的輸出沒有驅動任何東西：補上 net，或在 instance 標 open: {腳: 原因}"}
+- {id: S023, severity: warn, check: "visiowork.lint.schem_rules:s023", applies: schematic, auto_fixable: false,
+   message: "元件的 instance 名稱離某條線不到 0.08 in（例如 clr 的 reset 直落線旁）：看起來像那條線的標籤；重新 build（名稱會移開）或移動元件"}

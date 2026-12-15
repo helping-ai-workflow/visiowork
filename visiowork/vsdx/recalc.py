@@ -488,9 +488,102 @@ def recalc_page(doc, pg, stats: Stats | None = None) -> Stats:
             return 0 if abs(a[0] - z[0]) < 1e-6 or abs(a[1] - z[1]) < 1e-6 else 1
         except (EvalError, ValueError, TypeError):
             return 2
+    paths: dict = {}
     for sid, s in sorted(P.by_id.items(), key=straight_first):
-        _route(ev, sid, s, stats, obstacles, taken, dots)
+        _route(ev, sid, s, stats, obstacles, taken, dots, paths)
+    _place_inst_names(ev, P, paths, stats)
     return stats
+
+
+# ---- a flip-flop's instance name clear of the wires (lint S023): it sat 0.06 in left of its clr / set wire, so on a clr pin ending its
+# net's trunk (one straight vertical drop) the name read as a label on the reset wire
+INST_CLEAR = 0.1          # inches kept between an instance name and any wire
+INST_GAP = 0.12           # inches between the pin's centre line and the name beside it (left / right)
+INST_CH_W = 0.075         # inches per character of the 8 pt name (lint CH_W)
+
+
+def _prop(ev: _Eval, sid: str, s, name: str) -> str:
+    for el in (s, ev.P.master_of.get(sid)):
+        if el is None:
+            continue
+        for sec in el.findall(V + "Section"):
+            if sec.get("N") == "Property":
+                for r in sec.findall(V + "Row"):
+                    if (r.get("N") or "").lower() == name.lower():
+                        c = find_cell(r, "Value")
+                        if c is not None and c.get("V") not in (None, ""):
+                            return c.get("V")
+    return ""
+
+
+def _user(s, name: str) -> str:
+    for sec in s.findall(V + "Section"):
+        if sec.get("N") == "User":
+            for r in sec.findall(V + "Row"):
+                if r.get("N") == name:
+                    c = find_cell(r, "Value")
+                    return (c.get("V") or "") if c is not None else ""
+    return ""
+
+
+def inst_name_boxes(cx: float, y0: float, w: float) -> dict:
+    """The name's box (x0, y0, x1, y1) under a part whose bottom edge is at y0 and centre at cx, per side: left / right of the pin's
+    centre line (INST_GAP off it), below-centre."""
+    y = (y0 - 0.18, y0 - 0.02)
+    return {"left": (cx - INST_GAP - w, y[0], cx - INST_GAP, y[1]), "right": (cx + INST_GAP, y[0], cx + INST_GAP + w, y[1]),
+            "below": (cx - w / 2, y[0], cx + w / 2, y[1])}
+
+
+def _box_seg(box, a, b) -> float:
+    """Distance between box and an axis-parallel (or any) segment a-b."""
+    from visiowork.wave.build import _box_seg_dist
+    return _box_seg_dist(box, a, b)
+
+
+def _place_inst_names(ev: _Eval, P, paths: dict, stats: Stats) -> None:
+    """Each flip-flop's instance name where no stored wire runs within INST_CLEAR: its own spot (below-centre, or left of a clr wire /
+    stub: User.InstLeft) when that is clear, else left, right, below-centre; the first clear one (the farthest from a wire when none
+    is). The chosen side is written as the name's text-block cells and User.InstSide."""
+    from visiowork.vsdx.xml import row, section, set_cell
+    segs = [(a, b) for pts in paths.values() for a, b in zip(pts, pts[1:])]
+    if not segs:
+        return
+    for sid, s in P.by_id.items():
+        m = _master_name(ev, sid)
+        if not (m.startswith("DFF") or m == "ff"):
+            continue
+        name = _prop(ev, sid, s, "Label") or _prop(ev, sid, s, "Inst")
+        if not name.strip():
+            continue
+        try:
+            w, h = float(ev.cell(sid, "Width")), float(ev.cell(sid, "Height"))
+            x0 = float(ev.cell(sid, "PinX")) - float(ev.cell(sid, "LocPinX"))
+            y0 = float(ev.cell(sid, "PinY")) - float(ev.cell(sid, "LocPinY"))
+        except (EvalError, ValueError, TypeError):
+            continue
+        cx = x0 + w / 2
+        tw = len(name) * INST_CH_W + 0.05
+        boxes = inst_name_boxes(cx, y0, tw)
+        side = _user(s, "InstSide") or ("left" if _user(s, "InstLeft") in ("1", "1.0") else "below")
+        here = boxes[side] if side != "left" or _user(s, "InstSide") else (cx - 0.06 - tw, y0 - 0.18, cx - 0.06, y0 - 0.02)
+
+        def clear(box):
+            return min(_box_seg(box, a, b) for a, b in segs)
+        if clear(here) >= INST_CLEAR - 1e-6:
+            continue
+        best = max(("left", "right", "below"), key=lambda k: (clear(boxes[k]) >= INST_CLEAR - 1e-6, -("left", "right", "below").index(k),
+                                                               clear(boxes[k])))
+        if clear(boxes[best]) <= clear(here):
+            continue
+        cells = {"left": ("2 in", f"Width*0.5-{1 + INST_GAP:g} in", w * 0.5 - 1 - INST_GAP, 2, 2.0),
+                 "right": ("2 in", f"Width*0.5+{1 + INST_GAP:g} in", w * 0.5 + 1 + INST_GAP, 0, 2.0),
+                 "below": ("Width", "Width*0.5", w * 0.5, 1, w)}[best]
+        set_cell(s, "TxtWidth", cells[4], cells[0], "IN")
+        set_cell(s, "TxtPinX", cells[2], cells[1], "IN")
+        set_cell(row(section(s, "Paragraph"), ix="0"), "HorzAlign", cells[3], "", "")
+        set_cell(row(section(s, "User"), "InstSide"), "Value", best, "", "STR")
+        set_cell(row(section(s, "User"), "InstLeft"), "Value", 1 if best == "left" else 0, "", "")
+        stats.written += 1
 
 
 def _net_of(s) -> str:
@@ -563,7 +656,7 @@ def _obstacles(ev: _Eval) -> list:
 _END = re.compile(r"PAR\(\s*PNT\(\s*Sheet\.(\d+)!Connections\.([\w]+)\.X", re.I)
 
 
-def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=()) -> None:
+def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=(), paths=None) -> None:
     """A connector glued at both ends gets its stored route: an orthogonal path between its end points (straight on one row / column,
     else one or two bends, a pin facing up / down entered vertically), as Geometry rows in its own frame. Visio re-routes a dynamic
     connector when it opens the file; the stored route is what every other reader sees."""
@@ -618,6 +711,8 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
     others = [seg for n, segs in (taken or {}).items() if re.sub(r"\s*\[[^\]]*\]$", "", n).strip() != sig for seg in segs]
     pts = route(a, z, direction(mb), direction(me), list(obstacles) + foreign, mine, others)
     mine += list(zip(pts, pts[1:]))
+    if paths is not None:
+        paths[sid] = list(pts)
     for sec in [x for x in s.findall(V + "Section") if x.get("N") == "Geometry"]:
         s.remove(sec)
     sec = ET.SubElement(s, V + "Section", {"N": "Geometry", "IX": "0"})
