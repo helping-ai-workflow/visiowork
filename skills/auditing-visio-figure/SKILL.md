@@ -49,6 +49,7 @@ Prerequisite: `using-visiowork`.
 - **D024 span z-order:** a span drawn in front of a waveform cell it covers.
 - **D025 hidden label:** a span label under the fill of another span drawn in front of it.
 - **D026 span rows:** a span whose stored box does not cover exactly the rows of its lanes (Shape Data `Lanes`), or a reset span widened over more than one clock-domain group.
+- **D027 span label lane** (warning): a span label neither on its span's own rows nor reaching the lane row right above / below them, leader or not (a label lanes away reads as a note on a lane the span does not cover).
 - **D016 page fit** (warning): the figure uses less than 60% of the page's width or height.
 - **D007 pages:** every page named, and names unique. Two pages with the same title is an error; a page without a title is a warning.
 

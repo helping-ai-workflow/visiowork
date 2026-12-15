@@ -1049,14 +1049,20 @@ def _text_boxes(p) -> list:
 def inst_name_box(s) -> tuple:
     """The estimated box of a part's instance name: above a sync cell; under a flip-flop centred (User.InstSide below), ending left
     of its clr wire / stub (InstLeft = 1: 0.06 in left of the centre line as the builder puts it, InstSide left: 0.12 in), or
-    starting 0.12 in right of it (InstSide right)."""
+    starting 0.12 in right of it (InstSide right); moved User.InstDX right and InstDY down from there (a rebuild sliding it clear of
+    the wires)."""
     x0, y0, x1, y1 = s.bbox()
-    cx = (x0 + x1) / 2
     inst = _g(s, "Label") or _g(s, "Inst")
     w = len(inst) * CH_W + 0.05
     side = str(s.user.get("InstSide") or "").strip('"')
     if _is_sync(s):
+        cx = (x0 + x1) / 2
         return (cx - w / 2, y1 + 0.02, cx + w / 2, y1 + 0.18)
+    try:
+        dx, dy = float(str(s.user.get("InstDX") or 0).strip('"')), float(str(s.user.get("InstDY") or 0).strip('"'))
+    except ValueError:
+        dx = dy = 0.0
+    cx, y0 = (x0 + x1) / 2 + dx, y0 - dy
     if side == "right":
         return (cx + 0.12, y0 - 0.18, cx + 0.12 + w, y0 - 0.02)
     if side == "left":

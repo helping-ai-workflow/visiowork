@@ -500,6 +500,9 @@ def recalc_page(doc, pg, stats: Stats | None = None) -> Stats:
 INST_CLEAR = 0.1          # inches kept between an instance name and any wire
 INST_GAP = 0.12           # inches between the pin's centre line and the name beside it (left / right)
 INST_CH_W = 0.075         # inches per character of the 8 pt name (lint CH_W)
+INST_NEAR = 0.08          # inches: lint S023's threshold (a name nearer a wire reads as its label)
+INST_DROPS = (0.0, 0.16, 0.32)    # inches the name may drop below its usual row (under the part's bottom edge)
+INST_SLIDE, INST_SLIDE_MAX = 0.05, 1.2   # inches per step / at most, that the name may slide sideways off its usual spot
 
 
 def _prop(ev: _Eval, sid: str, s, name: str) -> str:
@@ -540,14 +543,42 @@ def _box_seg(box, a, b) -> float:
     return _box_seg_dist(box, a, b)
 
 
+def inst_name_spots(boxes: dict) -> list:
+    """[(side, dx, dy, box)] where a flip-flop's name may go, cheapest first: left / right of the pin's centre line or below-centre,
+    then those dropped INST_DROPS lower and slid sideways (left further left, right further right, below-centre either way) in
+    INST_SLIDE steps; the cost is the slide plus twice the drop (a name far below its part reads as another part's)."""
+    out = []
+    for dy in INST_DROPS:
+        for k in ("left", "right", "below"):
+            out.append((0.0 + 2 * dy, len(out), k, 0.0, dy))
+        for j in range(1, int(round(INST_SLIDE_MAX / INST_SLIDE)) + 1):
+            d = j * INST_SLIDE
+            for k, dx in (("left", -d), ("right", d), ("below", -d), ("below", d)):
+                out.append((d + 2 * dy, len(out), k, dx, dy))
+    out.sort()
+    return [(k, dx, dy, (boxes[k][0] + dx, boxes[k][1] - dy, boxes[k][2] + dx, boxes[k][3] - dy)) for _, _, k, dx, dy in out]
+
+
 def _place_inst_names(ev: _Eval, P, paths: dict, stats: Stats) -> None:
     """Each flip-flop's instance name where no stored wire runs within INST_CLEAR: its own spot (below-centre, or left of a clr wire /
-    stub: User.InstLeft) when that is clear, else left, right, below-centre; the first clear one (the farthest from a wire when none
-    is). The chosen side is written as the name's text-block cells and User.InstSide."""
+    stub: User.InstLeft) when that is clear, else the cheapest spot of inst_name_spots (left, right, below-centre; then dropped lower
+    and slid sideways) that keeps INST_CLEAR from every wire, stays off every part body and does not cross a module frame; else the cheapest keeping INST_NEAR
+    (lint S023); else the farthest from a wire. The chosen spot is written as the name's text-block cells and User.InstSide /
+    InstDX / InstDY (inches the name is moved right / down from its side's spot)."""
     from visiowork.vsdx.xml import row, section, set_cell
     segs = [(a, b) for pts in paths.values() for a, b in zip(pts, pts[1:])]
     if not segs:
         return
+    bodies = _obstacles(ev)
+    frames = []                           # module frames: a name stays inside its module (crossing the frame it reads as outside)
+    for fid in P.by_id:
+        if re.match(r"^module", _master_name(ev, fid), re.I):
+            try:
+                fx = float(ev.cell(fid, "PinX")) - float(ev.cell(fid, "LocPinX"))
+                fy = float(ev.cell(fid, "PinY")) - float(ev.cell(fid, "LocPinY"))
+                frames.append((fx, fy, fx + float(ev.cell(fid, "Width")), fy + float(ev.cell(fid, "Height"))))
+            except (EvalError, ValueError, TypeError):
+                continue
     for sid, s in P.by_id.items():
         m = _master_name(ev, sid)
         if not (m.startswith("DFF") or m == "ff"):
@@ -566,23 +597,45 @@ def _place_inst_names(ev: _Eval, P, paths: dict, stats: Stats) -> None:
         boxes = inst_name_boxes(cx, y0, tw)
         side = _user(s, "InstSide") or ("left" if _user(s, "InstLeft") in ("1", "1.0") else "below")
         here = boxes[side] if side != "left" or _user(s, "InstSide") else (cx - 0.06 - tw, y0 - 0.18, cx - 0.06, y0 - 0.02)
+        try:
+            hx, hy = float(_user(s, "InstDX") or 0), float(_user(s, "InstDY") or 0)
+        except ValueError:
+            hx = hy = 0.0
+        here = (here[0] + hx, here[1] - hy, here[2] + hx, here[3] - hy)
 
         def clear(box):
             return min(_box_seg(box, a, b) for a, b in segs)
         if clear(here) >= INST_CLEAR - 1e-6:
             continue
-        best = max(("left", "right", "below"), key=lambda k: (clear(boxes[k]) >= INST_CLEAR - 1e-6, -("left", "right", "below").index(k),
-                                                               clear(boxes[k])))
-        if clear(boxes[best]) <= clear(here):
+
+        def on_body(box):
+            if any(box[0] < q[2] - 0.01 and q[0] < box[2] - 0.01 and box[1] < q[3] - 0.01 and q[1] < box[3] - 0.01 for q in bodies):
+                return True
+            return any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] and
+                       not (q[0] + 0.05 <= box[0] and box[2] <= q[2] - 0.05 and q[1] + 0.05 <= box[1] and box[3] <= q[3] - 0.05)
+                       for q in frames)
+        spots = [(k, dx, dy, b, clear(b)) for k, dx, dy, b in inst_name_spots(boxes) if not on_body(b)]
+        if not spots:
+            continue
+        best = next((x for need in (INST_CLEAR, INST_NEAR) for x in spots if x[4] >= need - 1e-6), None) or \
+            max(spots, key=lambda x: x[4])
+        side, dx, dy, _, got = best
+        if got <= clear(here):
             continue
         cells = {"left": ("2 in", f"Width*0.5-{1 + INST_GAP:g} in", w * 0.5 - 1 - INST_GAP, 2, 2.0),
                  "right": ("2 in", f"Width*0.5+{1 + INST_GAP:g} in", w * 0.5 + 1 + INST_GAP, 0, 2.0),
-                 "below": ("Width", "Width*0.5", w * 0.5, 1, w)}[best]
+                 "below": ("Width", "Width*0.5", w * 0.5, 1, w)}[side]
+        px = cells[1] if abs(dx) < 1e-9 else f"{cells[1]}{'+' if dx > 0 else '-'}{abs(round(dx, 4)):g} in"
         set_cell(s, "TxtWidth", cells[4], cells[0], "IN")
-        set_cell(s, "TxtPinX", cells[2], cells[1], "IN")
+        set_cell(s, "TxtPinX", cells[2] + dx, px, "IN")
+        if dy > 1e-9:
+            set_cell(s, "TxtPinY", -0.1 - dy, f"-{0.1 + dy:g} in", "IN")
         set_cell(row(section(s, "Paragraph"), ix="0"), "HorzAlign", cells[3], "", "")
-        set_cell(row(section(s, "User"), "InstSide"), "Value", best, "", "STR")
-        set_cell(row(section(s, "User"), "InstLeft"), "Value", 1 if best == "left" else 0, "", "")
+        set_cell(row(section(s, "User"), "InstSide"), "Value", side, "", "STR")
+        set_cell(row(section(s, "User"), "InstLeft"), "Value", 1 if side == "left" else 0, "", "")
+        if abs(dx) > 1e-9 or dy > 1e-9:
+            set_cell(row(section(s, "User"), "InstDX"), "Value", round(dx, 4), "", "")
+            set_cell(row(section(s, "User"), "InstDY"), "Value", round(dy, 4), "", "")
         stats.written += 1
 
 

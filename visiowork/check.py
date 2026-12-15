@@ -51,6 +51,8 @@ and reports every defect that must not reach the user. Each rule here comes from
   D025 hidden label (error): a span label under the fill of another span drawn in front of it.
   D026 span rows (error): a span whose stored box does not cover exactly the rows of its lanes (Shape Data Lanes), or a reset span
        widened over more than one clock-domain group.
+  D027 span label lane (warn): a span label that is neither on its span's rows nor reaching the lane row right above / below them
+       (leader-joined labels included): it reads as a note on a lane the span does not cover.
   D009 causality (error): in a span that marks a reset (it covers a reset lane), no other lane (clocks aside) changes after the span
        starts but before the reset lane's edge in it (a response drawn before its cause).
 
@@ -971,6 +973,47 @@ def d021(doc, src) -> list:
     return out
 
 
+def d027(doc, src) -> list:
+    """A span label away from its span's lanes (warn): its box neither overlaps the span's own rows nor reaches the lane row right
+    above or below them. A leader does not excuse it: a label two or three lanes up reads as a note on a lane the span does not cover,
+    and its leader crosses the lanes between. The adjacent row is one lane pitch (the span's box height over its lane count, Shape
+    Data Lanes; else the page's smallest lane row)."""
+    from visiowork.wave import struct as st
+    out = []
+    for p in doc.pages:
+        if not st.diagrams(p):
+            continue
+        spans = {x.id: x for x in p.shapes.values() if x.master == "WaveSpan"}
+        if not spans:
+            continue
+        sc = _scene(src, p)
+        if sc is None:
+            continue
+        rows = [y1 - y0 for ys in _lane_paths(p).values() for y0, y1 in ys if y1 - y0 > 1e-6]
+        page_pitch = min(rows, default=0.4)
+        for t in sc.items:
+            if t.get("k") != "text" or t.get("tag") != "txt_span" or "box" not in t or t.get("sid") not in spans:
+                continue
+            s = spans[t["sid"]]
+            r = _span_rect(s)
+            if r is None:
+                continue
+            try:
+                n = len(json.loads(s.data.get("Lanes") or "[]"))
+            except ValueError:
+                n = 0
+            pitch = (r[3] - r[1]) / n if n else page_pitch
+            bx = t["box"]
+            gap = max(r[1] - bx[3], bx[1] - r[3])          # between the label's box and the span's rows (y up)
+            if gap > pitch + 0.01:
+                v = _v(f"span label {t.get('label') or t['s']!r} is drawn {gap / pitch:.1f} lane(s) away from its span's rows "
+                       f"({bx[1]:.2f}..{bx[3]:.2f} in, the span {r[1]:.2f}..{r[3]:.2f} in): it reads as a note on a lane the span does "
+                       "not cover; put it inside the span or on the lane right above / below it", [t["sid"]], p.index)
+                v.severity = "warn"
+                out.append(v)
+    return out
+
+
 def d025(doc, src) -> list:
     """A span label hidden under another span's fill (error): a span's label is its own text, drawn with the span; a span drawn in front
     of it (later in page order) whose box overlaps the label tints or hides it (a reset label half covered by a span drawn after it at
@@ -1630,7 +1673,7 @@ def check(path, vcd_root=None, vcd=None, pages=None) -> Report:
                         ("D008", d008(doc, path, vcd_root, vcd)), ("D009", d009(doc)), ("D010", d010(doc)), ("D011", d011(doc, str(path))),
                         ("D012", d012(doc)), ("D013", d013(doc)), ("D014", d014(doc, str(path))), ("D015", d015(doc)), ("D016", d016(doc)), ("D017", d017(path, pages)), ("D018", d018(doc)), ("D019", d019(doc)), ("D020", d020(doc)),
                         ("D021", d021(doc, str(path))), ("D022", d022(doc)), ("D023", d023(doc, str(path))), ("D024", d024(doc)),
-                        ("D025", d025(doc, str(path))), ("D026", d026(doc))):
+                        ("D025", d025(doc, str(path))), ("D026", d026(doc)), ("D027", d027(doc, str(path)))):
         for v in viols:
             v.rule = rule
             v.severity = getattr(v, "severity", None) or "error"

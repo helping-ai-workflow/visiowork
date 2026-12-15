@@ -67,3 +67,42 @@ def test_s023_warns_a_name_beside_a_wire(built, monkeypatch):
     doc = built(spec(), "old")
     v = S.s023(vread.read(doc), runner.LintCtx())
     assert v and all(x.severity == "warn" and "data_s_reg" in x.message and "wire" in x.message for x in v), [x.message for x in v]
+
+
+# a register whose name is wider than the room under it: its EN / clk wires come up just left of the box (vertical, 0.25 in off it),
+# its clr drop runs down the middle and its Q wire turns down just right of it, so the name's left, right and below-centre spots all
+# touch a wire (seen on a real page: S023 kept warning after a rebuild). The name now slides / drops to the nearest spot clear of
+# every wire, off every part body, inside its module.
+def spec_tight():
+    reg = "capture_hold_data_reg"
+    return {"modules": [{"inst": "m", "rect": [0.5, 0.5, 8, 5], "ports": [
+                {"port": "d", "dir": "in", "side": "left", "pos": 4.3}, {"port": "go", "dir": "in", "side": "left", "pos": 2.2},
+                {"port": "clk", "dir": "in", "side": "left", "pos": 1.8}, {"port": "rst_n", "dir": "in", "side": "left", "pos": 1.4},
+                {"port": "q", "dir": "out", "side": "right", "pos": 1.4}]}],
+            "instances": [{"inst": reg, "master": "DFFE", "props": {"Reset": "ACLR"}, "at": [4.0, 4.0], "module": "m"},
+                          {"inst": "next_reg", "master": "DFF", "at": [6.4, 2.0], "module": "m"}],
+            "nets": [{"net": "rst_n", "driver": "m.rst_n", "sinks": [f"{reg}.clr"]},
+                     {"net": "clk", "driver": "m.clk", "sinks": [f"{reg}.clk", "next_reg.clk"]},
+                     {"net": "go", "driver": "m.go", "sinks": [f"{reg}.en"]},
+                     {"net": "d", "driver": "m.d", "sinks": [f"{reg}.d"]},
+                     {"net": "q", "driver": f"{reg}.q", "sinks": ["next_reg.d"]},
+                     {"net": "q2", "driver": "next_reg.q", "sinks": ["m.q"]}]}
+
+
+def test_the_name_slides_clear_when_every_usual_spot_touches_a_wire(built):
+    doc = built(spec_tight(), "tight")
+    box = _name_box(doc, "capture_hold_data_reg")
+    d = min(S._box_seg_dist(box, a, b) for a, b in _wires(doc))
+    assert d >= 0.08 - 1e-6, (box, d)
+    assert S.s023(vread.read(doc), runner.LintCtx()) == []
+    p = vread.read(doc).pages[0]
+    for s in p.shapes.values():                    # off every part body, inside its module
+        if s.one_d or not s.master.startswith(("DFF", "Port", "Module")):
+            continue
+        b = s.bbox()
+        if s.master == "Module":
+            assert b[0] < box[0] and box[2] < b[2] and b[1] < box[1] and box[3] < b[3], (box, b)
+        else:
+            assert not (box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3]), (box, s.master, b)
+    t = next(i for i in pv.scene(doc, 1).items if i.get("tag") == "txt_inst" and i.get("s") == "capture_hold_data_reg")
+    assert box[0] - 0.02 <= t["x"] <= box[2] + 0.02 and box[1] - 0.02 <= t["y"] <= box[3] + 0.02, (t, box)

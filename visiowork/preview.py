@@ -704,7 +704,11 @@ def _inst_name(sc: Scene, s, m: str, inst: str, col: str) -> None:
     x0, y0, x1, y1 = s.bbox()
     if m.startswith("SYNC") or m == "sync_cell":
         sc.text((x0 + x1) / 2, y1 + 0.04, inst, 8, col, "middle", "bottom", tag="txt_inst")
-    elif not (m.startswith("DFF") or m == "ff"):
+        return
+    # a flip-flop's name moved clear of the wires: User.InstDX right / InstDY down from its side's spot
+    dx, dy = _num(str(s.user.get("InstDX") or 0).strip('"'), 0), _num(str(s.user.get("InstDY") or 0).strip('"'), 0)
+    x0, x1, y0 = x0 + dx, x1 + dx, y0 - dy
+    if not (m.startswith("DFF") or m == "ff"):
         sc.text((x0 + x1) / 2, y0 - 0.1, inst, 8, col, "middle", "top", tag="txt_inst")
     elif str(s.user.get("InstSide") or "").strip('"') == "right":
         sc.text((x0 + x1) / 2 + 0.12, y0 - 0.1, inst, 8, col, "start", "middle", tag="txt_inst")
