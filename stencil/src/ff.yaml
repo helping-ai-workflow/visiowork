@@ -1,0 +1,148 @@
+# Parameterized flip-flop / latch. Users drag the presets (DFF, DFF-CLR, DFF-SET, DFFE).
+# Pins: left d / en / clr(SYNC) / clk, right q / qn, top set (ASET), bottom clr (ACLR).
+# NEG edge (or an active-low latch enable) draws a bubble touching the box; the lead runs outwards from it and the
+# connection point stays at the lead end (inversion never moves a connection point).
+name: ff
+label: "ff (參數化正反器)"
+prompt: "參數化正反器（底層 master）。請拖 DFF / DFF-CLR / DFF-SET / DFFE；之後可在 Shape Data 或右鍵改 Type、Reset、Edge、Outputs。"
+hidden: true
+size: {w: "GUARD(1.1)", h: "GUARD(1.4)"}
+props:
+  Type: {label: "Type 類型", type: list, format: "D;DEN;LATCH", default: D, prompt: "D = D 正反器；DEN = 含 enable；LATCH = 閂鎖器（EN 為 gate）"}
+  Reset: {label: "Reset 重置", type: list, format: "NONE;ACLR;ASET;SYNC", default: NONE,
+          prompt: "NONE 無；ACLR 非同步清除（下方 CLR）；ASET 非同步設定（上方 SET）；SYNC 同步重置（左側 SRST）"}
+  Edge: {label: "Edge 觸發緣", type: list, format: "POS;NEG", default: POS, prompt: "NEG = 負緣觸發，clock 腳畫反相圈（LATCH：EN 低態有效）"}
+  Outputs: {label: "Outputs 輸出", type: list, format: "Q;QQN", default: Q, prompt: "QQN = 同時有 Q 與 QN"}
+  SyncStage: {label: "SyncStage 同步級", type: list, format: "0;1;2;3;4", default: "0",
+              prompt: "0 = 一般正反器；1..n = 兩級（以上）獨立 FF 同步器的第幾級（Q→D 串接；CDC 檢查與 RTL 級數比對用，不改外觀）"}
+  Label: {label: "Label 顯示名稱", type: string, default: "", prompt: "圖上顯示的名稱；留空時顯示 Inst（填一個空白可隱藏）"}
+user:
+  Lead: "{T.lead}"
+  Bub: "{T.bubble}"   # bubble diameter (row names are case-insensitive shape-wide: not "D", cp d exists)
+  XL: "User.Bub+User.Lead"
+  XR: "Width-User.Bub-User.Lead"
+  YB: "User.Bub+User.Lead"
+  YT: "Height-User.Bub-User.Lead"
+  Yd: "Height-0.4"
+  Yen: "Height-0.6"
+  Ysr: "Height-0.8"
+  Yclk: "0.4"
+  IsLatch: 'STRSAME(Prop.Type,"LATCH")'
+  HasEn: 'OR(STRSAME(Prop.Type,"DEN"),User.IsLatch)'
+  Neg: 'STRSAME(Prop.Edge,"NEG")'
+  InvClk: "AND(NOT(User.IsLatch),User.Neg)"
+  InvEn: "AND(User.IsLatch,User.Neg)"
+  HasQN: 'STRSAME(Prop.Outputs,"QQN")'
+  HasSet: 'STRSAME(Prop.Reset,"ASET")'
+  HasAclr: 'STRSAME(Prop.Reset,"ACLR")'
+  HasSync: 'STRSAME(Prop.Reset,"SYNC")'
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  SelectMode: 0
+  IsTextEditTarget: 1
+text:
+  field: 'IF(LEN(Prop.Label)>0,Prop.Label,Prop.Inst)'
+  cells:
+    TxtWidth: "Width"
+    TxtHeight: "0.16 in"
+    TxtPinX: "Width*0.5"
+    TxtPinY: "-0.1 in"
+    TxtLocPinY: "TxtHeight*0.5"
+geometry:
+  - role: body
+    rows:
+      - {t: moveto, x: "User.XL", y: "User.YB"}
+      - {t: lineto, x: "User.XR", y: "User.YB"}
+      - {t: lineto, x: "User.XR", y: "User.YT"}
+      - {t: lineto, x: "User.XL", y: "User.YT"}
+      - {t: lineto, x: "User.XL", y: "User.YB"}
+  - role: lead_d
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "User.Yd"}, {t: lineto, x: "User.XL", y: "User.Yd"}]
+  - role: lead_en
+    noshow: "NOT(User.HasEn)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "User.Yen"}, {t: lineto, x: "User.XL-IF(User.InvEn,User.Bub,0)", y: "User.Yen"}]
+  - role: bubble_en
+    noshow: "NOT(User.InvEn)"
+    rows: [{t: ellipse, x: "User.XL-User.Bub*0.5", y: "User.Yen", a: "User.XL", b: "User.Yen", c: "User.XL-User.Bub*0.5", d: "User.Yen+User.Bub*0.5"}]
+  - role: lead_srst
+    noshow: "NOT(User.HasSync)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "User.Ysr"}, {t: lineto, x: "User.XL", y: "User.Ysr"}]
+  - role: lead_clk
+    noshow: "User.IsLatch"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "User.Yclk"}, {t: lineto, x: "User.XL-IF(User.InvClk,User.Bub,0)", y: "User.Yclk"}]
+  - role: bubble_clk
+    noshow: "NOT(User.InvClk)"
+    rows: [{t: ellipse, x: "User.XL-User.Bub*0.5", y: "User.Yclk", a: "User.XL", b: "User.Yclk", c: "User.XL-User.Bub*0.5", d: "User.Yclk+User.Bub*0.5"}]
+  - role: clock_triangle
+    noshow: "User.IsLatch"
+    nofill: true
+    rows:
+      - {t: moveto, x: "User.XL", y: "User.Yclk-0.07"}
+      - {t: lineto, x: "User.XL+0.1", y: "User.Yclk"}
+      - {t: lineto, x: "User.XL", y: "User.Yclk+0.07"}
+  - role: lead_q
+    nofill: true
+    rows: [{t: moveto, x: "User.XR", y: "User.Yd"}, {t: lineto, x: "Width", y: "User.Yd"}]
+  - role: lead_qn
+    noshow: "NOT(User.HasQN)"
+    nofill: true
+    rows: [{t: moveto, x: "User.XR", y: "User.Yclk"}, {t: lineto, x: "Width", y: "User.Yclk"}]
+  - role: lead_set
+    noshow: "NOT(User.HasSet)"
+    nofill: true
+    rows: [{t: moveto, x: "Width*0.5", y: "User.YT"}, {t: lineto, x: "Width*0.5", y: "Height"}]
+  - role: lead_aclr
+    noshow: "NOT(User.HasAclr)"
+    nofill: true
+    rows: [{t: moveto, x: "Width*0.5", y: "User.YB"}, {t: lineto, x: "Width*0.5", y: 0}]
+cps:
+  - {name: d, x: 0, y: "User.Yd"}
+  - {name: clk, x: 0, y: "User.Yclk", noshow: "User.IsLatch"}
+  - {name: en, x: 0, y: "User.Yen", noshow: "NOT(User.HasEn)"}
+  - {name: q, x: "Width", y: "User.Yd"}
+  - {name: qn, x: "Width", y: "User.Yclk", noshow: "NOT(User.HasQN)"}
+  - {name: set, x: "Width*0.5", y: "Height", noshow: "NOT(User.HasSet)"}
+  - {name: clr, x: "IF(User.HasSync,0,Width*0.5)", y: "IF(User.HasSync,User.Ysr,0)",
+     noshow: "NOT(OR(User.HasAclr,User.HasSync))"}
+labels:
+  - {name: LD, text: "D", x: "{P}!User.XL+0.04", y: "{P}!User.Yd"}
+  - {name: LEN, text: "EN", x: "{P}!User.XL+0.04", y: "{P}!User.Yen", show: "{P}!User.HasEn"}
+  - {name: LSR, text: "SRST", x: "{P}!User.XL+0.04", y: "{P}!User.Ysr", show: "{P}!User.HasSync"}
+  - {name: LQ, text: "Q", x: "{P}!User.XR-0.04", y: "{P}!User.Yd", align: right}
+  - {name: LQN, text: "QN", x: "{P}!User.XR-0.04", y: "{P}!User.Yclk", align: right, show: "{P}!User.HasQN"}
+  - {name: LSET, text: "SET", x: "{P}!Width*0.5", y: "{P}!User.YT-0.09", align: center, show: "{P}!User.HasSet"}
+  - {name: LCLR, text: "CLR", x: "{P}!Width*0.5", y: "{P}!User.YB+0.09", align: center, show: "{P}!User.HasAclr"}
+actions:
+  - {name: TypeMenu, menu: "Type 類型"}
+  - each: [D, DEN, LATCH]
+    name: "Type{v}"
+    menu: "{v}"
+    action: 'SETF(GetRef(Prop.Type),"""{v}""")'
+    checked: 'STRSAME(Prop.Type,"{v}")'
+    flyout: true
+  - {name: ResetMenu, menu: "Reset 重置"}
+  - each: [NONE, ACLR, ASET, SYNC]
+    name: "Reset{v}"
+    menu: "{v}"
+    action: 'SETF(GetRef(Prop.Reset),"""{v}""")'
+    checked: 'STRSAME(Prop.Reset,"{v}")'
+    flyout: true
+  - name: EdgeNeg
+    menu: "Negative edge 負緣觸發"
+    action: 'SETF(GetRef(Prop.Edge),IF(User.Neg,"""POS""","""NEG"""))'
+    checked: "User.Neg"
+    begin_group: true
+  - name: OutQN
+    menu: "QN output 加 QN 輸出"
+    action: 'SETF(GetRef(Prop.Outputs),IF(User.HasQN,"""Q""","""QQN"""))'
+    checked: "User.HasQN"
+presets:
+  - {name: DFF, label: "DFF (D 正反器)", prompt: "D 正反器（正緣、無重置）。右鍵可改重置、負緣、QN、enable。", props: {Type: D}}
+  - {name: DFF-CLR, label: "DFF-CLR (非同步清除 D 正反器)", prompt: "D 正反器，非同步清除（下方 CLR 腳）。右鍵可改。", props: {Type: D, Reset: ACLR}}
+  - {name: DFF-SET, label: "DFF-SET (非同步設定 D 正反器)", prompt: "D 正反器，非同步設定（上方 SET 腳）。右鍵可改。", props: {Type: D, Reset: ASET}}
+  - {name: DFFE, label: "DFFE (含 enable 的 D 正反器)", prompt: "含 enable 的 D 正反器（EN 腳）。右鍵可改。", props: {Type: DEN}}

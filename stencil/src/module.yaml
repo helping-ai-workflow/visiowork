@@ -1,0 +1,36 @@
+# RTL module level: a plain titled container. A copy of Visio's built-in container master `Plain` (SDCONT_M.VSSX), so
+# Visio itself treats it as a container (User.msvStructureType = Container): ports and components are members, moving the
+# container moves them. reference look: dashed box + tinted fill + heading in the domain colour (Shape Data DomainColor). The heading text shows Shape Data `Title` (e.g. "u_rx（clk_d / rst_d_n）"); Omit lists the RTL
+# ports that are not drawn (written by the tool for every Hidden port).
+name: Module
+label: "Module (模組 container)"
+prompt: "RTL 模組容器（container）：把 port 與元件放進來；標題寫在 Shape Data 的 Title，Inst 填模組實例名（例如 u_rx）。"
+common: false
+size: {w: "GUARD(3)", h: "GUARD(2)"}
+base:
+  stencil: "SDCONT_M.VSSX"
+  master: Plain
+  subshape_cells:      # reference look: dashed box in the domain colour, tinted fill; heading top-left, domain colour, 10 pt
+    1: {LinePattern: "{T.module_pattern}", LineWeight: "{T.module_weight}", LineColor: "{T.domain_color_p}",
+        FillPattern: "1", FillForegnd: "{T.domain_fill_p}"}
+    2: {"Char.Font": "{T.cjk_font}", "Char.Size": "{T.module_title_size}", "Char.Color": "{T.domain_color_p}",
+        "Para.HorzAlign": "0", LineWeight: "{T.module_weight}", LineColor: "{T.domain_color_p}"}
+  subshape_fields:
+    2: "{P}!Prop.Title"           # sub-shape 2 = the heading; {P} = the container sheet
+cells:
+  LinePattern: "{T.module_pattern}"
+  LineWeight: "{T.module_weight}"
+  LineColor: "{T.domain_color}"
+props:
+  DomainColor: {label: "DomainColor 時脈域顏色", type: list, format: "{T.domain_keys}", default: none,
+                prompt: "此模組的 clock domain 顏色（框線、底色、標題同色系）"}
+  Inst: {label: "Inst 實例名", type: string, default: "", prompt: "RTL 模組 instance 名稱，例如 u_rx"}
+  Title: {label: "Title 標題", type: string, default: "module", prompt: "標題文字；module 與 clock domain 重合時寫成 u_rx（clk_d / rst_d_n）"}
+  Omit: {label: "Omit 省略的 port", type: string, default: "", prompt: "不畫出的 RTL port（逗號分隔）；隱藏的 port 由工具自動記入"}
+icon:
+  color: [0, 0, 255]      # a 16-colour BMP icon: only palette colours survive (blue, not 0,84,166)
+  strokes:
+    - [[5, 6], [27, 6], [27, 26], [5, 26], [5, 6]]
+    - [[5, 11], [27, 11]]
+    - [[1, 17], [5, 17]]
+    - [[27, 21], [31, 21]]

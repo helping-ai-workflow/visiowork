@@ -1,0 +1,132 @@
+# Synchronizer combo cell: one box labelled SYNC×N, or (Expand=1) the N flip-flop stages drawn inside.
+# One async reset pin (rst) for the whole cell; ResetValue applies to every stage. Pins d, clk, rst, q never change.
+name: sync_cell
+label: "sync_cell (同步器)"
+prompt: "多級同步器（底層 master）。請拖 SYNC2 / SYNC3；Shape Data 或右鍵可改級數、重置值、展開。"
+hidden: true
+size: {w: "GUARD(1.4)", h: "GUARD(0.8)"}
+defs:
+  X0: "User.XL+User.M+({i}-1)*(User.SW+User.Gap)"    # left edge of stage i
+  STAGE_OFF: "OR(NOT(User.Exp),{i}>User.NS)"
+props:
+  Stages: {label: "Stages 級數", type: list, format: "2;3", default: "2", prompt: "同步級數"}
+  ResetValue: {label: "ResetValue 重置值", type: list, format: "0;1", default: "0",
+               prompt: "RST 有效時所有級的值（整顆 cell 一組非同步 reset）"}
+  Width: {label: "Width 位元寬", type: number, default: "1", prompt: "資料位元寬（>1 時標 [W-1:0]）"}
+  Expand: {label: "Expand 展開", type: list, format: "0;1", default: "0", prompt: "1 = 畫出內部各級 FF"}
+user:
+  Lead: "{T.lead}"
+  Bub: "{T.bubble}"   # bubble diameter (row names are case-insensitive shape-wide: not "D", cp d exists)
+  XL: "User.Bub+User.Lead"
+  XR: "Width-User.Bub-User.Lead"
+  YB: "User.Bub+User.Lead"
+  YT: "Height"
+  Yd: "Height-0.2"
+  Yclk: "User.YB+0.17"
+  NS: "LOOKUP(Prop.Stages,Prop.Stages.Format)+2"
+  Exp: 'STRSAME(Prop.Expand,"1")'
+  M: "0.06"
+  Gap: "0.1"
+  SW: "(User.XR-User.XL-2*User.M-(User.NS-1)*User.Gap)/User.NS"
+  SB: "User.YB+0.18"       # stage boxes stay clear of the RST label
+  ST: "User.YT-0.06"
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  SelectMode: 0
+  IsTextEditTarget: 1
+text:
+  field: "Prop.Inst"
+  cells:
+    TxtWidth: "Width"
+    TxtHeight: "0.16 in"
+    TxtPinX: "Width*0.5"
+    TxtPinY: "Height+0.1 in"
+    TxtLocPinY: "TxtHeight*0.5"
+geometry:
+  - role: body
+    rows:
+      - {t: moveto, x: "User.XL", y: "User.YB"}
+      - {t: lineto, x: "User.XR", y: "User.YB"}
+      - {t: lineto, x: "User.XR", y: "User.YT"}
+      - {t: lineto, x: "User.XL", y: "User.YT"}
+      - {t: lineto, x: "User.XL", y: "User.YB"}
+  - role: lead_d
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "User.Yd"}, {t: lineto, x: "User.XL", y: "User.Yd"}]
+  - role: lead_clk
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "User.Yclk"}, {t: lineto, x: "User.XL", y: "User.Yclk"}]
+  - role: clock_triangle
+    noshow: "User.Exp"
+    nofill: true
+    rows:
+      - {t: moveto, x: "User.XL", y: "User.Yclk-0.07"}
+      - {t: lineto, x: "User.XL+0.1", y: "User.Yclk"}
+      - {t: lineto, x: "User.XL", y: "User.Yclk+0.07"}
+  - role: lead_q
+    nofill: true
+    rows: [{t: moveto, x: "User.XR", y: "User.Yd"}, {t: lineto, x: "Width", y: "User.Yd"}]
+  - role: lead_rst
+    nofill: true
+    rows: [{t: moveto, x: "Width*0.5", y: "User.YB"}, {t: lineto, x: "Width*0.5", y: 0}]
+  - each: "1..3"
+    role: "stage{i}"
+    noshow: "{STAGE_OFF}"
+    rows:
+      - {t: moveto, x: "{X0}", y: "User.SB"}
+      - {t: lineto, x: "{X0}+User.SW", y: "User.SB"}
+      - {t: lineto, x: "{X0}+User.SW", y: "User.ST"}
+      - {t: lineto, x: "{X0}", y: "User.ST"}
+      - {t: lineto, x: "{X0}", y: "User.SB"}
+  - each: "1..3"
+    role: "stage{i}_clk"
+    noshow: "{STAGE_OFF}"
+    nofill: true
+    rows:
+      - {t: moveto, x: "{X0}", y: "User.SB+0.04"}
+      - {t: lineto, x: "{X0}+0.08", y: "User.SB+0.1"}
+      - {t: lineto, x: "{X0}", y: "User.SB+0.16"}
+  - each: "1..3"
+    role: "stage{i}_wire"
+    noshow: "{STAGE_OFF}"
+    nofill: true
+    rows:
+      - {t: moveto, x: "{X0}-IF({i}=1,User.M,User.Gap)", y: "User.Yd"}
+      - {t: lineto, x: "{X0}", y: "User.Yd"}
+  - role: wire_out
+    noshow: "NOT(User.Exp)"
+    nofill: true
+    rows: [{t: moveto, x: "User.XR-User.M", y: "User.Yd"}, {t: lineto, x: "User.XR", y: "User.Yd"}]
+cps:
+  - {name: d, x: 0, y: "User.Yd"}
+  - {name: clk, x: 0, y: "User.Yclk"}
+  - {name: rst, x: "Width*0.5", y: 0}
+  - {name: q, x: "Width", y: "User.Yd"}
+labels:
+  - {name: LTITLE, field: '"SYNC×"&{P}!Prop.Stages&IF({P}!Prop.Width>1," ["&FORMAT({P}!Prop.Width-1,"0")&":0]","")',
+     x: "{P}!Width*0.5", y: "({P}!User.YB+{P}!User.YT)*0.5", align: center, w: "0.8", h: "0.18", show: "NOT({P}!User.Exp)"}
+  - {name: LD, text: "D", x: "{P}!User.XL+0.04", y: "{P}!User.Yd", show: "NOT({P}!User.Exp)"}
+  - {name: LQ, text: "Q", x: "{P}!User.XR-0.04", y: "{P}!User.Yd", align: right, show: "NOT({P}!User.Exp)"}
+  - {name: LRST, field: 'IF(STRSAME({P}!Prop.ResetValue,"1"),"SET","CLR")', x: "{P}!Width*0.5",
+     y: "{P}!User.YB+0.08", align: center}
+actions:
+  - {name: StagesMenu, menu: "Stages 級數"}
+  - each: ["2", "3"]
+    name: "Stages{v}"
+    menu: "{v}"
+    action: 'SETF(GetRef(Prop.Stages),"""{v}""")'
+    checked: 'STRSAME(Prop.Stages,"{v}")'
+    flyout: true
+  - name: ResetOne
+    menu: "Reset value 1 重置為 1"
+    action: 'SETF(GetRef(Prop.ResetValue),IF(STRSAME(Prop.ResetValue,"1"),"""0""","""1"""))'
+    checked: 'STRSAME(Prop.ResetValue,"1")'
+  - name: ExpandAct
+    menu: "Expand 展開內部各級"
+    action: 'SETF(GetRef(Prop.Expand),IF(User.Exp,"""0""","""1"""))'
+    checked: "User.Exp"
+    begin_group: true
+presets:
+  - {name: SYNC2, label: "SYNC2 (二級同步器)", prompt: "二級同步器（單一 RST）。右鍵可改級數、重置值或展開內部。", props: {Stages: "2"}}
+  - {name: SYNC3, label: "SYNC3 (三級同步器)", prompt: "三級同步器（單一 RST）。右鍵可改級數、重置值或展開內部。", props: {Stages: "3"}}

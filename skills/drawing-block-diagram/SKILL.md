@@ -1,0 +1,51 @@
+---
+name: drawing-block-diagram
+description: Use when drawing or editing an editable architecture block diagram (a module's inside, or a hierarchy / partition view) in Visio — from a paperwork design-doc (replacing its dot / mermaid figure) or from a direct request.
+---
+
+# Drawing a block diagram
+
+Prerequisite: `using-visiowork` (golden rules, lifecycle).
+
+## Principle
+- The figure is **illustrative (示意), not an RTL netlist**. It shows the structure a reader needs: bundle signals into one edge, omit minor ones, merge or simplify blocks. Never write or say that it is RTL-accurate or complete.
+- What IS drawn must exist in the source: every id, name, and signal label comes from the doc / RTL / request, never invented. Doubt about a name → ask.
+- The `.vsdx` is the golden. `block.yaml` is a one-time draft that creates the first version; afterwards nothing is regenerated, every change is an edit command (or the user's hand edit in Visio).
+
+## 1. Read the source
+- **A. paperwork design-doc** (main use): read the block / sub-module table (names, `HWP_n` ids), the data-path description (order of blocks, buses), neighbour modules, and the services (clk/rst, register config, Status registers, INTR, SAFETY, debug); parameters only where they gate a block (`EN=1`). Note shared / generic utilities (register slice, checker) and clock domains if there is more than one.
+- **B. direct request**: take the same facts from whatever the user points at (RTL, a doc, a description). Missing facts → ask, don't guess.
+
+## 2. Decide the figure
+- **small** = one module's inside (page name = module slug); **large** = RTL hierarchy and partition (APR) relationships.
+- A small page holds ≤ 12 sub-blocks and ≤ 25 edges; more → give the busiest sub-block its own small page and link to it (`link:` = that page's name), which also covers anything deeper than 2 levels in a large page.
+- Block label = id (`HWP_n` when the doc has one), name on exactly 1 line, optional note ≤ 24 chars. Edge label = signal / bus name ≤ 20 chars (meaning goes into the doc text).
+- Roles (fixed palette, never recolour): `datapath`, `control` (FSM), `safety`, outside boxes `neighbour` / `service`. `shared: true` = generic utility (thin dashed outline); `gated: "EN=1"` = parameter-gated (dashed + tag); exclusive variants stack vertically.
+- Small layout: the main data path is one horizontal row (row 1) left → right, upstream neighbour outside left, downstream outside right; off-path blocks in row 0 / 2. clk/rst outside top-left (`side: topleft`); Status registers / INTR / SAFETY / debug outside right below the downstream neighbour (`side: service`), each with ONE edge to the frame, never one per sub-block.
+- Large layout: containers nested (at most 2 levels drawn), partition = horizontal `bands` with module boxes on their band (a box never spans two bands), cells local to the parent; TX on top left → right, RX below right → left. Large pages show the data layer only (control and review layers are hidden, so a control edge is not in the PNG).
+- Bus = `bus: true` (thick); control signals `kind: control` (grey dashed); every edge exactly one layer (`layer:` only to put an edge on `review`). More than one clock domain → `domains:`.
+
+## 3. Draft and build
+1. Write `block.yaml` (format: docstring of `visiowork/block/spec.py`); start from `example-small.yaml` / `example-large.yaml` next to this file.
+2. `python -m visiowork block build --doc D --spec block.yaml --page N --dry-run` first (simulates the build and audits it; your document is not touched); fix what it reports; then without `--dry-run`. An unscoped build owns its page: it sets the page size to fit the diagram and refuses a page that already holds any shape (use an empty page, or `--scope NAME` to share a page; a scoped build never resizes the page). The build generates the page into the closed .vsdx (`--via vsdx`, the default; refused while the file is open in Visio); a second, scoped diagram on a page that already has one goes through Visio: `--via com` with the file open.
+   - Create the pages a `link:` points to **first** (`page add --name <slug> --width W --height H`), so the hyperlink is drawn at build time. Put small pages anywhere except page 1 for a new document: there is no rename command, so page 1 keeps Visio's default name unless the user renames it. If a link was set before its page existed, the audit warns (B010) with `block set --id X --link PAGE`; run that once the page exists.
+3. Show the PNG path and the audit report.
+
+## 4. Golden workflow (after the first build)
+- All later changes are edit commands, each followed by an automatic audit + PNG: `block add | rm | connect | disconnect | label | set | move | align | relayout`. Shapes already placed never move on their own.
+- Something the user drew in Visio without data is reported (missing role / layer): fill it in with `block adopt --shape ID --role ...` (connector: `--flow --label [--bus]`), or remove it. Never silence a rule.
+- `block rm` of a block refuses while a hand-drawn connector is glued to it: adopt or delete that connector first.
+- Audit after every edit (`audit --doc D --kind block --report R.yaml`; on request after the user's edits too). Fix errors by editing, not by redrawing.
+- Never save the document for the user.
+- `block move` moves the block only: clock-domain tints and CDC markers stay where they were (fix them by hand, or rebuild a scoped diagram). A new column past the last one is refused while a downstream outside box stands in the way: give `--at X,Y` instead.
+
+## 5. Export into the doc
+- `python -m visiowork export --doc D --page N --png OUT.png` renders the visible layers only; re-export every time the figure changes.
+- In a paperwork design-doc, before replacing a figure's ```dot / ```mermaid block, check whether a gate of that doc reads the block: the Ch3.2 `ip-top-block-view` must stay a ```dot block because the doc's D2 coverage check (every block-diagram node has a matching Ch3.1 block) reads dot blocks only. If a gate reads it, keep the dot block and put the PNG image reference (`![<title>](<path>)`) next to it, or ask the user. Only a figure no gate reads may be replaced by the image reference. Keep the surrounding text, and keep names in the text consistent with the drawn ids.
+
+## Judgement the lint cannot make
+- What belongs on the main path, which blocks to merge or omit, role of each block, when a page must be split.
+- That each drawn id / name / signal exists in the source.
+- Whether the figure reads well (crossings, alignment): look at the PNG.
+
+Rules: `rules.yaml` here plus `../auditing-visio-figure/rules.common.yaml`.

@@ -1,0 +1,1013 @@
+{
+  "pages": [
+    {
+      "connects": [
+        {
+          "connector_id": 13,
+          "end": "begin",
+          "to_cp": "out",
+          "to_cp_noshow": false,
+          "to_id": 2,
+          "x": 2,
+          "y": 4.5
+        },
+        {
+          "connector_id": 13,
+          "end": "end",
+          "to_cp": "c",
+          "to_cp_noshow": false,
+          "to_id": 9,
+          "x": 3.25,
+          "y": 4.5
+        },
+        {
+          "connector_id": 14,
+          "end": "begin",
+          "to_cp": "c",
+          "to_cp_noshow": false,
+          "to_id": 9,
+          "x": 3.25,
+          "y": 4.5
+        },
+        {
+          "connector_id": 14,
+          "end": "end",
+          "to_cp": "in1",
+          "to_cp_noshow": false,
+          "to_id": 3,
+          "x": 4.5,
+          "y": 4.6
+        },
+        {
+          "connector_id": 15,
+          "end": "begin",
+          "to_cp": "out",
+          "to_cp_noshow": false,
+          "to_id": 4,
+          "x": 2,
+          "y": 2.5
+        },
+        {
+          "connector_id": 15,
+          "end": "end",
+          "to_cp": "c",
+          "to_cp_noshow": false,
+          "to_id": 10,
+          "x": 3.25,
+          "y": 2.5
+        },
+        {
+          "connector_id": 16,
+          "end": "begin",
+          "to_cp": "c",
+          "to_cp_noshow": false,
+          "to_id": 10,
+          "x": 3.25,
+          "y": 2.5
+        },
+        {
+          "connector_id": 16,
+          "end": "end",
+          "to_cp": "in1",
+          "to_cp_noshow": false,
+          "to_id": 5,
+          "x": 4.5,
+          "y": 2.6
+        },
+        {
+          "connector_id": 17,
+          "end": "begin",
+          "to_cp": "out",
+          "to_cp_noshow": false,
+          "to_id": 6,
+          "x": 8,
+          "y": 4.5
+        },
+        {
+          "connector_id": 17,
+          "end": "end",
+          "to_cp": "c",
+          "to_cp_noshow": false,
+          "to_id": 12,
+          "x": 9,
+          "y": 4.5
+        },
+        {
+          "connector_id": 18,
+          "end": "begin",
+          "to_cp": "c",
+          "to_cp_noshow": false,
+          "to_id": 12,
+          "x": 9,
+          "y": 4.5
+        },
+        {
+          "connector_id": 18,
+          "end": "end",
+          "to_cp": "in1",
+          "to_cp_noshow": false,
+          "to_id": 7,
+          "x": 10,
+          "y": 5.3
+        },
+        {
+          "connector_id": 19,
+          "end": "begin",
+          "to_cp": "c",
+          "to_cp_noshow": false,
+          "to_id": 12,
+          "x": 9,
+          "y": 4.5
+        },
+        {
+          "connector_id": 19,
+          "end": "end",
+          "to_cp": "in1",
+          "to_cp_noshow": false,
+          "to_id": 8,
+          "x": 10,
+          "y": 3.9
+        }
+      ],
+      "containers": [],
+      "height": 6,
+      "index": 1,
+      "name": "defects",
+      "shapes": [
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inputs": "2",
+            "Inst": "",
+            "InvertIn": "00000000",
+            "InvertOut": "0",
+            "Type": "AND"
+          },
+          "hidden": false,
+          "id": 2,
+          "loc": [
+            0.5,
+            0.2
+          ],
+          "master": "AND2",
+          "name": "AND2",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            1.5,
+            4.5
+          ],
+          "size": [
+            1,
+            0.4
+          ],
+          "style": {
+            "FillForegnd": "RGB(255, 255, 255)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "BW": "13.7160 mm",
+            "Bub": "0.0800",
+            "InvO": "FALSE",
+            "IsOR": "FALSE",
+            "IsXOR": "FALSE",
+            "Lead": "0.1500",
+            "Mask": "00000000",
+            "N": "2.0000",
+            "One": "1.0000",
+            "Pitch": "0.2000",
+            "S": "3.0175 mm",
+            "XL": "0.2300",
+            "XM": "11.3284 mm",
+            "XO": "5.8420 mm",
+            "XR": "19.5580 mm",
+            "ns_in1": "FALSE",
+            "ns_in2": "FALSE",
+            "ns_in3": "TRUE",
+            "ns_in4": "TRUE",
+            "ns_in5": "TRUE",
+            "ns_in6": "TRUE",
+            "ns_in7": "TRUE",
+            "ns_in8": "TRUE"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inputs": "2",
+            "Inst": "",
+            "InvertIn": "00000000",
+            "InvertOut": "0",
+            "Type": "AND"
+          },
+          "hidden": false,
+          "id": 3,
+          "loc": [
+            0.5,
+            0.2
+          ],
+          "master": "AND2",
+          "name": "AND2.3",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            5,
+            4.5
+          ],
+          "size": [
+            1,
+            0.4
+          ],
+          "style": {
+            "FillForegnd": "RGB(255, 255, 255)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "BW": "13.7160 mm",
+            "Bub": "0.0800",
+            "InvO": "FALSE",
+            "IsOR": "FALSE",
+            "IsXOR": "FALSE",
+            "Lead": "0.1500",
+            "Mask": "00000000",
+            "N": "2.0000",
+            "One": "1.0000",
+            "Pitch": "0.2000",
+            "S": "3.0175 mm",
+            "XL": "0.2300",
+            "XM": "11.3284 mm",
+            "XO": "5.8420 mm",
+            "XR": "19.5580 mm",
+            "ns_in1": "FALSE",
+            "ns_in2": "FALSE",
+            "ns_in3": "TRUE",
+            "ns_in4": "TRUE",
+            "ns_in5": "TRUE",
+            "ns_in6": "TRUE",
+            "ns_in7": "TRUE",
+            "ns_in8": "TRUE"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inputs": "2",
+            "Inst": "",
+            "InvertIn": "00000000",
+            "InvertOut": "0",
+            "Type": "AND"
+          },
+          "hidden": false,
+          "id": 4,
+          "loc": [
+            0.5,
+            0.2
+          ],
+          "master": "AND2",
+          "name": "AND2.4",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            1.5,
+            2.5
+          ],
+          "size": [
+            1,
+            0.4
+          ],
+          "style": {
+            "FillForegnd": "RGB(255, 255, 255)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "BW": "13.7160 mm",
+            "Bub": "0.0800",
+            "InvO": "FALSE",
+            "IsOR": "FALSE",
+            "IsXOR": "FALSE",
+            "Lead": "0.1500",
+            "Mask": "00000000",
+            "N": "2.0000",
+            "One": "1.0000",
+            "Pitch": "0.2000",
+            "S": "3.0175 mm",
+            "XL": "0.2300",
+            "XM": "11.3284 mm",
+            "XO": "5.8420 mm",
+            "XR": "19.5580 mm",
+            "ns_in1": "FALSE",
+            "ns_in2": "FALSE",
+            "ns_in3": "TRUE",
+            "ns_in4": "TRUE",
+            "ns_in5": "TRUE",
+            "ns_in6": "TRUE",
+            "ns_in7": "TRUE",
+            "ns_in8": "TRUE"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inputs": "2",
+            "Inst": "",
+            "InvertIn": "00000000",
+            "InvertOut": "0",
+            "Type": "AND"
+          },
+          "hidden": false,
+          "id": 5,
+          "loc": [
+            0.5,
+            0.2
+          ],
+          "master": "AND2",
+          "name": "AND2.5",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            5,
+            2.5
+          ],
+          "size": [
+            1,
+            0.4
+          ],
+          "style": {
+            "FillForegnd": "RGB(255, 255, 255)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "BW": "13.7160 mm",
+            "Bub": "0.0800",
+            "InvO": "FALSE",
+            "IsOR": "FALSE",
+            "IsXOR": "FALSE",
+            "Lead": "0.1500",
+            "Mask": "00000000",
+            "N": "2.0000",
+            "One": "1.0000",
+            "Pitch": "0.2000",
+            "S": "3.0175 mm",
+            "XL": "0.2300",
+            "XM": "11.3284 mm",
+            "XO": "5.8420 mm",
+            "XR": "19.5580 mm",
+            "ns_in1": "FALSE",
+            "ns_in2": "FALSE",
+            "ns_in3": "TRUE",
+            "ns_in4": "TRUE",
+            "ns_in5": "TRUE",
+            "ns_in6": "TRUE",
+            "ns_in7": "TRUE",
+            "ns_in8": "TRUE"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inputs": "2",
+            "Inst": "",
+            "InvertIn": "00000000",
+            "InvertOut": "0",
+            "Type": "AND"
+          },
+          "hidden": false,
+          "id": 6,
+          "loc": [
+            0.5,
+            0.2
+          ],
+          "master": "AND2",
+          "name": "AND2.6",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            7.5,
+            4.5
+          ],
+          "size": [
+            1,
+            0.4
+          ],
+          "style": {
+            "FillForegnd": "RGB(255, 255, 255)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "BW": "13.7160 mm",
+            "Bub": "0.0800",
+            "InvO": "FALSE",
+            "IsOR": "FALSE",
+            "IsXOR": "FALSE",
+            "Lead": "0.1500",
+            "Mask": "00000000",
+            "N": "2.0000",
+            "One": "1.0000",
+            "Pitch": "0.2000",
+            "S": "3.0175 mm",
+            "XL": "0.2300",
+            "XM": "11.3284 mm",
+            "XO": "5.8420 mm",
+            "XR": "19.5580 mm",
+            "ns_in1": "FALSE",
+            "ns_in2": "FALSE",
+            "ns_in3": "TRUE",
+            "ns_in4": "TRUE",
+            "ns_in5": "TRUE",
+            "ns_in6": "TRUE",
+            "ns_in7": "TRUE",
+            "ns_in8": "TRUE"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inputs": "2",
+            "Inst": "",
+            "InvertIn": "00000000",
+            "InvertOut": "0",
+            "Type": "AND"
+          },
+          "hidden": false,
+          "id": 7,
+          "loc": [
+            0.5,
+            0.2
+          ],
+          "master": "AND2",
+          "name": "AND2.7",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            10.5,
+            5.2
+          ],
+          "size": [
+            1,
+            0.4
+          ],
+          "style": {
+            "FillForegnd": "RGB(255, 255, 255)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "BW": "13.7160 mm",
+            "Bub": "0.0800",
+            "InvO": "FALSE",
+            "IsOR": "FALSE",
+            "IsXOR": "FALSE",
+            "Lead": "0.1500",
+            "Mask": "00000000",
+            "N": "2.0000",
+            "One": "1.0000",
+            "Pitch": "0.2000",
+            "S": "3.0175 mm",
+            "XL": "0.2300",
+            "XM": "11.3284 mm",
+            "XO": "5.8420 mm",
+            "XR": "19.5580 mm",
+            "ns_in1": "FALSE",
+            "ns_in2": "FALSE",
+            "ns_in3": "TRUE",
+            "ns_in4": "TRUE",
+            "ns_in5": "TRUE",
+            "ns_in6": "TRUE",
+            "ns_in7": "TRUE",
+            "ns_in8": "TRUE"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inputs": "2",
+            "Inst": "",
+            "InvertIn": "00000000",
+            "InvertOut": "0",
+            "Type": "AND"
+          },
+          "hidden": false,
+          "id": 8,
+          "loc": [
+            0.5,
+            0.2
+          ],
+          "master": "AND2",
+          "name": "AND2.8",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            10.5,
+            3.8
+          ],
+          "size": [
+            1,
+            0.4
+          ],
+          "style": {
+            "FillForegnd": "RGB(255, 255, 255)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "BW": "13.7160 mm",
+            "Bub": "0.0800",
+            "InvO": "FALSE",
+            "IsOR": "FALSE",
+            "IsXOR": "FALSE",
+            "Lead": "0.1500",
+            "Mask": "00000000",
+            "N": "2.0000",
+            "One": "1.0000",
+            "Pitch": "0.2000",
+            "S": "3.0175 mm",
+            "XL": "0.2300",
+            "XM": "11.3284 mm",
+            "XO": "5.8420 mm",
+            "XR": "19.5580 mm",
+            "ns_in1": "FALSE",
+            "ns_in2": "FALSE",
+            "ns_in3": "TRUE",
+            "ns_in4": "TRUE",
+            "ns_in5": "TRUE",
+            "ns_in6": "TRUE",
+            "ns_in7": "TRUE",
+            "ns_in8": "TRUE"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inst": ""
+          },
+          "hidden": true,
+          "id": 9,
+          "loc": [
+            0.03,
+            0.03
+          ],
+          "master": "junction",
+          "name": "junction",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            3.25,
+            4.5
+          ],
+          "size": [
+            0.06,
+            0.06
+          ],
+          "style": {
+            "FillForegnd": "RGB(0, 0, 0)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "0",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "One": "1.0000"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inst": ""
+          },
+          "hidden": true,
+          "id": 10,
+          "loc": [
+            0.03,
+            0.03
+          ],
+          "master": "junction",
+          "name": "junction.10",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            3.25,
+            2.5
+          ],
+          "size": [
+            0.06,
+            0.06
+          ],
+          "style": {
+            "FillForegnd": "RGB(0, 0, 0)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "0",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "One": "1.0000"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inst": ""
+          },
+          "hidden": true,
+          "id": 11,
+          "loc": [
+            0.03,
+            0.03
+          ],
+          "master": "junction",
+          "name": "junction.11",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            3.25,
+            1
+          ],
+          "size": [
+            0.06,
+            0.06
+          ],
+          "style": {
+            "FillForegnd": "RGB(0, 0, 0)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "0",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "One": "1.0000"
+          }
+        },
+        {
+          "data": {
+            "Domain": "",
+            "DomainColor": "none",
+            "Inst": ""
+          },
+          "hidden": false,
+          "id": 12,
+          "loc": [
+            0.03,
+            0.03
+          ],
+          "master": "junction",
+          "name": "junction.12",
+          "one_d": false,
+          "page": 1,
+          "pin": [
+            9,
+            4.5
+          ],
+          "size": [
+            0.06,
+            0.06
+          ],
+          "style": {
+            "FillForegnd": "RGB(0, 0, 0)",
+            "LineColor": "RGB(0, 0, 0)",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {
+            "One": "1.0000"
+          }
+        },
+        {
+          "data": {},
+          "dynamic": true,
+          "hidden": false,
+          "id": 13,
+          "loc": [
+            0.625,
+            0.098425
+          ],
+          "master": "Dynamic connector",
+          "name": "Dynamic connector",
+          "one_d": true,
+          "page": 1,
+          "pin": [
+            2.625,
+            4.5
+          ],
+          "size": [
+            1.25,
+            0.19685
+          ],
+          "style": {
+            "FillForegnd": "1",
+            "LineColor": "0",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {},
+          "verts": [
+            [
+              2,
+              4.5
+            ],
+            [
+              3.25,
+              4.5
+            ]
+          ]
+        },
+        {
+          "data": {},
+          "dynamic": true,
+          "hidden": false,
+          "id": 14,
+          "loc": [
+            0.625,
+            0.098425
+          ],
+          "master": "Dynamic connector",
+          "name": "Dynamic connector.14",
+          "one_d": true,
+          "page": 1,
+          "pin": [
+            3.875,
+            4.55
+          ],
+          "size": [
+            1.25,
+            0.19685
+          ],
+          "style": {
+            "FillForegnd": "1",
+            "LineColor": "0",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {},
+          "verts": [
+            [
+              3.25,
+              4.5
+            ],
+            [
+              3.427638,
+              4.5
+            ],
+            [
+              3.427638,
+              4.6
+            ],
+            [
+              4.5,
+              4.6
+            ]
+          ]
+        },
+        {
+          "data": {},
+          "dynamic": true,
+          "hidden": false,
+          "id": 15,
+          "loc": [
+            0.625,
+            0.098425
+          ],
+          "master": "Dynamic connector",
+          "name": "Dynamic connector.15",
+          "one_d": true,
+          "page": 1,
+          "pin": [
+            2.625,
+            2.5
+          ],
+          "size": [
+            1.25,
+            0.19685
+          ],
+          "style": {
+            "FillForegnd": "1",
+            "LineColor": "0",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {},
+          "verts": [
+            [
+              2,
+              2.5
+            ],
+            [
+              3.25,
+              2.5
+            ]
+          ]
+        },
+        {
+          "data": {},
+          "dynamic": true,
+          "hidden": false,
+          "id": 16,
+          "loc": [
+            0.625,
+            0.098425
+          ],
+          "master": "Dynamic connector",
+          "name": "Dynamic connector.16",
+          "one_d": true,
+          "page": 1,
+          "pin": [
+            3.875,
+            2.55
+          ],
+          "size": [
+            1.25,
+            0.19685
+          ],
+          "style": {
+            "FillForegnd": "1",
+            "LineColor": "0",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {},
+          "verts": [
+            [
+              3.25,
+              2.5
+            ],
+            [
+              3.427638,
+              2.5
+            ],
+            [
+              3.427638,
+              2.6
+            ],
+            [
+              4.5,
+              2.6
+            ]
+          ]
+        },
+        {
+          "data": {},
+          "dynamic": true,
+          "hidden": false,
+          "id": 17,
+          "loc": [
+            0.5,
+            0.098425
+          ],
+          "master": "Dynamic connector",
+          "name": "Dynamic connector.17",
+          "one_d": true,
+          "page": 1,
+          "pin": [
+            8.5,
+            4.5
+          ],
+          "size": [
+            1,
+            0.19685
+          ],
+          "style": {
+            "FillForegnd": "1",
+            "LineColor": "0",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {},
+          "verts": [
+            [
+              8,
+              4.5
+            ],
+            [
+              9,
+              4.5
+            ]
+          ]
+        },
+        {
+          "data": {},
+          "dynamic": true,
+          "hidden": false,
+          "id": 18,
+          "loc": [
+            0.5,
+            0.4
+          ],
+          "master": "Dynamic connector",
+          "name": "Dynamic connector.18",
+          "one_d": true,
+          "page": 1,
+          "pin": [
+            9.5,
+            4.9
+          ],
+          "size": [
+            1,
+            0.8
+          ],
+          "style": {
+            "FillForegnd": "1",
+            "LineColor": "0",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {},
+          "verts": [
+            [
+              9,
+              4.5
+            ],
+            [
+              9,
+              5.3
+            ],
+            [
+              10,
+              5.3
+            ]
+          ]
+        },
+        {
+          "data": {},
+          "dynamic": true,
+          "hidden": false,
+          "id": 19,
+          "loc": [
+            0.5,
+            -0.3
+          ],
+          "master": "Dynamic connector",
+          "name": "Dynamic connector.19",
+          "one_d": true,
+          "page": 1,
+          "pin": [
+            9.5,
+            4.2
+          ],
+          "size": [
+            1,
+            -0.6
+          ],
+          "style": {
+            "FillForegnd": "1",
+            "LineColor": "0",
+            "LinePattern": "1",
+            "LineWeight": "0.7500 pt"
+          },
+          "text": "",
+          "user": {},
+          "verts": [
+            [
+              9,
+              4.5
+            ],
+            [
+              9,
+              3.9
+            ],
+            [
+              10,
+              3.9
+            ]
+          ]
+        }
+      ],
+      "width": 12
+    }
+  ],
+  "path": "synthetic_defects.vsdx"
+}

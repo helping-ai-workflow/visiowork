@@ -1,0 +1,51 @@
+# D = the diagram's control shape: a plain, invisible shape (no fill, no line: never a click target; a lasso still takes the whole diagram).
+# It holds Unit / NameCol and the LIVE SLOT REGISTRY of its lanes: slot k (k = 1..32) has P<k> (the lane's PubPos), I<k> (the lane's id), the
+# cell count N<k> and width W<k> the lane publishes; A<k> = the slot is alive (its lane exists and is not soft-deleted); Q<k> a sort key;
+# R<k> the row, Nx<k> / Pv<k> the neighbouring keys. NL = number of live lanes, Free = the first dead slot, Max / MaxW = longest lane.
+# No order string and no counter is stored: an Undo that removes a lane simply turns its slot dead (#REF!). 32 signals maximum.
+name: WaveFrame
+label: "WaveFrame (波形圖控制圖形)"
+prompt: "波形圖的控制圖形（由 WaveDiagram 自動建立，不必手動放）。Unit / NameCol 在這裡統一設定。"
+hidden: true
+common: false
+size: {w: "GUARD(User.M*2+MAX(User.MaxW,1))", h: "GUARD(User.M*2+MAX(User.NL,1)*0.4)"}
+props:
+  Unit: {label: "Unit 單位", type: number, default: "0.5", prompt: "Period = 1 時每個方塊的寬度（inch）；所有 lane 一致（由工具修改）"}
+  NameCol: {label: "NameCol 名稱欄寬", type: number, default: "1.5", prompt: "名稱格寬度（inch）；所有 lane 一致（由工具修改）"}
+user:
+  msvShapeCategories: '"WaveDiagram"'
+  TL: "{T.q_tl}"
+  PX: "{T.q_pxf}"
+  PT: "{T.q_ptf}"
+  IsWD: "1"
+  M: "0.1"
+  "On": '"1"'
+  NL: "0+{join:+|User.A$j|1..32}"
+  Free: "MIN({join:,|IF(User.A$j=0,$j,99)|1..32})"
+  Max: "MAX({join:,|IF(User.A$j=1,User.N$j,0)|1..32})"
+  MaxW: "MAX({join:,|IF(User.A$j=1,User.W$j,0)|1..32})"
+user_each:
+  - {each: "1..32", name: "P{i}", formula: '"-"'}
+  - {each: "1..32", name: "I{i}", formula: '"-"'}
+  - {each: "1..32", name: "N{i}", formula: "0"}
+  - {each: "1..32", name: "W{i}", formula: "0"}
+  - {each: "1..32", name: "A{i}", formula: "IFERROR(IF(AND(User.I{i}>0,User.P{i}>500,User.P{i}<100000000),1,0),0)"}
+  - {each: "1..32", name: "Q{i}", formula: "IF(User.A{i}=1,User.P{i}-1000+{i}*0.000000000001,1000000000)"}
+  - {each: "1..32", name: "R{i}", formula: "IF(User.A{i}=1,1+{join:+|IF(User.Q$j<User.Q{i},1,0)|1..32},0)"}
+  - {each: "1..32", name: "Nx{i}", formula: "MIN({join:,|IF(User.Q$j>User.Q{i},User.Q$j,1000000000)|1..32})"}
+  - {each: "1..32", name: "Pv{i}", formula: "MAX({join:,|IF(User.Q$j<User.Q{i},User.Q$j,-1000000000)|1..32})"}
+cells:
+  LocPinX: "0"
+  LocPinY: "Height"
+  FillPattern: "0"
+  FillForegnd: "RGB(255,255,255)"
+  FillForegndTrans: "1"
+  LinePattern: "0"
+geometry:
+  - role: body
+    rows:
+      - {t: moveto, x: 0, y: 0}
+      - {t: lineto, x: "Width", y: 0}
+      - {t: lineto, x: "Width", y: "Height"}
+      - {t: lineto, x: 0, y: "Height"}
+      - {t: lineto, x: 0, y: 0}

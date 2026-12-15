@@ -1,0 +1,10 @@
+{
+  "name": "visiowork",
+  "description": "Digital IC Visio figures: editable logic schematics and timing waveforms with a maintained stencil and mechanical lint",
+  "version": "0.5.2",
+  "author": {"name": "helping-ai-workflow", "url": "https://github.com/helping-ai-workflow/visiowork"},
+  "homepage": "https://github.com/helping-ai-workflow/visiowork",
+  "repository": "https://github.com/helping-ai-workflow/visiowork",
+  "license": "MIT",
+  "keywords": ["visio", "schematic", "waveform", "digital-ic", "timing-diagram"]
+}

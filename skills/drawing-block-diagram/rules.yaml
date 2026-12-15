@@ -1,0 +1,33 @@
+# Block-diagram lint rules B001-B016 (read the .vsdx model: Bk* Shape Data + routed geometry; illustrative figure: no completeness rule). Scope-aware (audit --scope).
+- {id: B001, severity: error, check: "visiowork.lint.block_rules:b001", applies: block, auto_fixable: false,
+   message: "每個方塊都有已知的 BkRole（沒有 Bk* 資料但落在圖面內、看起來像方塊（有填色或外框）的圖形也要報）"}
+- {id: B002, severity: error, check: "visiowork.lint.block_rules:b002", applies: block, auto_fixable: false,
+   message: "方塊標籤最多 3 行，註解 ≤ 24 字"}
+- {id: B003, severity: error, check: "visiowork.lint.block_rules:b003", applies: block, auto_fixable: false,
+   message: "每條 edge 要有標籤（訊號／匯流排名稱），≤ 20 字"}
+- {id: B004, severity: error, check: "visiowork.lint.block_rules:b004", applies: block, auto_fixable: false,
+   message: "連接線只能水平／垂直走，而且要是動態連接器"}
+- {id: B005, severity: error, check: "visiowork.lint.block_rules:b005", applies: block, auto_fixable: false,
+   message: "edge 的線段不准穿過方塊（兩端自己的方塊除外）"}
+- {id: B006, severity: error, check: "visiowork.lint.block_rules:b006", applies: block, auto_fixable: false,
+   message: "每頁要有圖例，且只列這一頁用到的 role 與線型"}
+- {id: B007, severity: error, check: "visiowork.lint.block_rules:b007", applies: block, auto_fixable: false,
+   message: "同一頁的 BkId 不准重複"}
+- {id: B008, severity: error, check: "visiowork.lint.block_rules:b008", applies: block, auto_fixable: false,
+   message: "small：子方塊 ≤ 12、edge ≤ 25（超過就把子方塊拆成自己的頁）"}
+- {id: B009, severity: error, check: "visiowork.lint.block_rules:b009", applies: block, auto_fixable: false,
+   message: "large：巢狀最多畫 2 層（更深的用頁面超連結）"}
+- {id: B010, severity: warn, check: "visiowork.lint.block_rules:b010", applies: block, auto_fixable: false,
+   message: "BkLink 指到的頁面不存在，或頁面已存在但超連結沒畫上（block set --id X --link PAGE 補上）"}
+- {id: B011, severity: error, check: "visiowork.lint.block_rules:b011", applies: block, auto_fixable: false,
+   message: "填色要等於 role 的固定色板"}
+- {id: B012, severity: error, check: "visiowork.lint.block_rules:b012", applies: block, auto_fixable: false,
+   message: "每條 edge 恰好在 data / control / review 其中一個圖層（沒有 BkEdge 資料的連接線也要報）"}
+- {id: B013, severity: warn, check: "visiowork.lint.block_rules:b013", applies: block, auto_fixable: false,
+   message: "service edge（clk/rst、reg、Status registers、INTR、SAFETY、debug）要接到 frame，不是接到子方塊"}
+- {id: B014, severity: info, check: "visiowork.lint.block_rules:b014", applies: block, auto_fixable: false,
+   message: "edge 讀不到路徑資料，B004／B005 沒檢查到它們"}
+- {id: B015, severity: info, check: "visiowork.lint.block_rules:b015", applies: block, auto_fixable: false,
+   message: "圖面內沒有 BkKind 的純文字（無填色無外框）：視為註解，不是方塊"}
+- {id: B016, severity: error, check: "visiowork.lint.block_rules:b016", applies: block, auto_fixable: false,
+   message: "方塊／外部方塊／圖例／標題互不重疊，frame／container 不壓到它們，方塊完全在自己的 frame／container 內"}

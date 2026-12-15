@@ -1,0 +1,1001 @@
+{
+ "stencil": "@STENCIL@",
+ "steps": [
+  {
+   "page": 1,
+   "ops": {
+    "ops": [
+     {
+      "data": {
+       "DomainColor": "blue",
+       "Inst": "sync2_top",
+       "Title": "sync2_top"
+      },
+      "h": 4.5,
+      "kind": "drop",
+      "master": "@STENCIL@!Module",
+      "page": 1,
+      "ref": "r1",
+      "w": 10.0,
+      "x": 5.5,
+      "y": 2.75
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "NC": "0",
+       "Port": "din"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 1,
+      "ref": "r2",
+      "x": 0.85,
+      "y": 3.8
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "NC": "0",
+       "Port": "clk_s"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 1,
+      "ref": "r3",
+      "x": 0.875,
+      "y": 3.2
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "NC": "0",
+       "Port": "clk_d"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 1,
+      "ref": "r4",
+      "x": 0.875,
+      "y": 1.6
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "NC": "0",
+       "Port": "rst_n"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 1,
+      "ref": "r5",
+      "x": 0.875,
+      "y": 0.9
+     },
+     {
+      "data": {
+       "Dir": "out",
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "NC": "0",
+       "Port": "q_out"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortOut",
+      "page": 1,
+      "ref": "r6",
+      "x": 10.125,
+      "y": 3.8
+     },
+     {
+      "data": {
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "Inst": "u_src"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!DFF-CLR",
+      "page": 1,
+      "ref": "r7",
+      "x": 3.5,
+      "y": 3.6
+     },
+     {
+      "data": {
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "Inst": "u_sync"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!SYNC2",
+      "page": 1,
+      "ref": "r8",
+      "x": 7.5,
+      "y": 3.6
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "din",
+       "Primary": "u_src.d",
+       "Role": "data"
+      },
+      "from_cp": "p",
+      "from_shape": "r2",
+      "kind": "connect",
+      "ref": "r9",
+      "to_cp": "d",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(120,120,120)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "clk_s",
+       "Primary": "u_src.clk",
+       "Role": "clock"
+      },
+      "from_cp": "p",
+      "from_shape": "r3",
+      "kind": "connect",
+      "ref": "r10",
+      "to_cp": "clk",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "line",
+       "Primary": "u_sync.d",
+       "Role": "data"
+      },
+      "from_cp": "q",
+      "from_shape": "r7",
+      "kind": "connect",
+      "ref": "r11",
+      "to_cp": "d",
+      "to_shape": "r8"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(120,120,120)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "clk_d",
+       "Primary": "u_sync.clk",
+       "Role": "clock"
+      },
+      "from_cp": "p",
+      "from_shape": "r4",
+      "kind": "connect",
+      "ref": "r12",
+      "to_cp": "clk",
+      "to_shape": "r8"
+     },
+     {
+      "data": {
+       "Net": "rst_n"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!junction",
+      "page": 1,
+      "ref": "r13",
+      "x": 3.5,
+      "y": 0.9
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset"
+      },
+      "from_cp": "p",
+      "from_shape": "r5",
+      "kind": "connect",
+      "ref": "r14",
+      "to_cp": "c",
+      "to_shape": "r13"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset"
+      },
+      "from_cp": "c",
+      "from_shape": "r13",
+      "kind": "connect",
+      "ref": "r15",
+      "to_cp": "clr",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset"
+      },
+      "from_cp": "r",
+      "from_shape": "r13",
+      "kind": "connect",
+      "ref": "r16",
+      "to_cp": "rst",
+      "to_shape": "r8"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "q_out",
+       "Primary": "sync2_top.q_out",
+       "Role": "data"
+      },
+      "from_cp": "q",
+      "from_shape": "r8",
+      "kind": "connect",
+      "ref": "r17",
+      "to_cp": "p",
+      "to_shape": "r6"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r18",
+      "shape": "r2"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r19",
+      "shape": "r3"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r20",
+      "shape": "r4"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r21",
+      "shape": "r5"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r22",
+      "shape": "r6"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r23",
+      "shape": "r7"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r24",
+      "shape": "r8"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r25",
+      "shape": "r13"
+     }
+    ]
+   }
+  },
+  {
+   "page": 1,
+   "ops": {
+    "ops": [
+     {
+      "height": 8.5,
+      "kind": "add_page",
+      "name": "two_scopes",
+      "ref": "r1",
+      "width": 24.0
+     }
+    ]
+   }
+  },
+  {
+   "page": 2,
+   "ops": {
+    "ops": [
+     {
+      "data": {
+       "DomainColor": "blue",
+       "Inst": "sync2_top",
+       "Scope": "a",
+       "Title": "sync2_top"
+      },
+      "h": 4.5,
+      "kind": "drop",
+      "master": "@STENCIL@!Module",
+      "page": 2,
+      "ref": "r1",
+      "w": 10.0,
+      "x": 5.5,
+      "y": 2.75
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "NC": "0",
+       "Port": "din",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r2",
+      "x": 0.85,
+      "y": 3.8
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "NC": "0",
+       "Port": "clk_s",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r3",
+      "x": 0.875,
+      "y": 3.2
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "NC": "0",
+       "Port": "clk_d",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r4",
+      "x": 0.875,
+      "y": 1.6
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "NC": "0",
+       "Port": "rst_n",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r5",
+      "x": 0.875,
+      "y": 0.9
+     },
+     {
+      "data": {
+       "Dir": "out",
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "NC": "0",
+       "Port": "q_out",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortOut",
+      "page": 2,
+      "ref": "r6",
+      "x": 10.125,
+      "y": 3.8
+     },
+     {
+      "data": {
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "Inst": "u_src",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!DFF-CLR",
+      "page": 2,
+      "ref": "r7",
+      "x": 3.5,
+      "y": 3.6
+     },
+     {
+      "data": {
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "Inst": "u_sync",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!SYNC2",
+      "page": 2,
+      "ref": "r8",
+      "x": 7.5,
+      "y": 3.6
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "din",
+       "Primary": "u_src.d",
+       "Role": "data",
+       "Scope": "a"
+      },
+      "from_cp": "p",
+      "from_shape": "r2",
+      "kind": "connect",
+      "ref": "r9",
+      "to_cp": "d",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(120,120,120)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "clk_s",
+       "Primary": "u_src.clk",
+       "Role": "clock",
+       "Scope": "a"
+      },
+      "from_cp": "p",
+      "from_shape": "r3",
+      "kind": "connect",
+      "ref": "r10",
+      "to_cp": "clk",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "line",
+       "Primary": "u_sync.d",
+       "Role": "data",
+       "Scope": "a"
+      },
+      "from_cp": "q",
+      "from_shape": "r7",
+      "kind": "connect",
+      "ref": "r11",
+      "to_cp": "d",
+      "to_shape": "r8"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(120,120,120)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "clk_d",
+       "Primary": "u_sync.clk",
+       "Role": "clock",
+       "Scope": "a"
+      },
+      "from_cp": "p",
+      "from_shape": "r4",
+      "kind": "connect",
+      "ref": "r12",
+      "to_cp": "clk",
+      "to_shape": "r8"
+     },
+     {
+      "data": {
+       "Net": "rst_n",
+       "Scope": "a"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!junction",
+      "page": 2,
+      "ref": "r13",
+      "x": 3.5,
+      "y": 0.9
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset",
+       "Scope": "a"
+      },
+      "from_cp": "p",
+      "from_shape": "r5",
+      "kind": "connect",
+      "ref": "r14",
+      "to_cp": "c",
+      "to_shape": "r13"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset",
+       "Scope": "a"
+      },
+      "from_cp": "c",
+      "from_shape": "r13",
+      "kind": "connect",
+      "ref": "r15",
+      "to_cp": "clr",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset",
+       "Scope": "a"
+      },
+      "from_cp": "r",
+      "from_shape": "r13",
+      "kind": "connect",
+      "ref": "r16",
+      "to_cp": "rst",
+      "to_shape": "r8"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "q_out",
+       "Primary": "sync2_top.q_out",
+       "Role": "data",
+       "Scope": "a"
+      },
+      "from_cp": "q",
+      "from_shape": "r8",
+      "kind": "connect",
+      "ref": "r17",
+      "to_cp": "p",
+      "to_shape": "r6"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r18",
+      "shape": "r2"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r19",
+      "shape": "r3"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r20",
+      "shape": "r4"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r21",
+      "shape": "r5"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r22",
+      "shape": "r6"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r23",
+      "shape": "r7"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r24",
+      "shape": "r8"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r25",
+      "shape": "r13"
+     }
+    ]
+   }
+  },
+  {
+   "page": 2,
+   "ops": {
+    "ops": [
+     {
+      "data": {
+       "DomainColor": "blue",
+       "Inst": "sync2_top",
+       "Scope": "b",
+       "Title": "sync2_top"
+      },
+      "h": 4.5,
+      "kind": "drop",
+      "master": "@STENCIL@!Module",
+      "page": 2,
+      "ref": "r1",
+      "w": 10.0,
+      "x": 16.5,
+      "y": 2.75
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "NC": "0",
+       "Port": "din",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r2",
+      "x": 11.85,
+      "y": 3.8
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "NC": "0",
+       "Port": "clk_s",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r3",
+      "x": 11.875,
+      "y": 3.2
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "NC": "0",
+       "Port": "clk_d",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r4",
+      "x": 11.875,
+      "y": 1.6
+     },
+     {
+      "data": {
+       "Dir": "in",
+       "NC": "0",
+       "Port": "rst_n",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortIn",
+      "page": 2,
+      "ref": "r5",
+      "x": 11.875,
+      "y": 0.9
+     },
+     {
+      "data": {
+       "Dir": "out",
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "NC": "0",
+       "Port": "q_out",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!PortOut",
+      "page": 2,
+      "ref": "r6",
+      "x": 21.125,
+      "y": 3.8
+     },
+     {
+      "data": {
+       "Domain": "clk_s",
+       "DomainColor": "blue",
+       "Inst": "u_src",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!DFF-CLR",
+      "page": 2,
+      "ref": "r7",
+      "x": 14.5,
+      "y": 3.6
+     },
+     {
+      "data": {
+       "Domain": "clk_d",
+       "DomainColor": "green",
+       "Inst": "u_sync",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!SYNC2",
+      "page": 2,
+      "ref": "r8",
+      "x": 18.5,
+      "y": 3.6
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "din",
+       "Primary": "u_src.d",
+       "Role": "data",
+       "Scope": "b"
+      },
+      "from_cp": "p",
+      "from_shape": "r2",
+      "kind": "connect",
+      "ref": "r9",
+      "to_cp": "d",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(120,120,120)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "clk_s",
+       "Primary": "u_src.clk",
+       "Role": "clock",
+       "Scope": "b"
+      },
+      "from_cp": "p",
+      "from_shape": "r3",
+      "kind": "connect",
+      "ref": "r10",
+      "to_cp": "clk",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "line",
+       "Primary": "u_sync.d",
+       "Role": "data",
+       "Scope": "b"
+      },
+      "from_cp": "q",
+      "from_shape": "r7",
+      "kind": "connect",
+      "ref": "r11",
+      "to_cp": "d",
+      "to_shape": "r8"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(120,120,120)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "clk_d",
+       "Primary": "u_sync.clk",
+       "Role": "clock",
+       "Scope": "b"
+      },
+      "from_cp": "p",
+      "from_shape": "r4",
+      "kind": "connect",
+      "ref": "r12",
+      "to_cp": "clk",
+      "to_shape": "r8"
+     },
+     {
+      "data": {
+       "Net": "rst_n",
+       "Scope": "b"
+      },
+      "kind": "drop",
+      "master": "@STENCIL@!junction",
+      "page": 2,
+      "ref": "r13",
+      "x": 14.5,
+      "y": 0.9
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset",
+       "Scope": "b"
+      },
+      "from_cp": "p",
+      "from_shape": "r5",
+      "kind": "connect",
+      "ref": "r14",
+      "to_cp": "c",
+      "to_shape": "r13"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset",
+       "Scope": "b"
+      },
+      "from_cp": "c",
+      "from_shape": "r13",
+      "kind": "connect",
+      "ref": "r15",
+      "to_cp": "clr",
+      "to_shape": "r7"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(200,30,30)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "rst_n",
+       "Primary": "u_sync.rst",
+       "Role": "reset",
+       "Scope": "b"
+      },
+      "from_cp": "r",
+      "from_shape": "r13",
+      "kind": "connect",
+      "ref": "r16",
+      "to_cp": "rst",
+      "to_shape": "r8"
+     },
+     {
+      "cells": {
+       "LineColor": "RGB(0,0,0)",
+       "LineWeight": "1 pt"
+      },
+      "data": {
+       "Net": "q_out",
+       "Primary": "sync2_top.q_out",
+       "Role": "data",
+       "Scope": "b"
+      },
+      "from_cp": "q",
+      "from_shape": "r8",
+      "kind": "connect",
+      "ref": "r17",
+      "to_cp": "p",
+      "to_shape": "r6"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r18",
+      "shape": "r2"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r19",
+      "shape": "r3"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r20",
+      "shape": "r4"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r21",
+      "shape": "r5"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r22",
+      "shape": "r6"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r23",
+      "shape": "r7"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r24",
+      "shape": "r8"
+     },
+     {
+      "container": "r1",
+      "kind": "container_add",
+      "ref": "r25",
+      "shape": "r13"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,45 @@
+# Schematic lint rules S001-S020, each run per Scope (two schematics on one page never mix names; audit --scope NAME = one scope) (S010 = reference straight data paths, S011 = vertical-entry pin alignment). S007-S009 and S016 need an RtlInfo (ctx.rtl) and are skipped otherwise.
+- {id: S001, severity: error, check: "visiowork.lint.schem_rules:s001", applies: schematic, auto_fixable: false,
+   message: "dot 至少接 3 條線"}
+- {id: S002, severity: warn, check: "visiowork.lint.schem_rules:s002", applies: schematic, auto_fixable: false,
+   message: "dot 不在 driver 到 Primary 的直線上"}
+- {id: S003, severity: error, check: "visiowork.lint.schem_rules:s003", applies: schematic, auto_fixable: false,
+   message: "dot 放在轉角"}
+- {id: S004, severity: error, check: "visiowork.lint.schem_rules:s004", applies: schematic, auto_fixable: false,
+   message: "四向交叉：要錯開成兩個 T"}
+- {id: S005, severity: error, check: "visiowork.lint.schem_rules:s005", applies: schematic, auto_fixable: false,
+   message: "sync cell 只有一組 async reset，不能逐級接 reset"}
+- {id: S006, severity: error, check: "visiowork.lint.schem_rules:s006", applies: schematic, auto_fixable: false,
+   message: "跨 Domain 的 net 要從 d 腳進入 sync cell 或 SyncStage 鏈（至少兩級）；標了 qualified 的 net 除外"}
+- {id: S007, severity: error, check: "visiowork.lint.schem_rules:s007", applies: schematic, auto_fixable: false,
+   message: "port（含 NC）加 Omit 必須等於 RTL 的 port，方向一致"}
+- {id: S008, severity: error, check: "visiowork.lint.schem_rules:s008", applies: schematic, auto_fixable: false,
+   message: "sync cell 或 SyncStage 鏈的級數／ResetValue 要跟 RTL 參數一致"}
+- {id: S009, severity: warn, check: "visiowork.lint.schem_rules:s009", applies: schematic, auto_fixable: false,
+   message: "Net 名稱不在 RTL 的 nets 裡（RTL 改名後的過時名稱？）"}
+- {id: S010, severity: warn, check: "visiowork.lint.schem_rules:s010", applies: schematic, auto_fixable: false,
+   message: "資料主線不直（driver pin 與 primary sink pin 的 y 差，連小抖動也算）"}
+- {id: S011, severity: warn, check: "visiowork.lint.schem_rules:s011", applies: schematic, auto_fixable: false,
+   message: "junction 與它進線的垂直進線 pin（set / clr / rst）X 不對齊（差超過 0.01 in）"}
+- {id: S012, severity: error, check: "visiowork.lint.schem_rules:s012", applies: schematic, auto_fixable: false,
+   message: "連接線只能水平／垂直走，轉角最多 4 個，不准蛇型"}
+- {id: S013, severity: error, check: "visiowork.lint.schem_rules:s013", applies: schematic, auto_fixable: false,
+   message: "net 的連接線必須是 Visio 動態連接器（元件移動時才會自動繞線）"}
+- {id: S014, severity: info, check: "visiowork.lint.schem_rules:s014", applies: schematic, auto_fixable: false,
+   message: "有 net 的連接線讀不到路徑／動態資料，S012／S013 沒檢查到它們"}
+- {id: S015, severity: error, check: "visiowork.lint.schem_rules:s015", applies: schematic, auto_fixable: false,
+   message: "junction 的線全往同一方向離開、或同一 net 的線互相疊在一起（看起來像一條以圓點收尾的死路）"}
+- {id: S016, severity: warn, check: "visiowork.lint.schem_rules:s016", applies: schematic, auto_fixable: false,
+   message: "畫出的 module 裡有 RTL sub-IP instance 既沒畫成 black box、也沒展開（被默默漏掉）"}
+- {id: S017, severity: error, check: "visiowork.lint.schem_rules:s017", applies: schematic, auto_fixable: false,
+   message: "black box 的 port 必須貼在 box 的邊上（box 被單獨拖走、port 留在原地時，線會接到 box 裡或懸空）"}
+- {id: S018, severity: warn, check: "visiowork.lint.schem_rules:s018", applies: schematic, auto_fixable: false,
+   message: "net 標了 qualified 卻沒有跨 Domain（過時的標記會讓 S006 看不到之後真正的跨 domain）"}
+- {id: S019, severity: error, check: "visiowork.lint.schem_rules:s019", applies: schematic, auto_fixable: false,
+   message: "junction 落在元件（instance／black box）裡、固定的直線段（trunk、junction 到上下腳的直落線）穿過元件、或上方腳（set）從下方餵／下方腳（clr、rst）從上方餵：Visio 會把線畫在元件上"}
+- {id: S020, severity: warn, check: "visiowork.lint.schem_rules:s020", applies: schematic, auto_fixable: false,
+   message: "net label 的標籤蓋住了文字（元件名稱、region／container／black box 標題、port）：在 Visio 裡會看不清楚"}
+- {id: S021, severity: error, check: "visiowork.lint.schem_rules:s021", applies: schematic, auto_fixable: false,
+   message: "元件的輸入腳沒有接線（FF 的 d / clk、gate 輸入……）：接上，或在 instance 標 open: {腳: 原因}"}
+- {id: S022, severity: warn, check: "visiowork.lint.schem_rules:s022", applies: schematic, auto_fixable: false,
+   message: "元件的輸出沒有驅動任何東西：補上 net，或在 instance 標 open: {腳: 原因}"}

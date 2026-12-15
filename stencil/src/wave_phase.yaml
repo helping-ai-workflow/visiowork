@@ -1,0 +1,74 @@
+# Phase spacer: second member of a lane. Width = Phase x Unit (lane Phase x the diagram's Unit via lane User.U; Phase is in base time units, not multiplied by Period). It draws the lane's
+# Lead level over [t_start, phase) (Lane.lead; nothing when Lead is empty or the phase is 0).
+name: WaveBlockPhase
+label: "WaveBlockPhase (相位間隔)"
+prompt: "波形 lane 的相位間隔（由 WaveLane 自動建立）。寬度 = Phase × Unit（Phase 以基本單位計），並畫出 Lead 準位。"
+hidden: true
+common: false
+size: {w: "GUARD(IFERROR(User.One*LISTSHEETREF()!Prop.Phase*LISTSHEETREF()!User.U,0))", h: "GUARD(0.4)"}
+include: [wave_member]
+defs:
+  XT: "LISTSHEETREF()!User.PX+{T.q_tw}+LISTSHEETREF()!User.NC"
+  YH: "(Height*0.8)"
+  YL: "(Height*0.2)"
+  YM: "(Height*0.5)"
+user:
+  msvShapeCategories: '"WaveBlock"'
+  Ord: "IFERROR(IF(User.One=1,LISTORDER(),0),0)"
+  PO: "IFERROR(IF(AND(User.Ord>=1,LISTSHEETREF()!User.PhO<>User.Ord),SETF(GetRef(LISTSHEETREF()!User.PhO),User.Ord),0),0)"
+  LV: 'IFERROR(IF(User.One=1,LISTSHEETREF()!Prop.Lead,""),"")'
+  Hi: 'AND(LEN(User.LV)=1,IFERROR(FIND(User.LV,"1hHu"),0)>0)'
+  Ld: 'AND(LEN(User.LV)=1,IFERROR(FIND(User.LV,"0lLd"),0)>0)'
+  Dt: 'AND(LEN(User.LV)=1,IFERROR(FIND(User.LV,"=23456789"),0)>0)'
+  Xx: 'STRSAME(User.LV,"x")'
+  Zz: 'STRSAME(User.LV,"z")'
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  LineColor: "IFERROR(IF(User.One=1,RGB(LISTSHEETREF()!User.CR,LISTSHEETREF()!User.CG,LISTSHEETREF()!User.CB),RGB(0,0,0)),RGB(0,0,0))"
+  LineWeight: "IFERROR(IF(User.One=1,LISTSHEETREF()!Prop.Weight,{T.wave_weight}),{T.wave_weight})*1 pt"
+  FillForegnd: "RGB(255,255,255)"
+  FillForegndTrans: "1"
+  LineColorTrans: "IFERROR(IF(User.One*LISTSHEETREF()!User.Del=1,1,0),0)"
+geometry:
+  - role: hit
+    noline: true
+    noshow: "IFERROR(LISTSHEETREF()!User.Del=1,FALSE)"
+    rows:
+      - {t: moveto, x: 0, y: 0}
+      - {t: lineto, x: "Width", y: 0}
+      - {t: lineto, x: "Width", y: "Height"}
+      - {t: lineto, x: 0, y: "Height"}
+      - {t: lineto, x: 0, y: 0}
+  - role: lead_high
+    noshow: "NOT(User.Hi)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "{YH}"}, {t: lineto, x: "Width", y: "{YH}"}]
+  - role: lead_low
+    noshow: "NOT(User.Ld)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "{YL}"}, {t: lineto, x: "Width", y: "{YL}"}]
+  - role: lead_z
+    noshow: "NOT(User.Zz)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "{YM}"}, {t: lineto, x: "Width", y: "{YM}"}]
+  - role: lead_data
+    noshow: "NOT(User.Dt)"
+    nofill: true
+    rows:
+      - {t: moveto, x: 0, y: "{YH}"}
+      - {t: lineto, x: "Width", y: "{YH}"}
+      - {t: moveto, x: 0, y: "{YL}"}
+      - {t: lineto, x: "Width", y: "{YL}"}
+  - role: lead_x
+    noshow: "NOT(User.Xx)"
+    nofill: true
+    rows:
+      - {t: moveto, x: 0, y: "{YH}"}
+      - {t: lineto, x: "Width", y: "{YH}"}
+      - {t: moveto, x: 0, y: "{YL}"}
+      - {t: lineto, x: "Width", y: "{YL}"}
+      - {t: moveto, x: 0, y: "{YL}"}
+      - {t: lineto, x: "Width", y: "{YH}"}
+      - {t: moveto, x: 0, y: "{YH}"}
+      - {t: lineto, x: "Width", y: "{YL}"}

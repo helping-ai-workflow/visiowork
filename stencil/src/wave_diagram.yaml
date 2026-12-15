@@ -1,0 +1,33 @@
+# One waveform diagram: a GROUP of [D (WaveFrame) + clk lane + rst_n lane, fully built]; its EventDrop ungroups it on drop
+# (DOCMD(1052)) and then DOCMD(2219) swaps the selection (D + lanes + cells) for the clicked lane's members only: lanes are never
+# pre-selected (a right-click on a lane inside that selection ran the action on all of it, real-UI finding). Built by the wave_diagram composite.
+# Unit / NameCol are Shape Data of D (Prop.Unit / Prop.NameCol); changed by the tool under Application.DeferRecalc.
+name: WaveDiagram
+label: "WaveDiagram (波形圖)"
+prompt: "一張波形圖：已含 clk 和 rst_n 兩條 lane。放下後，在訊號名稱上按右鍵 visiowork ▸ 新增或刪除訊號；點方塊後可直接打字或按右鍵 visiowork ▸ 設值。"
+common: false
+size: {w: "GUARD(2)", h: "GUARD(0.4)"}
+after: WaveTail
+composite:
+  kind: wave_diagram
+  frame: WaveFrame
+  lane: WaveLane
+  tail: WaveTail
+  name: WaveName
+  phase: WaveBlockPhase
+  block: WaveBlock
+  drop_x: 1
+  drop_y: 5
+  lane_x: 4
+  lane_y: 4.8       # lane i (0-based) is dropped near its final place at lane_y - 0.4 * i: a far jump of a lane ejects its members
+  lane_dy: 0.4
+  lanes:
+    - {name: clk, value: pppppppp}
+    - {name: rst_n, value: "00111111"}
+  event_drop: "DOCMD(1052)+DOCMD(2219)"
+icon:
+  color: [0, 0, 255]      # a 16-colour BMP icon: only palette colours survive
+  strokes:      # three separated lanes, each in its own band: clock pulse train, flat line, single step
+    - [[3, 9], [3, 3], [11, 3], [11, 9], [20, 9], [20, 3], [29, 3]]
+    - [[3, 18], [29, 18]]
+    - [[3, 29], [14, 29], [14, 23], [29, 23]]

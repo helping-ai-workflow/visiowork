@@ -1,0 +1,35 @@
+modules:
+  - inst: top
+    title: top
+    rect: [0.5, 0.5, 14, 7]
+    ports:
+      - {port: d,     dir: in,  side: left, pos: 6.0, domain: clk_d}
+      - {port: clk_d, dir: in,  side: left, pos: 3.0, domain: clk_d}
+      - {port: rst_d_n, dir: in, side: left, pos: 2.0}
+      - {port: q,     dir: out, side: right, pos: 6.0, domain: clk_d}
+      - {port: p_o,   dir: out, side: right, pos: 4.6, domain: clk_d}
+  - inst: u_slave
+    title: u_slave
+    parent: top
+    rect: [6.5, 3.6, 6.5, 3.6]
+    ports:
+      - {port: din,   dir: in,  side: left, pos: 6.0, domain: clk_d}
+      - {port: clk_d, dir: in,  side: left, pos: 5.0, domain: clk_d}
+      - {port: rst_d_n, dir: in, side: left, pos: 4.2}
+      - {port: dout,  dir: out, side: right, pos: 6.0, domain: clk_d}
+submodules:
+  - {inst: u_pulse_sync, module: pulse_sync, parent: top, rect: [2.5, 0.9, 2.2, 1.5], ports: [{port: clk_d, dir: in, side: left, pos: 1.9}, {port: rst_d_n, dir: in, side: left, pos: 1.3}, {port: pulse_d, dir: out, side: right, pos: 1.6}]}
+instances:
+  - {inst: ff1, master: DFF-CLR, at: [8.5, 5.8], domain: clk_d, module: u_slave}
+  - {inst: ff2, master: DFF-CLR, at: [11.0, 5.8], domain: clk_d, module: u_slave}
+nets:
+  - {net: d, driver: top.d, sinks: [u_slave.din]}
+  - {net: din, driver: u_slave.din, sinks: [ff1.d]}
+  - {net: m, driver: ff1.q, sinks: [ff2.d]}
+  - {net: dout, driver: ff2.q, sinks: [u_slave.dout]}
+  - {net: q, driver: u_slave.dout, sinks: [top.q]}
+  - {net: clk_d, driver: top.clk_d, sinks: [u_slave.clk_d, u_pulse_sync.clk_d]}
+  - {net: rst_d_n, driver: top.rst_d_n, sinks: [u_slave.rst_d_n, u_pulse_sync.rst_d_n]}
+  - {net: clk_d_i, driver: u_slave.clk_d, sinks: [ff1.clk, ff2.clk]}
+  - {net: rst_d_n_i, driver: u_slave.rst_d_n, sinks: [ff1.clr, ff2.clr]}
+  - {net: p_o, driver: u_pulse_sync.pulse_d, sinks: [top.p_o]}

@@ -1,0 +1,36 @@
+# Free text box (reference page title / module notes / footnote): no line, no fill, plain text, never linted.
+# The tool drops it with an explicit size, sets the text with set_text and overrides Char.Size / Char.Color / Para.HorzAlign
+# per instance. Defaults here = the reference note look (8 pt, Microsoft JhengHei, left aligned, top).
+name: Text
+label: "Text (文字方塊)"
+prompt: "純文字方塊：頁面標題、模組註解、頁尾說明。不畫框線、不填色，也不參與 lint。"
+common: false
+size: {w: 2, h: 0.4}
+props:
+  Role: {label: "Role 角色", type: string, default: "", prompt: "工具用來辨認這段文字的角色（例如波形頁的 WaveTitle / WaveNote）；一般文字留空"}
+text:
+  static: "Text 文字"
+cells:
+  LinePattern: "0"
+  FillPattern: "0"
+  Char.Size: "{T.note_size}"
+  Char.Font: "{T.cjk_font}"
+  Char.Color: "{T.footnote_color}"
+  Para.HorzAlign: "0"
+  VerticalAlign: "0"
+  LeftMargin: "0 in"
+  RightMargin: "0 in"
+  TopMargin: "0 in"
+  BottomMargin: "0 in"
+geometry:
+  - role: box
+    rows: [{t: moveto, x: 0, y: 0}, {t: lineto, x: "Width", y: 0}, {t: lineto, x: "Width", y: "Height"},
+           {t: lineto, x: 0, y: "Height"}, {t: lineto, x: 0, y: 0}]
+icon:    # an invisible box renders blank as an icon: draw a capital T over two text lines instead (hand-drawn strokes, 32x32 grid)
+  cells: {Width: "0.8 in", Height: "0.8 in"}
+  color: [0, 0, 0]
+  strokes:
+    - [[5, 5], [27, 5]]
+    - [[16, 5], [16, 12], [16, 21]]
+    - [[5, 25], [27, 25]]
+    - [[5, 29], [20, 29]]

@@ -1,0 +1,198 @@
+# One waveform cycle ("live wave" model, verified in the real Visio UI during development).
+# The block carries its own explicit value (Prop.Value, never "." - a cell is a cell) and, for data, its Prop.Label. It PUBLISHES its
+# effective value+label into its lane's slot (lane User.Sl<idx>, idx = LISTORDER()-2) with a SETF fired from a plain cell (User.Out),
+# and READS the previous slot back out of the lane's User.Join to decide how its own left edge is drawn (rise / fall / cross / to-z).
+# So moving, inserting or deleting a cell re-derives every edge live, with nothing stored (no Entry).
+#   Prop.Value: 0 1 (levels), x (unknown), z (high-Z), = (data hexagon, text = label), p n (clock), | (gap); "" = new cell, copies the lane clipboard
+#   Typed text wins over Prop.Value: one char 0 1 x z p n | = that level; "=text" = data with label text; any other text = data with that label.
+#   Text that is just the field-displayed label (User.FLab) is not typing (a data label 0/1/x/z/... must not turn into a level).
+#   Right-click 設為... remembers the text shown in User.Ign so it is ignored until a different text is typed.
+#   A data cell draws its label only when the previous slot differs (Char.ColorTrans hides the duplicates of one segment).
+# Hidden: blocks arrive with their lane (the lane's item-master rows) or from the right-click insert actions, not by hand.
+name: WaveBlock
+label: "WaveBlock (波形方塊)"
+prompt: "一個 cycle 的波形方塊（自己帶值，邊緣由前一格即時算出）。請拖 WaveDiagram / WaveLane；在方塊上按右鍵 visiowork ▸ 可改值或插入 cycle，也可以選取後直接打字（0 1 x z p n |，或 =資料）。"
+hidden: true
+common: false
+size: {w: "GUARD(IFERROR(User.One*LISTSHEETREF()!User.U*LISTSHEETREF()!User.Per,0.5))", h: "GUARD(0.4)"}
+include: [wave_member]
+defs:
+  # absolute X target of this cell (page coords): lane left + tail + name column + phase spacer + (cell index - 1) * cell width
+  XT: "LISTSHEETREF()!User.PX+{T.q_tw}+LISTSHEETREF()!User.NC+LISTSHEETREF()!Prop.Phase*LISTSHEETREF()!User.U+(User.Idx-1)*Width"
+  YH: "(Height*0.8)"
+  YL: "(Height*0.2)"
+  YM: "(Height*0.5)"
+  X0: "User.X0"
+  # character class of c: 0 none, 1 high, 2 low, 3 data, 4 x, 5 z, 6 clock p, 7 clock n, 8 gap
+  K_VAL: 'IF(LEN(User.Val)<>1,0,IF(IFERROR(FIND(User.Val,"1hHuU"),0)>0,1,IF(IFERROR(FIND(User.Val,"0lLdD"),0)>0,2,IF(IFERROR(FIND(User.Val,"=23456789"),0)>0,3,IF(STRSAME(User.Val,"x"),4,IF(STRSAME(User.Val,"z"),5,IF(IFERROR(FIND(User.Val,"pP"),0)>0,6,IF(IFERROR(FIND(User.Val,"nN"),0)>0,7,IF(STRSAME(User.Val,"|"),8,0)))))))))'
+  K_PRV: 'IF(LEN(LEFT(User.Pi,1))<>1,0,IF(IFERROR(FIND(LEFT(User.Pi,1),"1hHuU"),0)>0,1,IF(IFERROR(FIND(LEFT(User.Pi,1),"0lLdD"),0)>0,2,IF(IFERROR(FIND(LEFT(User.Pi,1),"=23456789"),0)>0,3,IF(STRSAME(LEFT(User.Pi,1),"x"),4,IF(STRSAME(LEFT(User.Pi,1),"z"),5,IF(IFERROR(FIND(LEFT(User.Pi,1),"pP"),0)>0,6,IF(IFERROR(FIND(LEFT(User.Pi,1),"nN"),0)>0,7,IF(STRSAME(LEFT(User.Pi,1),"|"),8,0)))))))))'
+props:
+  Value: {label: "Value 值", type: list, format: "0;1;x;z;=;p;n;|", default: "",
+          prompt: "0 1 x z = p n |（= 是 data，文字寫在 Label）。空白 = 新插入的格子，會從 lane 的剪貼值複製"}
+  Label: {label: "Label 標籤", type: string, default: "", prompt: "data 方塊的文字；每個方塊都帶自己這一段的 label，只有第一個方塊會顯示"}
+  Node: {label: "Node 節點", type: string, default: "", prompt: "WaveDrom node 字母；timing 箭頭黏在有節點的方塊上"}
+user:
+  msvShapeCategories: '"WaveBlock"'
+  Ord: 'IFERROR(IF(User.One=1,LISTORDER(),0),0)'
+  # cell index = rank among the cells, robust to LISTORDER holes. The real UI leaves a hole where the transient spawner copy sat
+  # (orders 1,3,4,.. in the clicked lane) and a cell dragged to slot 1 lands BEFORE the 0-wide phase spacer. The pad publishes PdO.
+  Idx: 'User.Ord-IFERROR(LISTSHEETREF()!User.PdO,2)-IF(User.Ord>IFERROR(LISTSHEETREF()!User.PhO,3),1,0)'
+  Pb: 'IFERROR(IF(AND(User.One=1,User.TL>=0),LISTSHEETREF()!User.Join,""),"")'    # TL dependency: re-read the lane once the group is gone
+  # Pi = the previous cell's slot; for the FIRST cell of a lane with Phase > 0 it is the lane's Lead level, so the lead -> first cell boundary draws an edge like any other
+  Pi: 'IF(User.Idx>1,IFERROR(TRIM(MID(SUBSTITUTE(User.Pb,"~",REPT(" ",80)),((User.Idx-1)-1)*80+1,80)),""),IF(AND(User.Idx=1,User.One=1),IFERROR(IF(AND(LISTSHEETREF()!Prop.Phase>0,LEN(LISTSHEETREF()!Prop.Lead)=1),LISTSHEETREF()!Prop.Lead,""),""),""))'
+  Cur: 'IF(User.Idx>=1,IFERROR(TRIM(MID(SUBSTITUTE(User.Pb,"~",REPT(" ",80)),((User.Idx)-1)*80+1,80)),""),"")'
+  Tx: 'TRIM(SHAPETEXT(TheText))'
+  Ign: '""'
+  UseTx: 'AND(LEN(User.Tx)>0,NOT(STRSAME(User.Tx,User.Ign)),NOT(STRSAME(User.Tx,User.FLab)))'
+  Tlvl: 'AND(LEN(User.Tx)=1,IFERROR(FIND(LOWER(User.Tx),"01xzpn|"),0)>0)'
+  Val: 'IF(User.UseTx,IF(User.Tlvl,LOWER(User.Tx),"="),LEFT(Prop.Value,1))'
+  Lbl: 'IF(User.UseTx,IF(User.Tlvl,"",IF(STRSAME(LEFT(User.Tx,1),"="),MID(User.Tx,2,99),User.Tx)),IF(STRSAME(LEFT(Prop.Value,1),"="),Prop.Label,""))'
+  Sig: 'IF(LEN(User.Val)=1,TRIM(User.Val&IF(STRSAME(User.Val,"="),User.Lbl,"")),"")'
+  Ke: "{K_VAL}"
+  Kp: "{K_PRV}"
+  Bd: 'IF(OR(LEN(User.Pi)=0,User.Ke=0,User.Kp=0,User.Ke>5,User.Kp>5),0,IF(AND(User.Ke=1,User.Kp=2),1,IF(AND(User.Ke=2,User.Kp=1),2,IF(User.Ke=User.Kp,IF(AND(User.Ke=3,NOT(STRSAME(User.Pi,User.Sig))),3,0),IF(User.Ke=5,4,3)))))'
+  S: "MIN(0.06,Width*0.3)"
+  X0: "IF(OR(User.Bd=3,User.Bd=4),User.S,0)"
+  Show: 'AND(User.Ke=3,NOT(STRSAME(User.Pi,User.Sig)))'
+  FLab: 'IF(STRSAME(LEFT(Prop.Value,1),"="),Prop.Label,"")'
+  # publish: this block writes ONLY its own slot of the lane (per-slot writes never lose an update, unlike a whole-string read-modify-write)
+  Out: 'IF(AND(User.One=1,User.Idx>=1,User.Idx<=LISTSHEETREF()!User.Cap,LEN(User.Sig)>0,NOT(STRSAME(User.Cur,User.Sig))),SETF("Sheet."&LISTSHEETREF()!ID()&"!User.Sl"&User.Idx,""""&User.Sig&""""),0)'
+  # a new (empty) cell materialises itself once from the lane clipboard written by the insert actions
+  Mat: 'IF(AND(User.One=1,User.Idx>=1,LEN(Prop.Value)=0),SETF(GetRef(Prop.Value),""""&LEFT(LISTSHEETREF()!User.Clip,1)&"""")+SETF(GetRef(Prop.Label),""""&MID(LISTSHEETREF()!User.Clip,2,99)&""""),0)'
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  LineColor: "IFERROR(IF(User.One=1,RGB(LISTSHEETREF()!User.CR,LISTSHEETREF()!User.CG,LISTSHEETREF()!User.CB),RGB(0,0,0)),RGB(0,0,0))"
+  LineWeight: "IFERROR(IF(User.One=1,LISTSHEETREF()!Prop.Weight,{T.wave_weight}),{T.wave_weight})*1 pt"
+  FillForegnd: "RGB(255,255,255)"
+  FillForegndTrans: "1"
+  Char.Size: "7 pt"
+  Char.Font: "{T.font}"
+  LineColorTrans: "IFERROR(IF(User.One*LISTSHEETREF()!User.Del=1,1,0),0)"
+  Char.ColorTrans: "IF(AND(User.Show,IFERROR(LISTSHEETREF()!User.Del=0,TRUE)),0,1)"
+  SelectMode: 0
+text:
+  field: "User.FLab"
+  cells:
+    TxtWidth: "Width"
+    TxtHeight: "Height"
+    TxtPinX: "Width*0.5"
+    TxtPinY: "Height*0.5"
+    TxtLocPinX: "TxtWidth*0.5"
+    TxtLocPinY: "TxtHeight*0.5"
+geometry:
+  - role: hit          # invisible (fully transparent) fill so the whole cell can be clicked
+    noline: true
+    noshow: "IFERROR(LISTSHEETREF()!User.Del=1,FALSE)"      # the hit area vanishes with a deleted lane
+    rows:
+      - {t: moveto, x: 0, y: 0}
+      - {t: lineto, x: "Width", y: 0}
+      - {t: lineto, x: "Width", y: "Height"}
+      - {t: lineto, x: 0, y: "Height"}
+      - {t: lineto, x: 0, y: 0}
+  - role: level_high
+    noshow: "NOT(User.Ke=1)"
+    nofill: true
+    rows: [{t: moveto, x: "{X0}", y: "{YH}"}, {t: lineto, x: "Width", y: "{YH}"}]
+  - role: level_low
+    noshow: "NOT(User.Ke=2)"
+    nofill: true
+    rows: [{t: moveto, x: "{X0}", y: "{YL}"}, {t: lineto, x: "Width", y: "{YL}"}]
+  - role: edge_rise
+    noshow: "NOT(User.Bd=1)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "{YL}"}, {t: lineto, x: 0, y: "{YH}"}]
+  - role: edge_fall
+    noshow: "NOT(User.Bd=2)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "{YH}"}, {t: lineto, x: 0, y: "{YL}"}]
+  - role: edge_cross
+    noshow: "NOT(User.Bd=3)"
+    nofill: true
+    rows:
+      - {t: moveto, x: 0, y: "{YH}"}
+      - {t: lineto, x: "User.S", y: "{YL}"}
+      - {t: moveto, x: 0, y: "{YL}"}
+      - {t: lineto, x: "User.S", y: "{YH}"}
+  - role: edge_z
+    noshow: "NOT(User.Bd=4)"
+    nofill: true
+    rows:
+      - {t: moveto, x: 0, y: "{YH}"}
+      - {t: lineto, x: "User.S", y: "{YM}"}
+      - {t: moveto, x: 0, y: "{YL}"}
+      - {t: lineto, x: "User.S", y: "{YM}"}
+  - role: level_z
+    noshow: "NOT(User.Ke=5)"
+    nofill: true
+    rows: [{t: moveto, x: "{X0}", y: "{YM}"}, {t: lineto, x: "Width", y: "{YM}"}]
+  - role: data
+    noshow: "NOT(User.Ke=3)"
+    nofill: true
+    rows:
+      - {t: moveto, x: "{X0}", y: "{YH}"}
+      - {t: lineto, x: "Width", y: "{YH}"}
+      - {t: moveto, x: "{X0}", y: "{YL}"}
+      - {t: lineto, x: "Width", y: "{YL}"}
+  - role: unknown
+    noshow: "NOT(User.Ke=4)"
+    nofill: true
+    rows:
+      - {t: moveto, x: "{X0}", y: "{YH}"}
+      - {t: lineto, x: "Width", y: "{YH}"}
+      - {t: moveto, x: "{X0}", y: "{YL}"}
+      - {t: lineto, x: "Width", y: "{YL}"}
+      - {t: moveto, x: "{X0}", y: "{YL}"}
+      - {t: lineto, x: "Width", y: "{YH}"}
+      - {t: moveto, x: "{X0}", y: "{YH}"}
+      - {t: lineto, x: "Width", y: "{YL}"}
+  - role: clock_p      # reference: square wave, vertical edges
+    noshow: "NOT(User.Ke=6)"
+    nofill: true
+    rows:
+      - {t: moveto, x: 0, y: "{YL}"}
+      - {t: lineto, x: 0, y: "{YH}"}
+      - {t: lineto, x: "Width*0.5", y: "{YH}"}
+      - {t: lineto, x: "Width*0.5", y: "{YL}"}
+      - {t: lineto, x: "Width", y: "{YL}"}
+  - role: clock_n
+    noshow: "NOT(User.Ke=7)"
+    nofill: true
+    rows:
+      - {t: moveto, x: 0, y: "{YH}"}
+      - {t: lineto, x: 0, y: "{YL}"}
+      - {t: lineto, x: "Width*0.5", y: "{YL}"}
+      - {t: lineto, x: "Width*0.5", y: "{YH}"}
+      - {t: lineto, x: "Width", y: "{YH}"}
+  - role: gap
+    noshow: "NOT(User.Ke=8)"
+    nofill: true
+    rows:
+      - {t: moveto, x: "Width*0.5-0.06", y: "{YL}"}
+      - {t: lineto, x: "Width*0.5-0.02", y: "{YH}"}
+      - {t: moveto, x: "Width*0.5+0.02", y: "{YL}"}
+      - {t: lineto, x: "Width*0.5+0.06", y: "{YH}"}
+cps:
+  - {name: l, x: 0, y: "Height*0.5"}
+  - {name: r, x: "Width", y: "Height*0.5"}
+  - {name: lt, x: 0, y: "Height"}
+  - {name: lb, x: 0, y: 0}
+  - {name: rt, x: "Width", y: "Height"}
+  - {name: rb, x: "Width", y: 0}
+actions:
+  - {name: VW, menu: "visiowork", action: "0", sort: "00"}
+  - {name: V0, menu: "設為 0", action: 'SETF(GetRef(Prop.Value),"""0""")+SETF(GetRef(User.Ign),"""" & SHAPETEXT(TheText) & """")', flyout: true, sort: "01"}
+  - {name: V1, menu: "設為 1", action: 'SETF(GetRef(Prop.Value),"""1""")+SETF(GetRef(User.Ign),"""" & SHAPETEXT(TheText) & """")', flyout: true, sort: "02"}
+  - {name: Vx, menu: "設為 x", action: 'SETF(GetRef(Prop.Value),"""x""")+SETF(GetRef(User.Ign),"""" & SHAPETEXT(TheText) & """")', flyout: true, sort: "03"}
+  - {name: Vz, menu: "設為 z", action: 'SETF(GetRef(Prop.Value),"""z""")+SETF(GetRef(User.Ign),"""" & SHAPETEXT(TheText) & """")', flyout: true, sort: "04"}
+  # 設為 data (no dialog): Value "=", label = the previous cell's label when the previous cell is data (extends its segment: merged display), else empty
+  - {name: Vq, menu: "設為 data", action: 'SETF(GetRef(Prop.Label),""""&IF(STRSAME(LEFT(User.Pi,1),"="),MID(User.Pi,2,99),"")&"""")+SETF(GetRef(Prop.Value),"""=""")+SETF(GetRef(User.Ign),""""&SHAPETEXT(TheText)&"""")', flyout: true, sort: "05"}
+  # DOCMD(1312) = visCmdFormatCustPropEdit (the Shape Data dialog) so the user can type the data label
+  - {name: Vd, menu: "設 data…", action: 'SETF(GetRef(Prop.Label),"""" & User.Lbl & """")+SETF(GetRef(Prop.Value),"""=""")+SETF(GetRef(User.Ign),"""" & SHAPETEXT(TheText) & """")+DOCMD(1312)', flyout: true, sort: "06"}
+  # DOCMD(2271 / 2270) = visCmdListInsertAfter / Before; the lane clipboard (User.Clip) carries this cell's value + label to the new cell.
+  # After an "insert signal" the clicked lane keeps a hole in its list orders (1,3,4,..: the removed spawner copy's slot; the pad's PdO is then 3)
+  # and the list engine counts the cell by that order: both commands land ONE slot too far. In such a lane "insert before" lands exactly where
+  # "insert next" is wanted, and an inserted cell is a copy of this one, so "insert next" uses 2270 there and "insert previous" (which then lands
+  # after this cell) produces the very same values / edges. A lane without a hole (PdO = 2) uses the commands as named.
+  - {name: InsNext, menu: "插入下一格", action: 'SETF(GetRef(LISTSHEETREF()!User.Clip),"""" & User.Sig & """")+IF(IFERROR(LISTSHEETREF()!User.PdO,2)>2,DOCMD(2270),DOCMD(2271))', flyout: true, sort: "07", begin_group: true}
+  - {name: InsPrev, menu: "插入上一格", action: 'SETF(GetRef(LISTSHEETREF()!User.Clip),"""" & User.Sig & """")+DOCMD(2270)', flyout: true, sort: "08"}

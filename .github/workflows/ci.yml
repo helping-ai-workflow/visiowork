@@ -1,0 +1,20 @@
+name: ci
+# One run per commit: CI runs on pull requests only (it tests the PR's merge commit, so the merge into main is not run again);
+# a branch push without a PR runs nothing (open a PR, or start the workflow by hand). A new push to the same PR cancels the run
+# still going for the older commit. (Actions minutes are capped: a push and its PR used to run the same commit twice.)
+on:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .[dev]
+      - run: pytest -m "not visio and not visio_ui and not yosys"

@@ -1,0 +1,182 @@
+# visiowork stencil theme. Every master reads these values as {T.<key>} (lengths in inch).
+# Adjust the look in Visio, then write the numbers back here and rebuild (python -m visiowork.stencil.build).
+vars:
+  pitch: 0.2          # pin-to-pin spacing (one grid step)
+  lead: 0.15          # pin lead-line length
+  bubble: 0.08        # inversion bubble diameter
+  line_weight: "0.75 pt"
+  rail_weight: "1 pt"     # unused (rails are gone); kept for old custom masters
+  text_size: "8 pt"   # instance name (Inst)
+  label_size: "6.5 pt" # pin names inside a symbol
+  nc_color: "RGB(160,160,160)"   # unused (NC) port
+  fill: "RGB(255,255,255)"
+  font: 'FONT("Arial")'
+  cjk_font: 'FONT("微軟正黑體")'   # reference uses Microsoft JhengHei for titles / notes / container headings
+
+# Clock-domain colour rule: each shape's Shape Data `DomainColor` picks one entry (the tool assigns one colour
+# per clock domain name in `Domain`, the same colour for every shape of that domain). The last entry is the default.
+# `fill` = the tint of a Module container of that domain. blue / green are measured from the reference figure (2026-11-29, the reference figure,
+# page 1); the others are the same 8.5 % white-mix of their colour.
+domains:
+  - {key: blue,   label: "藍 blue",   rgb: "RGB(20,80,190)",  fill: "RGB(235,243,255)"}
+  - {key: green,  label: "綠 green",  rgb: "RGB(20,130,60)",  fill: "RGB(236,250,238)"}
+  - {key: orange, label: "橙 orange", rgb: "RGB(214,108,0)",  fill: "RGB(252,242,233)"}
+  - {key: purple, label: "紫 purple", rgb: "RGB(112,48,160)", fill: "RGB(243,237,247)"}
+  - {key: red,    label: "紅 red",    rgb: "RGB(192,0,0)",    fill: "RGB(250,233,233)"}
+  - {key: teal,   label: "青 teal",   rgb: "RGB(0,128,128)",  fill: "RGB(233,244,244)"}
+  - {key: none,   label: "無 none",   rgb: "RGB(0,0,0)",      fill: "RGB(245,245,245)"}
+
+# Net appearance, measured from the reference figure (the reference figure page 1: all 89 connectors are 1.0 pt, LinePattern 1 (solid),
+# no arrows; the branch dots are 1.778 mm = 0.07 in filled circles (the junction master). Rails are gone (a net is driver -> junctions -> sinks).
+# Role colours: reset red, clock grey, enable orange, cdc blue (the cross-clock lines), data black.
+net:
+  weight: "1 pt"
+  dot_diameter: 0.07
+  roles:
+    reset:  "RGB(200,30,30)"
+    clock:  "RGB(120,120,120)"
+    enable: "RGB(210,110,0)"
+    cdc:    "RGB(20,80,190)"
+    data:   "RGB(0,0,0)"
+
+# Module container (reference `Plain` containers): dashed (LinePattern 2) 0.75 pt box in the domain colour, tinted fill (domain `fill`),
+# heading top-left in the domain colour, 10 pt, Microsoft JhengHei.
+module:
+  line_pattern: 2
+  weight: "0.75 pt"
+  title_size: "10 pt"
+
+# Free text (master `Text`): page title (16 pt black, centred), module notes (8 pt, domain colour), footnote (8 pt grey).
+text:
+  title_size: "16 pt"
+  title_color: "RGB(0,0,0)"
+  note_size: "8 pt"
+  footnote_color: "RGB(120,120,120)"
+
+# Waveform look, measured from the reference figure (a waveform page, 2026-11-29):
+#   lane lines 1.0 pt, highlighted lanes 1.75 pt (pulse / toggle / output lines); vertical 0/1 edges;
+#   signal names: Microsoft JhengHei 10 pt, right aligned, same colour as the lane (bold when the lane is coloured);
+#   group label ("master" blue / "slave" green) 8 pt bold at the far left, groups split by a grey (120) dashed 0.75 pt line;
+#   reset span fill RGB(255,225,225); page title 15 pt; note box fill RGB(245,248,252), line RGB(120,120,120) 0.75 pt, 9 pt text.
+wave:
+  colors:            # names a WaveDrom lane `color` may use (same palette as the reference lanes)
+    black:  "#000000"
+    blue:   "#1450be"
+    green:  "#14823c"
+    orange: "#d26e00"
+    red:    "#c81e1e"
+    grey:   "#787878"
+    gray:   "#787878"
+  cap: 400           # slots per lane (User.Sl1..SlCap = max cycles per lane; spec 5.6 limit)
+  weight: 1          # pt, normal lane
+  weight_hi: 1.75    # pt, highlighted lane
+  name_size: "10 pt"
+  name_margin: "0.1 in"      # gap between the right-aligned name and the wave
+  group_size: "8 pt"
+  sep_color: "RGB(120,120,120)"
+  sep_pattern: 2
+  sep_weight: "0.75 pt"
+  title_size: "15 pt"
+  note_size: "9 pt"
+  note_fill: "RGB(245,248,252)"
+  note_line: "RGB(120,120,120)"
+  note_weight: "0.75 pt"
+  # default look per lane role when the source colours no lane (visiowork/wave/style.py; the reference pulse-sync page):
+  # the trigger input orange, the register that crosses domains blue and bold, its synchronized copies blue, the output red and bold
+  roles:
+    input:  {color: orange, weight: 1.75}
+    cdc:    {color: blue, weight: 1.75}
+    sync:   {color: blue}
+    output: {color: red, weight: 1.75}
+  group_palette: [blue, green, orange, red, grey]   # label colour of the default clock-domain groups, in order
+  reset_span: red                                   # span colour of a default reset span (the reference reset shading)
+  default_span: [255, 235, 150]     # span colour when a span names none / an unknown one
+  span_master: {rgb: [255, 225, 225], trans: 0.5}   # fill of a bare WaveSpan master = the reference reset shading (#ffe1e1)
+  span_colors:                      # WaveDrom span colour names -> RGB; "red" is the reference reset shading
+    red:    [255, 225, 225]
+    green:  [190, 230, 190]
+    blue:   [170, 200, 255]
+    yellow: [255, 235, 150]
+    orange: [255, 205, 140]
+    gray:   [210, 210, 210]
+    grey:   [210, 210, 210]
+
+# Merged into every master (a master's own entry with the same name wins).
+common:
+  props:
+    Inst: {label: "Inst 實例名", type: string, default: "", prompt: "RTL instance 名稱，例如 u_rx.u_sync"}
+    Domain: {label: "Domain 時脈域", type: string, default: "", prompt: "所屬 clock domain 名稱，例如 clk_d"}
+    DomainColor: {label: "DomainColor 時脈域顏色", type: list, format: "{T.domain_keys}", default: none,
+                  prompt: "此 clock domain 的顏色（同一個 Domain 用同一個顏色）"}
+  cells:
+    LineColor: "{T.domain_color}"
+    LineWeight: "{T.line_weight}"
+    FillForegnd: "{T.fill}"
+    Char.Size: "{T.text_size}"
+    Char.Font: "{T.font}"
+    Char.Color: "{T.domain_color}"
+
+# ---- list-based waveform structure (verified in the real Visio UI) ----
+# Formula fragments shared by the wave masters; each is a {T.<key>} (they may use each other).
+fragments:
+  q_eps: "0.0005"          # position tolerance of the self-correcting SETF cells
+  q_tw: "0.00001"          # tail width; the UI list engine keeps the transient copy's slot -> the clicked lane drifts by this per insert
+  # page coordinates of the left / top edge: unchanged when shapes are grouped / ungrouped (PinX / PinY are not). The +0*(...) makes
+  # them depend on the own transform cells (LOCTOLOC alone is not recalculated when PinX / PinY change -> runaway SETF)
+  q_pxf: "PNTX(LOCTOLOC(PNT(0,0),Width,ThePage!PageWidth))+0*(PinX+PinY+LocPinX+LocPinY+Width+Height)"
+  q_ptf: "PNTY(LOCTOLOC(PNT(0,Height),Width,ThePage!PageWidth))+0*(PinX+PinY+LocPinX+LocPinY+Width+Height)"
+  # 1 when the shape is a top-level page shape: inside a group (a master being built, the dropped WaveDiagram / WaveTail before they
+  # ungroup) the self-correcting SETF cells must not run (moving a lane while the group converts coordinates ejects its members)
+  q_tl: "IF(ABS(PNTX(PAR(PNT(0,0)))-PNTX(LOCTOLOC(PNT(0,0),Width,ThePage!PageWidth)))+ABS(PNTY(PAR(PNT(0,0)))-PNTY(LOCTOLOC(PNT(0,0),Width,ThePage!PageWidth)))<0.0001,1,0)"
+  # real-UI fixes carried by the lane's actions
+  q_fwd: "+DOCMD(1045)"    # harmless modifying step while the clicked lane alone is selected: Ctrl+Z then gives back exactly that lane
+  q_spawn1: "SETF(GetRef(User.Sp),1)+SETF(GetRef(User.SpNeed),User.Need)"
+  q_growchain: "{join:+|IF(User.SpNeed>=$j,DOCMD(2271),0)|8..64}"
+  q_ins_tail: "{T.q_fwd}+DOCMD(2219)+DOCMD(2271)+DOCMD(1052)+DOCMD(2499)+{T.q_growchain}"
+  # lane registration: the lane takes the first dead slot of D and points the slot's P / I cells (sheet references to this lane) at itself;
+  # D refs for Row / Nx / Pv / Q point back at the slot. A slot whose lane was removed by Undo evaluates to #REF! and is simply dead again.
+  q_regset: 'SETF(GetRef(User.Slot),User.DFree)+SETF("Sheet."&User.DID&"!User.P"&User.DFree,"Sheet."&ID()&"!User.PubPos")+SETF("Sheet."&User.DID&"!User.I"&User.DFree,"Sheet."&ID()&"!User.MyID")+SETF(GetRef(User.IdRef),"Sheet."&User.DID&"!User.I"&User.DFree)+SETF(GetRef(User.RowRef),"Sheet."&User.DID&"!User.R"&User.DFree)+SETF(GetRef(User.NxRef),"Sheet."&User.DID&"!User.Nx"&User.DFree)+SETF(GetRef(User.PvRef),"Sheet."&User.DID&"!User.Pv"&User.DFree)+SETF(GetRef(User.QRef),"Sheet."&User.DID&"!User.Q"&User.DFree)+IF(User.From>0,SETF("Sheet."&User.From&"!User.Sp",0),0)'
+  q_reg: "IF(AND(User.Live=1,User.InD=1,User.Del=0,User.HP=1,User.Slot=0,User.DFree<=32),{T.q_regset},0)"
+  q_pub: 'IF(AND(User.Live=1,User.InD=1,User.Owned,User.Del=0),SETF("Sheet."&User.DID&"!User.N"&User.Slot,LISTMEMBERCOUNT()-3-User.Sp)+SETF("Sheet."&User.DID&"!User.W"&User.Slot,Width),0)'
+  q_done: 'IF(AND(User.Live=1,User.Fresh=1,User.GN>0,LISTMEMBERCOUNT()>=User.GN-1),IF(User.Bk>0,SETF("Sheet."&ID()&"!User.msvSDListItemMaster"&User.Bk,"USE(""WaveBlock"")"),0)+SETF(GetRef(User.Fresh),0)+SETF(GetRef(User.GN),0)+SETF(GetRef(User.Bk),0),0)'
+  q_blank: 'IF(AND(User.Fresh=1,User.GN>0,User.GN<=10,User.Bk<>User.GN),IF(User.Bk>0,SETF("Sheet."&ID()&"!User.msvSDListItemMaster"&User.Bk,"USE(""WaveBlock"")"),0)+SETF("Sheet."&ID()&"!User.msvSDListItemMaster"&User.GN,"""""")+SETF(GetRef(User.Bk),User.GN),0)'
+  q_insb: "{T.q_spawn1}+SETF(GetRef(User.SpPos),User.NpB)+SETF(GetRef(User.SpRow),User.Row+1){T.q_ins_tail}"
+  q_insa: "{T.q_spawn1}+SETF(GetRef(User.SpPos),User.NpA)+SETF(GetRef(User.SpRow),User.Row){T.q_ins_tail}"
+  q_needs: "MIN(64,MAX(1,LISTSHEETREF()!User.SpNeed))"
+  q_ls: "LISTSHEETREF()"
+
+includes:
+  # a lane member (cell, phase spacer, pad): follows its lane with self-correcting SETF cells. Master defs: XT = absolute X target (left edge, page).
+  # Every Fx / Fy writes an ABSOLUTE target (the earlier relative form moved members twice when Ctrl+Z replayed a delete in a reopened file).
+  wave_member:
+    user:
+      TL: "{T.q_tl}"
+      Go: "IFERROR(AND(User.TL=1,LISTSHEETREF()!User.Live=1),FALSE)"
+      PX: "{T.q_pxf}"
+      PT: "{T.q_ptf}"
+      Fy: "IFERROR(IF(AND(User.TL=1,User.Ord>=1,LISTSHEETREF()!User.Live=1,ABS(User.PT-LISTSHEETREF()!User.PT)>{T.q_eps}),SETF(GetRef(PinY),LISTSHEETREF()!User.PT-Height+LocPinY),0),0)"
+      LL: "-999"
+      Lo: "-1"
+      LK: "-1"
+      LP: "-1"
+      # X: jump to the absolute slot when the lane's left moved OR this member's list order changed (relayout after a transient member left)
+      Fx: "IFERROR(IF(AND(User.TL=1,User.Ord>=1,LISTSHEETREF()!User.Live=1,OR(ABS(LISTSHEETREF()!User.PX-User.LL)>{T.q_eps},User.Ord<>User.Lo,LISTSHEETREF()!User.RK<>User.LK,LISTSHEETREF()!User.PhO<>User.LP)),SETF(GetRef(PinX),{XT}+LocPinX)+SETF(GetRef(User.LL),LISTSHEETREF()!User.PX)+SETF(GetRef(User.Lo),User.Ord)+SETF(GetRef(User.LK),LISTSHEETREF()!User.RK)+SETF(GetRef(User.LP),LISTSHEETREF()!User.PhO),0),0)"
+    cells:
+      # GUARD: (un)grouping writes values into sub-shape sizes. A deleted lane's members collapse to a 0.002 strip at its top edge
+      # (width unchanged: resizing widths ejects cells), so a still-selected dead lane never covers the lane that moved into its row
+      Height: "GUARD(IF(AND(User.TL>=0,IFERROR(LISTSHEETREF()!User.Del=1,FALSE)),0.002,0.4))"
+
+# How a lane reaches its diagram D (WaveFrame): User.<key> of the lane = a sheet reference to D's <value>. Written at build time for the
+# built-in lanes and by the tail (spawner) for a new lane. D's `User.On` (DSeq) is last: it switches the lane on.
+wave_dref:
+  - [DNL, "User.NL"]
+  - [DPX, "User.PX"]
+  - [DPT, "User.PT"]
+  - [DM, "User.M"]
+  - [DU, "Prop.Unit"]
+  - [DNC, "Prop.NameCol"]
+  - [DMax, "User.Max"]
+  - [DID, "ID()"]
+  - [DTL, "User.TL"]
+  - [DFree, "User.Free"]
+  - [DSeq, "User.On"]
