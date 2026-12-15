@@ -1,11 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-15
 
 ### Changed
 - **The repository is public and was rebuilt from one de-identified commit** (2026-12-15). Examples and test data use made-up names only: the block-diagram examples (`skills/drawing-block-diagram/example-small.yaml`, `example-large.yaml`) now draw `pipe_core` with `stage_in`, `check_unit`, `fill_unit`, `alarm_hub`, `stat_regs` (the hierarchy example: `check_grp`, `alarm_grp`, clocks `clk_core` / `clk_alarm`); the fixtures built from them were renamed to match (their PNGs are now the visiowork preview of the renamed `ref.vsdx`; `scripts/make_vsdx_ref.py` regenerates the Visio export).
 - **Privacy guard** `tests/unit/test_privacy.py`: no in-house IP name, consumer module name, e-mail address or working-state path in any tracked file (the XML inside drawings included); see `CLAUDE.md`.
 - **CI runs once per commit** (`.github/workflows/ci.yml`): on pull requests (the PR's merge commit is tested) and by hand; a new push to the same PR cancels the older run.
+
+- **auto-tag skips an `[Unreleased]` CHANGELOG heading** (`.github/workflows/auto-tag.yml`): it said so in its comment, but failed instead ("does not name X.Y.Z").
 
 ### Migration
 - A document or script that built the block examples by their old block names must use the new ones.
