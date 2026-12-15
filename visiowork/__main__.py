@@ -291,7 +291,7 @@ def cmd_wave_import(a) -> int:
         # the page sized to the content (the new page's default Letter size left half of it empty): the page title just below its
         # top edge, the figure from there down, a margin all round
         scale, _, ox, nc = build.layout(wd, a.unit_in)
-        above, below = build.content_height(wd, ruler=build.ruler_on(wd, a.ruler), scale=scale)
+        above, below = build.content_height(wd, ruler=build.ruler_on(wd, a.ruler), scale=scale, unit_in=a.unit_in)
         ph = round(above + below + 0.8, 3)
         grow = (round(ox + build.content_width(wd, a.unit_in, nc) + 0.5, 3), ph)
         oy = ph - 0.4 - above

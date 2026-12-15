@@ -763,15 +763,19 @@ def dropped_edges(doc: WaveDoc) -> list:
 def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col: float = NAME_COL,
              pitch: float = LANE_PITCH, stencil: str = STENCIL, ops: Optional[Ops] = None, diagram_data: Optional[dict] = None,
              top_header: bool = True, edge_route: Optional[str] = None, ruler: bool = False, scale: float = 1.0,
-             group_w: Optional[float] = None, span_pt: Optional[float] = None) -> Ops:
+             group_w: Optional[float] = None, span_pt: Optional[float] = None, foot_rows: int = 0,
+             probe: Optional[dict] = None) -> Ops:
     """Ops that draw `doc` with its top-left (the lanes' left edge / top) at `origin` (inches); `unit_in` = inches per base time unit.
     `ops`: append to these (one ref space for several diagrams); `diagram_data`: extra Shape Data on D; `top_header` False: no side
     label for the top-level group (a block's bold header above the diagram names it). `edge_route`: auto | straight | elbow (default:
     the doc's, else auto); `ruler`: a ns time axis under the lanes; `scale`: the annotation text scale (see text_scale); `group_w`: the
-    group-tag column width left of the origin (default: what the tags need)."""
+    group-tag column width left of the origin (default: what the tags need). `foot_rows` 1: keep a row of room under the lanes (above the
+    ruler) for the labels of spans on the last lane that find no spot in or right next to their rows; `probe`: a dict, its "foot" set
+    to 1 when the drawing needs that room (see foot_rows_for)."""
     ox, oy = origin
     _TS[0] = scale
     span_pt = span_pt or span_size(doc, unit_in)
+    foot = foot_h(span_pt) if foot_rows else 0.0
     edge_route = edge_route or doc.edge_route or "auto"
     if edge_route not in EDGE_ROUTES:
         raise ValueError(f"edge_route must be one of {' | '.join(EDGE_ROUTES)}, got {edge_route!r}")
@@ -901,9 +905,13 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         every arrow, of the lane-name column and of every span drawn in front of s (its fill would cover the label). The x axis is time:
         the label stays over the span's own time range, centred on it, never moved sideways. Stage 1: inside the span's rows, on the free
         side of a flat trace, at most SPAN_OVERHANG past either end (one line, else two). Stage 2: centred right above or below the span's
-        rows (Shape Data LabelAt), over flat stretches. Stage 3: the nearest free spot joined to the span by a short leader line
-        (Leader = 1), else centred on the span in its rows (D014 may warn). None when the stage finds no spot (every span gets its own
-        rows before any label takes a neighbour's row or a leader). `leader`: (x0, depth0, x1, depth1) of the leader line, or None."""
+        rows (Shape Data LabelAt), over flat stretches. Stage 3: the nearest free spot on or reaching the lane row right above / below
+        the span's rows, joined to the span by a short leader line (Leader = 1); else, for a span on the last lane over bus / clock lanes
+        only, centred right below that lane (in the room kept under the lanes: `foot_rows`); else centred on the span in its rows (D014
+        may warn). Stage 0 runs stages 2 and 3's neighbour searches first for a span whose rows hold no flat trace over its time (it has
+        no spot of its own, so it picks before the others take its neighbours' free sides). None when the stage finds no spot (every
+        span gets its own rows before any other label takes a neighbour's row or a leader). `leader`: (x0, depth0, x1, depth1) of the
+        leader line, or None."""
         lo, hi = min(idx), max(idx)
         top = doc.lanes[lo]
         k0, f0 = _cell_at(top, s.start, False)
@@ -915,6 +923,10 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         xm = (x0s + x1s) / 2
         y0s, y1s = lo * pitch, (hi + 1) * pitch
         rows = list(range(lo, hi + 1))
+        # no flat trace in its rows over its time (bus / clock lanes): no spot of its own, so it picks its neighbours' first (stage 0)
+        homeless = not any(a < s.end and b > s.start for k in rows for a, b, _ in _flat_runs(doc.lanes[k]))
+        if stage == 0 and not homeless:
+            return None
         size = span_pt
         pref = (xm, (y0s + y1s) / 2)
         covers = front.get(id(s), [])
@@ -936,7 +948,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             if free is not None:
                 lines_n = n_
                 break
-        if free is None and stage >= 2:
+        if free is None and stage != 1:
             # centred right above / below the span's rows (same time range: never moved sideways), over flat stretches of that row
             cands = []
             for side, near_, clip_, py in (("above", [lo - 1, lo], (y0s - pitch, y0s), lambda h: y0s - h / 2),
@@ -958,15 +970,24 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                         break
             if cands:
                 _, at, lines_n, free = min(cands, key=lambda c: c[0])
-        if free is None and stage < 3:
+        if free is None and 0 < stage < 3:
             return None
-        for far, more in ((LEADER_REACH, 2), (2 * LEADER_REACH, 3)):   # no room in or next to its rows: the nearest free spot, a leader
+        def clear_of(box):
+            ap = (box[0] - LABEL_GAP, box[1] - LABEL_CLEAR, box[2] + LABEL_GAP, box[3] + LABEL_CLEAR)
+            return not any(ap[0] < q[2] and q[0] < ap[2] and ap[1] < q[3] and q[1] < ap[3] for q in label_boxes)
+
+        def adjacent(box):                # on the span's rows or reaching the lane row right above / below them (D027)
+            return box[3] >= y0s - pitch - 1e-6 and box[1] <= y1s + pitch + 1e-6
+        # no room in or right next to its rows: the nearest free spot reaching the lane row right above / below them, joined by a leader
+        # (never farther: the label would read as a note on a lane the span does not cover, its leader crossing the lanes between). The
+        # free side of a flat trace reaches 0.2 of a lane into the next lane's row, so the lanes two away are searched too.
+        near = [k for k in range(lo - 2, hi + 3) if 0 <= k < len(doc.lanes)]
+        for far in (LEADER_REACH, 2 * LEADER_REACH):
             if free is not None:
                 break
             reach = (_label_wh(s.label, size)[0] + far) / unit_in
-            near = [k for k in range(lo - more, hi + more + 1) if 0 <= k < len(doc.lanes)]
             free = _free_spot(doc, near, max(s.start - reach, 0.0), s.end + reach, (pref[0], y0s), s.label, unit_in, pitch,
-                              label_boxes, avoid=avoid, size=size, ok=lambda b: b[0] >= LABEL_CLEAR - 1e-6,
+                              label_boxes, avoid=avoid, size=size, ok=lambda b: b[0] >= LABEL_CLEAR - 1e-6 and adjacent(b),
                               max_dx=_label_wh(s.label, size)[0] / 2 + (x1s - x0s) / 2 + far)
             if free is not None:
                 bx = free[2]
@@ -974,7 +995,20 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                 ins = min(0.1, (bx[2] - bx[0]) / 2)     # the label's nearest point to it (well inside its width: text widths vary)
                 sx, sy = min(max(tx, bx[0] + ins), bx[2] - ins), min(max(ty, bx[1]), bx[3])
                 leader = (sx, sy, tx, ty)
+        if free is None and stage == 0:
+            return None
+        if free is None and hi == len(doc.lanes) - 1 and homeless:
+            # a span on the diagram's last lane whose rows hold no flat trace over its time (bus / clock lanes: no free side to hold
+            # text, and a bus's filled segments would hide it): centred right below the lane, in the room the diagram keeps under its
+            # lanes for such labels (`foot`: wave_ops probes whether it needs it, then draws with it)
+            w_, h_ = _label_wh(s.label, size)
+            xc_ = max(xm, LABEL_CLEAR + w_ / 2)
+            box_ = (xc_ - w_ / 2, y1s, xc_ + w_ / 2, y1s + h_)
+            if clear_of(box_) and not avoid(box_) and (foot_rows or probe is not None):   # probing: as if the room were kept
+                free, at = (xc_, y1s + h_ / 2, box_), "below"
+                state["foot"] = 1
         if free is None:                  # nowhere free: centred on the span over its traces (D014 warns), clear of the other labels
+            state["fell"] += 1
             steps = [j * 0.02 for j in range(int(SPAN_ADJ / 0.02) + 1)]
             cands = []                    # (x centre, y centre, LabelAt, lines, w, h)
             for n_ in (1, 2):
@@ -993,9 +1027,6 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             def bx_of(c):
                 return (c[0] - c[4] / 2, c[1] - c[5] / 2, c[0] + c[4] / 2, c[1] + c[5] / 2)
 
-            def clear_of(box):
-                ap = (box[0] - LABEL_GAP, box[1] - LABEL_CLEAR, box[2] + LABEL_GAP, box[3] + LABEL_CLEAR)
-                return not any(ap[0] < q[2] and q[0] < ap[2] and ap[1] < q[3] and q[1] < ap[3] for q in label_boxes)
             # over its span's time range (within SPAN_OVERHANG) first, clear of the arrows and the spans in front, then less
             tests = [lambda b: within(b) and clear_of(b) and not avoid(b), lambda b: within(b) and clear_of(b),
                      lambda b: clear_of(b) and not avoid(b), clear_of]
@@ -1008,17 +1039,38 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                                   w_l, h_l, size)}
         return kw, ({"Leader": "1"} if leader else {"LabelAt": at} if at else {}), leader
 
-    span_labels: dict = {}
-    pending = [(s_, idx_) for s_, idx_ in reversed(order) if idx_ and doc.lanes[min(idx_)].cells and doc.lanes[max(idx_)].cells]
-    for stage in (1, 2, 3):
-        left = []
-        for s_, idx_ in pending:
-            got = span_label(s_, idx_, stage)
-            if got is None:
-                left.append((s_, idx_))
-            else:
-                span_labels[id(s_)] = got
-        pending = left
+    def place(first: bool):
+        """Every span's label, stage by stage; `first`: the spans with no spot of their own (stage 0) pick before the others."""
+        state.update(fell=0, foot=0)
+        del label_boxes[base:]
+        got_: dict = {}
+        pending = [(s_, idx_) for s_, idx_ in reversed(order) if idx_ and doc.lanes[min(idx_)].cells and doc.lanes[max(idx_)].cells]
+        for stage in ((0,) if first else ()) + (1, 2, 3):
+            left = []
+            for s_, idx_ in pending:
+                got = span_label(s_, idx_, stage)
+                if got is None:
+                    left.append((s_, idx_))
+                else:
+                    got_[id(s_)] = got
+            pending = left
+        return got_, dict(state)
+
+    # the usual order first; when a label finds no free spot, again with the spans that have no spot of their own picking first
+    # (a span over bus / clock lanes only needs a neighbour's free side, which a label with its own rows may have taken); the
+    # arrangement with fewer labels left without a free spot wins (the usual one on a tie)
+    state = {"fell": 0, "foot": 0}
+    base = len(label_boxes)
+    span_labels, got_state = place(False)
+    if got_state["fell"]:
+        boxes_a = label_boxes[base:]
+        alt, alt_state = place(True)
+        if alt_state["fell"] < got_state["fell"]:
+            span_labels, got_state = alt, alt_state
+        else:
+            label_boxes[base:] = boxes_a
+    if probe is not None and got_state["foot"]:
+        probe["foot"] = 1
     ecol = edge_color(doc)
     erg = "RGB({},{},{})".format(*_rgb(ecol))
     span_rects = [(s_.start * unit_in, min(i_) * pitch, s_.end * unit_in, (max(i_) + 1) * pitch) for s_, i_ in zip(doc.spans, span_idx)
@@ -1102,12 +1154,12 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             _leader(o, page, stencil, (ox + name_col + leader[0], oy - leader[1]), (ox + name_col + leader[2], oy - leader[3]))
     rh = 0.0
     if ruler and n and doc.unit_ns:
-        rh = _ruler(o, doc, page, (ox + name_col, oy - n * pitch - MARGIN), unit_in, stencil)
+        rh = _ruler(o, doc, page, (ox + name_col, oy - n * pitch - foot - MARGIN), unit_in, stencil)
     if doc.note and n:
         t = theme()
         nh = 0.17 * (doc.note.count("\n") + 1) + 0.2
-        ref = o.add("drop", master=_m("Text", stencil), page=page, x=ox + total_w / 2, y=oy - n * pitch - rh - 0.25 - nh / 2, w=total_w,
-                    h=nh,
+        ref = o.add("drop", master=_m("Text", stencil), page=page, x=ox + total_w / 2, y=oy - n * pitch - foot - rh - 0.25 - nh / 2,
+                    w=total_w, h=nh,
                     data={"Role": "WaveNote"},
                     cells={"Char.Size": t["note_size"], "Char.Color": "RGB(0,0,0)", "LinePattern": "1", "FillPattern": "1",
                            "LineColor": t["note_line"], "LineWeight": t["note_weight"], "FillForegnd": t["note_fill"],
@@ -1195,18 +1247,56 @@ def _ruler(o: Ops, doc: WaveDoc, page: int, at: tuple, unit_in: float, stencil: 
     return h
 
 
-def content_height(doc: WaveDoc, pitch: float = LANE_PITCH, ruler: bool = False, scale: float = 1.0) -> tuple:
+def foot_h(span_pt: float) -> float:
+    """The room a diagram keeps under its lanes (foot_rows 1) for span labels right below its last lane: one label line and its
+    clearance."""
+    return round(_label_wh("x", span_pt)[1] + LABEL_CLEAR, 4)
+
+
+def foot_rows_for(doc: WaveDoc, unit_in: float, **common) -> int:
+    """1 when wave_ops(doc, ...) has a span on the last lane whose label finds no spot in or right next to its rows (it then goes right
+    below the lane, in a row of room kept above the ruler), else 0. A dry run of the drawing (its ops are thrown away)."""
+    if not any(s.label for s in doc.spans):
+        return 0
+    probe: dict = {}
+    keep = _TS[0]
+    try:
+        wave_ops(doc, 1, (0.0, 0.0), unit_in, ops=Ops(), probe=probe, **common)
+    finally:
+        _TS[0] = keep
+    return int(probe.get("foot", 0))
+
+
+def _common(doc: WaveDoc, unit_in: float, pitch: float, name_col: Optional[float], ruler: Optional[str] = "auto",
+            edge_route: Optional[str] = None, stencil: str = STENCIL) -> dict:
+    """wave_ops' layout arguments for page_ops' blocks (one text scale, name column, group column and span-label size per page)."""
+    scale, gw, _, name_col = layout(doc, unit_in, name_col)
+    keep, _TS[0] = _TS[0], scale
+    sp_pt = span_size(doc, unit_in)
+    _TS[0] = keep
+    return dict(name_col=name_col, pitch=pitch, stencil=stencil, edge_route=edge_route, ruler=ruler_on(doc, ruler), scale=scale,
+                group_w=gw, span_pt=sp_pt)
+
+
+def content_height(doc: WaveDoc, pitch: float = LANE_PITCH, ruler: bool = False, scale: float = 1.0,
+                   unit_in: Optional[float] = None) -> tuple:
     """(height above the origin, height below it) that page_ops draws: the title above; the blocks (headers, gaps, frames, rulers)
-    and the note below."""
+    and the note below. `unit_in` given: with the room a block keeps under its lanes for span labels (foot_rows_for)."""
     above = TITLE_H + 0.05 if doc.title else 0.0
     parts = blocks(doc)
     keep, _TS[0] = _TS[0], scale
     rh = ruler_h() if ruler else 0.0
     _TS[0] = keep
+    feet = [0.0] * len(parts)
+    if unit_in is not None and any(s.label for s in doc.spans):
+        common = _common(doc, unit_in, pitch, None, "on" if ruler else "off")
+        single = len(parts) == 1 and parts[0][0] is None
+        feet = [foot_h(common["span_pt"]) * foot_rows_for(doc if single else _sub_doc(doc, idx, k == 0, k == len(parts) - 1), unit_in,
+                                                          **common) for k, (_, idx) in enumerate(parts)]
     if len(parts) == 1 and parts[0][0] is None:
-        below = len(doc.lanes) * pitch + MARGIN + rh
+        below = len(doc.lanes) * pitch + MARGIN + rh + feet[0]
     else:
-        below = sum(BLOCK_TITLE_H + len(idx) * pitch + MARGIN + rh for _, idx in parts) + BLOCK_GAP * (len(parts) - 1)
+        below = sum(BLOCK_TITLE_H + len(idx) * pitch + MARGIN + rh + f for (_, idx), f in zip(parts, feet)) + BLOCK_GAP * (len(parts) - 1)
     if doc.note:
         below += 0.25 + 0.17 * (doc.note.count("\n") + 1) + 0.2
     return above, below
@@ -1300,17 +1390,12 @@ def page_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
     parts = blocks(doc)
     if notes is not None:
         notes += [f"edge {x} - not drawn" for x in dropped_edges(doc)]
-    scale, gw, _, name_col = layout(doc, unit_in, name_col)
-    rul = ruler_on(doc, ruler)
+    common = _common(doc, unit_in, pitch, name_col, ruler, edge_route, stencil)   # one span-label size for the whole page (every block)
+    scale, gw, name_col, rul = common["scale"], common["group_w"], common["name_col"], common["ruler"]
     if notes is not None and ruler == "on" and not rul:
         notes.append("no time ruler: the source gives no visiowork.unit_ns (no ns to label)")
-    keep, _TS[0] = _TS[0], scale
-    sp_pt = span_size(doc, unit_in)                # one span-label size for the whole page (every block)
-    _TS[0] = keep
-    common = dict(name_col=name_col, pitch=pitch, stencil=stencil, edge_route=edge_route, ruler=rul, scale=scale, group_w=gw,
-                  span_pt=sp_pt)
     if len(parts) == 1 and parts[0][0] is None:
-        return wave_ops(doc, page, origin, unit_in, diagram_data=diagram_data, **common)
+        return wave_ops(doc, page, origin, unit_in, diagram_data=diagram_data, foot_rows=foot_rows_for(doc, unit_in, **common), **common)
     ox, oy = origin
     o = Ops()
     t = theme()
@@ -1335,11 +1420,12 @@ def page_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         top = y - BLOCK_TITLE_H
         sub = _sub_doc(doc, idx, k == 0, k == len(parts) - 1)
         lost = {"EdgesDropped": "; ".join(dropped_edges(doc))} if k == 0 and dropped_edges(doc) else {}
+        fr = foot_rows_for(sub, unit_in, top_header=False, **common)
         wave_ops(sub, page, (ox, top), unit_in, ops=o,
                  diagram_data={**(diagram_data or {}), "Block": title or "", "BlockOf": str(len(parts)), **lost}, top_header=False,
-                 **common)
+                 foot_rows=fr, **common)
         _TS[0] = scale
-        y = top - len(idx) * pitch - MARGIN - (ruler_h() if rul and sub.unit_ns else 0.0) - BLOCK_GAP
+        y = top - len(idx) * pitch - fr * foot_h(common["span_pt"]) - MARGIN - (ruler_h() if rul and sub.unit_ns else 0.0) - BLOCK_GAP
     if notes is not None:
         kept = {id(e) for _, idx in parts for e in _sub_doc(doc, idx, False, False).edges}
         nodes = {c.node for ln in doc.lanes for c in ln.cells if c.node} | {k for ln in doc.lanes for k in ln.marks}
