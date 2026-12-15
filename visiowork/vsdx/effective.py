@@ -8,9 +8,12 @@ This makes a generated package (pre-Visio, caches stale) comparable to a Visio-s
 cannot change."""
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import zipfile
 import xml.etree.ElementTree as ET
+from collections import OrderedDict
 
 from visiowork.vsdx.xml import PRNS, RID, V
 
@@ -77,6 +80,14 @@ class Package:
                 root = ET.fromstring(z.read("visio/pages/" + rel[p.find(V + "Rel").get(RID)]))
                 self.pages.append((p, root))
         self._eff: dict = {}
+        self._raw: dict = {}                 # id(master element) -> (element, raw_cells)
+
+    def master_cells(self, el) -> dict:
+        """raw_cells(el) of an element of one of this package's masters, computed once (the masters never change). Read only."""
+        hit = self._raw.get(id(el))
+        if hit is None or hit[0] is not el:
+            hit = self._raw[id(el)] = (el, raw_cells(el))
+        return hit[1]
 
     # ---- effective cells
     def master_eff(self, mid: str, sid: str) -> dict:
@@ -159,6 +170,27 @@ class Package:
                      for c in root.findall(V + "Connects/" + V + "Connect")]
             pages.append({"name": p.get("NameU") or p.get("Name"), "sheet": sheet, "shapes": shapes, "connects": conns})
         return pages
+
+
+_LOADED: OrderedDict = OrderedDict()   # content digest -> Package (most recent last)
+_LOADED_MAX = 2                         # a check holds one document; a build reads the one it writes
+
+
+def load(src) -> Package:
+    """The Package of a .vsdx (path or bytes), parsed once per process for the same content: a check reads one document many
+    times (every rule, the preview of every page). Keyed by a digest of the file's bytes, so a file rewritten in place (even within
+    one mtime tick, at the same size) is parsed afresh. A Package is read-only; nothing may change its elements."""
+    data = src if isinstance(src, (bytes, bytearray)) else open(os.fspath(src), "rb").read()
+    key = hashlib.blake2b(data, digest_size=20).digest()
+    pkg = _LOADED.get(key)
+    if pkg is None:
+        pkg = Package(bytes(data))
+        _LOADED[key] = pkg
+        while len(_LOADED) > _LOADED_MAX:
+            _LOADED.popitem(last=False)
+    else:
+        _LOADED.move_to_end(key)
+    return pkg
 
 
 def text_of(t) -> str:

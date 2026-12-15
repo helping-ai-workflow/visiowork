@@ -110,7 +110,7 @@ def _vsdx_report(a, kind: str, res, page: int, rtl=None) -> int:
     if not res.finalized:
         print("generated without Visio: open it in Visio once (it recalculates on open) for the audit and the PNG, "
               "or rerun where Windows Visio is reachable")
-    chk = _check_report(res.path)
+    chk = _check_report(res.path, pages=[page])
     if getattr(a, "check", "fail") == "warn":
         chk = 0
     if not res.finalized:
@@ -131,10 +131,11 @@ def _vcd_args(a) -> list:
     return [chk_mod.parse_vcd_arg(x) for x in (getattr(a, "vcd_window", None) or [])]
 
 
-def _check_report(path, vcd_root=None) -> int:
-    """`visiowork check` on the finished file (every page): printed under `check:`; 1 when it reports an error."""
+def _check_report(path, vcd_root=None, pages=None) -> int:
+    """`visiowork check` on the finished file: the page(s) a build just wrote (`pages`; None = every page) and the document-level
+    rules, printed under `check:`; 1 when it reports an error. A build adding page N does not re-judge pages 1..N-1."""
     from visiowork import check as chk_mod
-    rep = chk_mod.check(path, vcd_root)
+    rep = chk_mod.check(path, vcd_root, pages=pages)
     print("check:")
     print("\n".join("  " + ln for ln in rep.to_yaml().rstrip().split("\n")))
     _check_summary(rep, path)
@@ -565,7 +566,7 @@ def parser() -> argparse.ArgumentParser:
 
     def via(p):
         p.add_argument("--check", choices=("fail", "warn"), default="fail",
-                       help="--via vsdx runs `visiowork check` on the finished file: fail (default) = exit 1 when it reports an error; "
+                       help="--via vsdx runs `visiowork check` on the page written (and the document-level rules): fail (default) = exit 1 when it reports an error; "
                             "warn = print it (one `check:` summary line per rule at the end) and exit 0, e.g. to build every page first")
         p.add_argument("--via", choices=("vsdx", "com"), default="vsdx",
                        help="vsdx (default): generate the NEW page into the .vsdx file (refused while it is open in Visio); "

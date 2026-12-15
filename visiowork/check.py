@@ -421,7 +421,7 @@ def d004(doc, src) -> list:
         if st.diagrams(p):
             continue                                   # waveform pages: D006 / D002 judge them
         try:
-            sc = pv.scene(src, p.index)
+            sc = pv.shared_scene(src, p.index)
         except Exception:                              # noqa: BLE001 - a page the preview cannot draw is not checked here
             continue
         texts = [t for t in sc.items if t.get("k") == "text" and t.get("tag") in _TEXT_TAGS and str(t.get("s", "")).strip()]
@@ -662,7 +662,7 @@ def d014(doc, src) -> list:
         if not st.diagrams(p):
             continue
         try:
-            sc = pv.scene(src, p.index)
+            sc = pv.shared_scene(src, p.index)
         except Exception:                              # noqa: BLE001 - a page the preview cannot draw is not checked here
             continue
         traces = [list(i["pts"]) + (list(i["pts"][:1]) if i.get("closed") else []) for i in sc.items
@@ -886,7 +886,7 @@ def _box_seg_dist(box, p0, p1) -> float:
 def _scene(src, p):
     from visiowork import preview as pv
     try:
-        return pv.scene(src, p.index)
+        return pv.shared_scene(src, p.index)
     except Exception:                              # noqa: BLE001 - a page the preview cannot draw is not checked here
         return None
 
@@ -1218,13 +1218,15 @@ def d019(doc) -> list:
     return out
 
 
-def _f_of(el, mel, key: str):
-    """The formula of a cell (raw_cells key): the shape's own unless it inherits (F='Inh' / none), else the master's."""
+def _f_of(el, mel, key: str, cells=None):
+    """The formula of a cell (raw_cells key): the shape's own unless it inherits (F='Inh' / none), else the master's. `cells`: the
+    raw_cells function to use (a memoised one)."""
     from visiowork.vsdx.effective import raw_cells
+    cells = cells or raw_cells
     for src in (el, mel):
         if src is None:
             continue
-        c = raw_cells(src).get(key)
+        c = cells(src).get(key)
         if c is None:
             continue
         f = c.get("F")
@@ -1241,11 +1243,11 @@ def _truthy(v) -> bool:
         return str(v).upper() == "TRUE"
 
 
-def d017(path) -> list:
+def d017(path, pages=None) -> list:
     """What a part shows as STORED must follow its props (error): each geometry section's NoShow (a pin lead, an inversion bubble, the
     enable / QN / set / clr pins), each label's HideText and field text (QN, EN, SET / CLR) evaluated fresh from the props must equal
     the cached value, or the file shows another circuit until Visio recalculates it (and other viewers never do)."""
-    from visiowork.vsdx.effective import Package, raw_cells
+    from visiowork.vsdx.effective import load, raw_cells
     from visiowork.vsdx.evaluate import EvalError, evaluate
     from visiowork.vsdx.read import _values
     from visiowork.vsdx.recalc import _funcs
@@ -1253,10 +1255,19 @@ def d017(path) -> list:
     fn = _funcs(None)                                  # the string functions the masters use (LEFT / MID ...); no page context
     out = []
     try:
-        pkg = Package(str(path))
+        pkg = load(str(path))
     except Exception:                                  # noqa: BLE001 - not a package: other rules report it
         return out
+    memo: dict = {}
+
+    def cells(e):                                      # raw_cells once per element (a shape's and its master's, many keys each)
+        hit = memo.get(id(e))
+        if hit is None or hit[0] is not e:
+            hit = memo[id(e)] = (e, raw_cells(e))
+        return hit[1]
     for pi, (_p, root) in enumerate(pkg.pages, start=1):
+        if pages is not None and pi not in pages:
+            continue
         box = root.find(V + "Shapes")
         for el in (box.findall(V + "Shape") if box is not None else []):
             mid = el.get("Master")
@@ -1270,10 +1281,10 @@ def d017(path) -> list:
             def bad(what, stored, fresh, _name=name):
                 out.append(_v(f"{_name}: {what} is stored {stored} but its props make it {fresh}: the file shows another circuit "
                               "until Visio recalculates it", [int(el.get("ID"))], pi))
-            ixs = sorted({k.split("]")[0][len("Geometry["):] for k in raw_cells(mtop) if k.startswith("Geometry[")}, key=int)
+            ixs = sorted({k.split("]")[0][len("Geometry["):] for k in cells(mtop) if k.startswith("Geometry[")}, key=int)
             for ix in ixs:
                 key = f"Geometry[{ix}]//NoShow"
-                f = _f_of(el, mtop, key)
+                f = _f_of(el, mtop, key, cells)
                 if not f or key not in vals:
                     continue
                 try:
@@ -1291,7 +1302,7 @@ def d017(path) -> list:
                     return view.value(n.split("!", 1)[1]) if n.startswith("Sheet.") and "!" in n else _sv.value(n)
                 cv = _values(pkg, c, mid)
                 lab = (msub.get("NameU") if msub is not None else None) or c.get("NameU") or c.get("ID")
-                f = _f_of(c, msub, "HideText")
+                f = _f_of(c, msub, "HideText", cells)
                 if f and "HideText" in cv:
                     try:
                         fresh = _truthy(evaluate(f, get, fn))
@@ -1299,7 +1310,7 @@ def d017(path) -> list:
                             bad(f"label {lab}", "hidden" if _truthy(cv["HideText"]) else "shown", "hidden" if fresh else "shown")
                     except (EvalError, ValueError, TypeError, ZeroDivisionError, KeyError, RecursionError):
                         pass
-                ff = _f_of(c, msub, "Field/0/Value")
+                ff = _f_of(c, msub, "Field/0/Value", cells)
                 if ff:
                     t = c.find(V + "Text")
                     if t is None and msub is not None:
@@ -1402,7 +1413,7 @@ def _d011_labels(doc, p, src) -> list:
     from visiowork import preview as pv
     out = []
     try:
-        sc = pv.scene(src, p.index)
+        sc = pv.shared_scene(src, p.index)
     except Exception:                              # noqa: BLE001 - a page the preview cannot draw is not checked here
         return out
     rows = 0.4
@@ -1589,27 +1600,35 @@ def d012(doc) -> list:
 
 
 # ---------------------------------------------------------------- the audit, on the file as stored
-def audit_xml(doc) -> list:
+def audit_xml(doc, page_names=None) -> list:
     """`audit --via xml` (the common rules and every kind's, no RTL) on the stored values: the file must read right as stored, before
-    Visio recalculates it (other viewers, the preview and readback read it so). Its violations keep their rule ids."""
+    Visio recalculates it (other viewers, the preview and readback read it so). Its violations keep their rule ids. `page_names`:
+    every page of the document when `doc` holds only some of them (link targets)."""
     from visiowork import audit as audit_mod
     from visiowork.lint import runner
-    rep = runner.run(doc, audit_mod.default_rules(None), LintCtx())
+    rep = runner.run(doc, audit_mod.default_rules(None), LintCtx(page_names=page_names))
     return [v for v in rep.violations if v.severity in ("error", "warn")]
 
 
 # ---------------------------------------------------------------- the whole check
-def check(path, vcd_root=None, vcd=None) -> Report:
-    """`vcd`: [(page, file, t0_ns, t1_ns)] (`--vcd`), overriding the VCD window the diagrams record."""
+def check(path, vcd_root=None, vcd=None, pages=None) -> Report:
+    """`vcd`: [(page, file, t0_ns, t1_ns)] (`--vcd`), overriding the VCD window the diagrams record. `pages`: judge only these pages
+    (1-based; the pages a build just wrote) plus the document-level rules (D005 stencil, D007 page names and titles, over every page);
+    None = every page. The document is parsed once (vsdx.effective.load) and each page's preview built once (preview.shared_scene)."""
+    from visiowork.model import Document
     from visiowork.vsdx import read as vread
     path = pathlib.Path(path)
-    doc = vread.read(str(path))
+    full = vread.read(str(path))
+    doc, names = full, None
+    if pages is not None:
+        pages = set(pages)
+        doc, names = Document(full.path, [p for p in full.pages if p.index in pages]), {p.name for p in full.pages}
     rep = Report()
-    rep.violations += audit_xml(doc)
+    rep.violations += audit_xml(doc, names)
     for rule, viols in (("D001", d001(doc, path, vcd_root, vcd)), ("D002", d002(doc)), ("D003", d003(doc)),
-                        ("D004", d004(doc, str(path))), ("D005", d005(path)), ("D006", d006(doc)), ("D007", d007(doc)),
+                        ("D004", d004(doc, str(path))), ("D005", d005(path)), ("D006", d006(doc)), ("D007", d007(full)),
                         ("D008", d008(doc, path, vcd_root, vcd)), ("D009", d009(doc)), ("D010", d010(doc)), ("D011", d011(doc, str(path))),
-                        ("D012", d012(doc)), ("D013", d013(doc)), ("D014", d014(doc, str(path))), ("D015", d015(doc)), ("D016", d016(doc)), ("D017", d017(path)), ("D018", d018(doc)), ("D019", d019(doc)), ("D020", d020(doc)),
+                        ("D012", d012(doc)), ("D013", d013(doc)), ("D014", d014(doc, str(path))), ("D015", d015(doc)), ("D016", d016(doc)), ("D017", d017(path, pages)), ("D018", d018(doc)), ("D019", d019(doc)), ("D020", d020(doc)),
                         ("D021", d021(doc, str(path))), ("D022", d022(doc)), ("D023", d023(doc, str(path))), ("D024", d024(doc)),
                         ("D025", d025(doc, str(path))), ("D026", d026(doc))):
         for v in viols:

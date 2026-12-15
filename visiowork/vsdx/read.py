@@ -11,7 +11,7 @@ import math
 import re
 
 from visiowork.model import Connect, Container, Document, Page, Shape
-from visiowork.vsdx.effective import Package, raw_cells
+from visiowork.vsdx.effective import Package, load, raw_cells
 from visiowork.vsdx.view import ShapeView
 from visiowork.vsdx.xml import V
 
@@ -25,9 +25,9 @@ def _values(pkg: Package, s, mid) -> dict:
     base: dict = {}
     m = s.get("Master")
     if m is not None:
-        base = {k: c.get("V") for k, c in raw_cells(pkg.masters[m][2]).items()}
+        base = {k: c.get("V") for k, c in pkg.master_cells(pkg.masters[m][2]).items()}
     elif s.get("MasterShape") is not None and mid is not None:
-        base = {k: c.get("V") for k, c in raw_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
+        base = {k: c.get("V") for k, c in pkg.master_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
     out = dict(base)
     for k, c in raw_cells(s).items():
         if c.get("V") is not None or k not in out:
@@ -68,9 +68,9 @@ def _units(pkg: Package, s, mid) -> dict:
     base: dict = {}
     m = s.get("Master")
     if m is not None:
-        base = {k: c.get("U") for k, c in raw_cells(pkg.masters[m][2]).items()}
+        base = {k: c.get("U") for k, c in pkg.master_cells(pkg.masters[m][2]).items()}
     elif s.get("MasterShape") is not None and mid is not None:
-        base = {k: c.get("U") for k, c in raw_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
+        base = {k: c.get("U") for k, c in pkg.master_cells(pkg.masters[mid][1][s.get("MasterShape")]).items()}
     for k, c in raw_cells(s).items():
         if c.get("V") is not None or k not in base:
             base[k] = c.get("U")
@@ -254,7 +254,7 @@ def _order_list(pg: Page, c: Container) -> None:
 
 def read(src, page: int | None = None) -> Document:
     """Document model of a .vsdx (path or bytes); `page` (1-based) reads only that page, like `com.read(path, page)`."""
-    pkg = Package(src)
+    pkg = load(src)                 # parsed once per process for the same bytes
     pages = []
     for i, (p, root) in enumerate(pkg.pages, 1):
         if page is None or page == i:

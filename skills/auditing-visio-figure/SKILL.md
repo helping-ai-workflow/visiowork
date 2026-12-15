@@ -14,7 +14,7 @@ Prerequisite: `using-visiowork`.
 5. Non-fixable errors: fix in the spec / source and redraw, or ask the user; never silence a rule by editing a rules file.
 
 ## The document check: must pass before handing a document to a user
-`python -m visiowork check --doc F.vsdx [--vcd-root DIR] [--report R.yaml]` reads the FINISHED file, the drawn shapes and not the spec. It exits 1 on any error. Every `--via vsdx` build runs it at the end and prints it under `check:`. Never hand a document over while it reports an error. Each rule is a defect a user found in a delivered document:
+`python -m visiowork check --doc F.vsdx [--vcd-root DIR] [--report R.yaml]` reads the FINISHED file, the drawn shapes and not the spec. It exits 1 on any error. Every `--via vsdx` build runs it at the end on the page it wrote (plus the document-level rules) and prints it under `check:`; run it once on the whole finished document. Never hand a document over while it reports an error. Each rule is a defect a user found in a delivered document:
 - **D001 waveform truth:** every lane with a `src` is compared with its VCD at every transition and every cell boundary (levels, clock edges, bus values). The VCD and window come from one of three places:
   - `wave import --vcd` records them on the diagram;
   - a WaveDrom JSON records them with `"visiowork": {"vcd": FILE, "window_ns": [T0, T1]}`;

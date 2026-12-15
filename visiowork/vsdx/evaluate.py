@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from functools import lru_cache
 
 
 class EvalError(ValueError):
@@ -239,5 +240,11 @@ class _P:
         raise EvalError(f"unsupported function {fn}")
 
 
+@lru_cache(maxsize=1 << 16)
+def _tokens(formula: str) -> tuple:
+    """tokenize(), once per formula text (a check evaluates the same master formulas on every shape)."""
+    return tuple(tokenize(formula))
+
+
 def evaluate(formula: str, resolve, funcs: dict | None = None):
-    return _P(tokenize(formula), resolve, funcs or {}).parse()
+    return _P(list(_tokens(formula)), resolve, funcs or {}).parse()

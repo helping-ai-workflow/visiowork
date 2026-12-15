@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.3] - 2026-12-15
+
+### Fixed
+- **`visiowork check` is fast again on long documents.** Every rule re-opened the package and re-drew the preview of every page it judged, so a check parsed the whole .vsdx dozens of times (a 16-page waveform document: about 77 parses, ~8 min). A check now parses the package once (`vsdx.effective.load`, keyed by the file's bytes, so a file rewritten in place is read afresh), draws each page's preview once (`preview.shared_scene`), and reuses master cells and tokenized formulas. The same 16-page document checks in ~26 s (was ~500 s); the output is unchanged.
+- **A build's `--check` judges only the page it wrote.** `wave import` / `schem build` / `block build` (`--via vsdx`) re-checked every page of the document after adding one, so building N pages took O(N^2) (page 16 of a 16-page document: ~8 min). It now checks the page just written plus the document-level rules (D005 stencil, D007 page names and titles over every page; block link targets still see every page name), so each build takes the same time whatever the page count. Run `visiowork check --doc` once on the finished document, as before.
+
+### Migration
+- None required. `check(path, pages=[...])` is new; `check(path)` judges every page as before.
+
 ## [0.6.2] - 2026-12-15
 
 Round-7 review: four defects of `wave import` (WaveDrom JSON with run lanes, lane `marks`, edges, spans; wide pages with two IP blocks each, every block split into clock-domain groups, a reset span over every lane of its group), each seen on a real multi-page document.
