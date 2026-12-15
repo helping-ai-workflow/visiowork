@@ -1,0 +1,62 @@
+# Group label of a WaveDrom group (reference): the group name (Title) at the far left, vertically centred over the group's Rows lanes, in
+# the group colour; with Sep = 1 a grey dashed line along the top edge separates it from the group above. The builder drops it to
+# the left of the name column, spanning the lane area (no box, no fill). Decorative: readback uses the lane's `Group` and this
+# shape's Title / Color.
+name: WaveHeader
+label: "WaveHeader (群組標籤)"
+prompt: "波形群組標籤：組名放在名稱格左側、垂直置中，顏色用 Color；Sep = 1 時頂端畫灰色虛線，分隔上一組。"
+hidden: true
+common: false
+size: {w: "GUARD(4)", h: "GUARD(1.2)"}
+props:
+  Title: {label: "Title 群組名稱", type: string, default: "Group", prompt: "群組標籤文字"}
+  Depth: {label: "Depth 層級", type: number, default: "0", prompt: "巢狀群組的層級（0 = 最外層）；層級越深文字越往右縮排"}
+  Rows: {label: "Rows 列數", type: number, default: "2", prompt: "這一組涵蓋幾條 lane（高度 = Rows × lane 間距）"}
+  Sep: {label: "Sep 分隔線", type: list, format: "0;1", default: "0", prompt: "1 = 頂端畫灰色虛線，分隔上一組"}
+  Color: {label: "Color 顏色", type: string, default: "", prompt: "組名顏色，#rrggbb；空白 = 黑"}
+user:
+  CR: "{T.wave_hex_r}"
+  CG: "{T.wave_hex_g}"
+  CB: "{T.wave_hex_b}"
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  LinePattern: "{T.wave_sep_pattern}"
+  LineColor: "{T.wave_sep_color}"
+  LineWeight: "{T.wave_sep_weight}"
+  FillPattern: "0"
+  Para.HorzAlign: 0
+  LeftMargin: "0.04 in+Prop.Depth*0.3 in"
+  VerticalAlign: 1
+  Char.Size: "{T.wave_group_size}"
+  Char.Style: 1
+  Char.Font: "{T.cjk_font}"
+  Char.Color: "RGB(User.CR,User.CG,User.CB)"
+  TxtWidth: "0.8 in"
+  TxtPinX: "0.4 in"
+  TxtLocPinX: "TxtWidth*0.5"
+text:
+  field: "Prop.Title"
+geometry:
+  - role: body
+    nofill: true
+    noline: true
+    rows:
+      - {t: moveto, x: 0, y: 0}
+      - {t: lineto, x: "Width", y: 0}
+      - {t: lineto, x: "Width", y: "Height"}
+      - {t: lineto, x: 0, y: "Height"}
+      - {t: lineto, x: 0, y: 0}
+  - role: separator
+    noshow: "NOT(Prop.Sep=1)"
+    nofill: true
+    rows: [{t: moveto, x: 0, y: "Height"}, {t: lineto, x: "Width", y: "Height"}]
+icon:    # an invisible box renders blank as an icon: draw a group bracket (name on the left, two lanes on the right) instead
+  cells: {Width: "0.8 in", Height: "0.8 in"}
+  color: [0, 0, 255]      # a 16-colour BMP icon: only palette colours survive (blue, not our 0,84,166)
+  strokes:
+    - [[3, 4], [29, 4]]
+    - [[8, 10], [5, 10], [5, 26], [8, 26]]
+    - [[2, 18], [4, 18]]
+    - [[12, 14], [16, 14], [16, 9], [22, 9], [22, 14], [29, 14]]
+    - [[12, 24], [29, 24]]

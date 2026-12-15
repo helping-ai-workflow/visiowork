@@ -1,0 +1,18 @@
+# Junction dot: placed only where a data net really branches; source -> dot, dot -> each sink.
+name: junction
+label: "junction (分岔點)"
+prompt: "net 分岔點：只放在真正分岔的地方，source 一條線進來，每個 sink 各拉一條出去。"
+size: {w: "GUARD(0.06)", h: "GUARD(0.06)"}
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  FillForegnd: "{T.domain_color}"
+  HideText: "TRUE"
+geometry:
+  - role: dot
+    rows: [{t: ellipse, x: "Width*0.5", y: "Height*0.5", a: "Width", b: "Height*0.5", c: "Width*0.5", d: "Height"}]
+cps:
+  - {name: c, x: "Width*0.5", y: "Height*0.5"}
+  # r: the same centre, wires leave to the RIGHT (Visio's DirX is the inward normal, so -1): the trunk continuing out of the dot (to the next junction / the main sink) stays
+  # horizontal through it, so it does not run on top of the drop that leaves the same dot vertically (the router picks `c`'s direction)
+  - {name: r, x: "Width*0.5", y: "Height*0.5", dx: -1, dy: 0}

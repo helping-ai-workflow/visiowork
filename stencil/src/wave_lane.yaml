@@ -1,0 +1,169 @@
+# One waveform lane (list-based wave structure, verified in the real Visio UI). A copy of Visio's built-in list master `Entity`
+# (DBUML_M.VSSX) = ONE horizontal LIST [tail, pad, phase spacer, cells...]; it is NOT a member of another list (D is a plain shape).
+# The signal name is the lane's own text (name column, left part): click the name, type. The lane reaches its diagram D (WaveFrame)
+# through sheet references in the User.D* cells, registers itself in D's live slot registry (no order string, no counters stored),
+# places itself at D.left+M / D.top-M-(row-1)*0.4 with self-correcting SETF cells (Fx / Fy, ABSOLUTE page targets) and its members follow.
+# Menu: right-click the name -> visiowork > 在下方新增訊號 / 在上方新增訊號 / 刪除這條訊號 (soft delete: the lane collapses, the tool sweeps it).
+# Slots: each cell writes its effective value into the lane's User.Sl<idx>; User.Join = Sl1~Sl2~...~SlCap is what the cells read their
+# predecessor from (spec 5.6 limit: Cap cycles per lane).
+# real-UI fixes (each one is needed in the real UI, headless COM hides them):
+#   msvSDContainerRequiredCategories = "WaveBlock": only tail / pad / phase / cells may become members (the UI adds any overlapping shape);
+#   SelectMode 0: a 2nd click on the name must not sub-select the body; insert = ...+DOCMD(1045)+DOCMD(2219)+... (Undo gives back the lane);
+#   every Fx / Fy writes an absolute target; the pad publishes PdO (cell index); PhO = the phase spacer's list order.
+name: WaveLane
+label: "WaveLane (波形 lane)"
+prompt: "一條波形 lane（名稱格 + 相位間隔 + 8 個 cycle）。拖進 WaveDiagram 後在虛線框上按兩下，就會長出內容；放進 WaveDiagram 會自動上下對齊。"
+common: false
+size: {w: "GUARD(2)", h: "GUARD(0.4)"}
+after: WaveBlock
+hidden: true
+base:
+  stencil: "DBUML_M.VSSX"
+  master: Entity
+  delete_subshapes: [3, 2]          # the heading bands; sub-shape 1 (the body) stays
+  pre_delete_user_rows: ["msvSDListItemMaster*"]    # rebuilt below (pad, pad, phase, 64 cells)
+  delete_all_actions: true
+  subshape_cells:
+    # sub-shape 1 = the hit area of the NAME column only (transparent fill, no line): clicking the name selects the lane; gone with a deleted lane
+    1: {Width: "IF({P}!User.Del=1,0,{P}!User.NC)", PinX: "Width*0.5", LocPinX: "Width*0.5",
+        FillPattern: "IF(AND({P}!User.TL=1,{P}!User.Del=0),1,0)", LinePattern: "0", HideText: "TRUE", FillForegnd: "RGB(255,255,255)",
+        FillForegndTrans: "1", LineColor: "RGB(120,120,120)", LineWeight: "0.75 pt"}
+props:
+  Lane: {label: "Lane 訊號名", type: string, default: "", prompt: "訊號名稱（名稱格的文字以讀回為準，這裡同步記錄）"}
+  Period: {label: "Period 週期", type: number, default: "1", prompt: "每個方塊佔幾個基本時間單位（由工具修改）"}
+  Phase: {label: "Phase 相位", type: number, default: "0", prompt: "起點偏移，單位為基本時間單位（由工具修改）"}
+  Src: {label: "Src 來源", type: string, default: "", prompt: "VCD 階層路徑，例如 tb.u_rx.stage_d；lint 核對末段與 lane 名稱一致"}
+  Async: {label: "Async 非同步", type: list, format: "0;1", default: "0", prompt: "1 = 訊號對不上任何格點，退回基本單位"}
+  Lead: {label: "Lead 起始準位", type: string, default: "", prompt: "phase 間隔內的準位（0 1 x z），空白 = 不畫"}
+  Group: {label: "Group 群組", type: string, default: "", prompt: "群組標題（JSON 陣列，最外層在前）"}
+  UnitNs: {label: "UnitNs 時間單位 ns", type: string, default: "", prompt: "基本時間單位對應的 ns（VCD 匯入）；空白 = 未知"}
+  Color: {label: "Color 顏色", type: string, default: "", prompt: "線與名稱的顏色，#rrggbb；空白 = 黑（改了之後整條 lane 跟著變）"}
+  Weight: {label: "Weight 線寬", type: number, default: "{T.wave_weight}", prompt: "波形線寬（pt）；reference 一般 1，強調的 lane 1.75"}
+user:
+  msvShapeCategories: '"WaveLane"'
+  msvStructureType: '"List"'
+  Booted: "1"
+  msvSDContainerRequiredCategories: '"WaveBlock"'
+  CR: "{T.wave_hex_r}"
+  CG: "{T.wave_hex_g}"
+  CB: "{T.wave_hex_b}"
+  Hl: 'AND(LEN(Prop.Color)>0,NOT(STRSAME(LOWER(Prop.Color),"#000000")))'
+  U: 'IFERROR(IF(User.One=1,User.DU,0.5),0.5)'
+  NC: 'IFERROR(IF(User.One=1,User.DNC,1.5),1.5)'
+  Per: "Prop.Period"
+  Clip: '"0"'
+  Cap: "{T.wave_cap}"
+  msvSDListDirection: "0"
+  msvSDListRequiredCategories: '"WaveBlock"'
+  msvSDContainerMargin: "0"
+  msvSDListItemMaster1: 'USE("WaveName")'      # the wave_tail composite turns this into USE("WaveTail")
+  msvSDListItemMaster2: 'USE("WaveName")'
+  msvSDListItemMaster3: 'USE("WaveBlockPhase")'
+  # D references: "\" / 0 outside a diagram; a built lane gets formulas pointing at its D, a spawned one gets them from the tail
+  DSeq: '"\"'
+  DNL: "0"
+  DPX: "0"
+  DPT: "0"
+  DM: "0"
+  DU: "0.5"
+  DNC: "1.5"
+  DMax: "8"
+  DID: "0"
+  DTL: "1"
+  TL: "{T.q_tl}"
+  # InD and Seq come from ONE cell (Seq = "\" outside a diagram) so registration never sees "in a diagram" with a stale empty order string
+  Seq: 'IFERROR(IF(User.TL>=0,User.DSeq&"","\"),"\")'
+  InD: 'IF(STRSAME(User.Seq,"\"),0,1)'
+  NL: "IFERROR(User.DNL,0)"
+  Slot: "0"
+  Pos: "0"
+  HP: "0"
+  SpPos: "0"
+  SpRow: "0"
+  PreRow: "0"
+  IdRef: "0"
+  RowRef: "0"
+  NxRef: "0"
+  PvRef: "0"
+  QRef: "0"
+  DFree: "99"
+  MyID: "ID()"
+  Key: '""&User.Slot'
+  Owned: "IFERROR(AND(User.Slot>0,User.IdRef=ID()),FALSE)"
+  Del: "0"
+  Fresh: "0"
+  GN: "0"
+  Row: "IF(AND(User.InD=1,User.Del=0,User.Owned),IFERROR(User.RowRef,0),0)"
+  PubPos: "IF(User.Del=1,1000000000,IF(User.HP=1,User.Pos+1000,0))"
+  NpB: "IF(User.Owned,IFERROR(IF(User.NxRef>=100000000,User.QRef+1,(User.QRef+User.NxRef)/2),0),0)"
+  NpA: "IF(User.Owned,IFERROR(IF(User.PvRef<=-100000000,User.QRef-1,(User.PvRef+User.QRef)/2),0),0)"
+  PX: "{T.q_pxf}"
+  PT: "{T.q_ptf}"
+  DL: "IFERROR(User.DPX+User.DM,User.PX)"
+  DT: "IFERROR(User.DPT-User.DM,User.PT)"
+  # target TOP (page); a deleted lane (row 0) stays where it is, invisible
+  TY: "IF(AND(User.InD=1,User.Row>0),User.DT-(User.Row-1)*0.4,IF(AND(User.InD=1,User.Fresh=1,User.PreRow>0),User.DT-(User.PreRow-1)*0.4,User.PT))"
+  TX: "IF(User.InD=1,User.DL,User.PX)"
+  Live: "IF(User.TL=1,IF(User.InD=1,IFERROR(User.DTL,0),1),0)"
+  Fy: "IF(AND(User.Live=1,ABS(User.PT-User.TY)>{T.q_eps}),SETF(GetRef(PinY),User.TY-Height+LocPinY),0)"
+  Fx: "IF(AND(User.Live=1,ABS(User.PX-User.TX)>{T.q_eps}),SETF(GetRef(PinX),User.TX+LocPinX),0)"
+  SpNeed: "8"
+  Sp: "0"
+  From: "0"
+  RK: "0"
+  PhO: "3"      # list order of the phase spacer (published by it; cells place themselves relative to it)
+  PdO: "2"      # list order of the pad (published by it only as a top-level shape)
+  Reg: "{T.q_reg}"
+  Pub: "{T.q_pub}"
+  Need: "IF(User.InD=1,MIN(64,MAX(1,IFERROR(User.DMax,8))),8)"
+  Bk: "0"
+  GH: '""'
+  Blank: "{T.q_blank}"
+  Done: "{T.q_done}"
+user_each:
+  - {each: "4..68", name: "msvSDListItemMaster{i}", formula: 'USE("WaveBlock")'}      # pad, pad, phase, then up to 64 cells (2499 stops at the first blank row)
+  - {each: "1..{T.wave_cap}", name: "Sl{i}", formula: '"."'}
+user_join: {name: Join, slot: Sl, count: "{T.wave_cap}", chunk: 50}      # Join = Sl1~Sl2~...~SlCap (in chunks of 50: one 5 KB formula does not save)
+cells:
+  EventDrop: "0"
+  EventDblClick: "OPENTEXTWIN()"
+  SelectMode: "0"
+  LockDelete: "1"       # no move locks: a lasso drag of the whole diagram must work; a lane dragged alone snaps back (Fx / Fy)
+  # name = the lane's own plain text, in the name column (right aligned like reference); editable by typing or double-click
+  HideText: "FALSE"
+  TxtWidth: "User.NC"
+  TxtPinX: "TxtWidth*0.5"
+  TxtLocPinX: "TxtWidth*0.5"
+  TxtHeight: "Height"
+  TxtPinY: "Height*0.5"
+  TxtLocPinY: "TxtHeight*0.5"
+  Para.HorzAlign: 2
+  RightMargin: "0.1 in"
+  LeftMargin: "0.02 in"
+  Char.Size: "10 pt"
+  Char.Font: "{T.cjk_font}"
+  Char.Color: "RGB(User.CR,User.CG,User.CB)"
+  Char.Style: "IF(User.Hl,1,0)"
+  Char.ColorTrans: "IF(User.Del=1,1,0)"
+  LinePattern: "0"
+  FillPattern: "0"
+  FillForegnd: "RGB(235,240,250)"
+  FillForegndTrans: "0.4"
+  LineColor: "RGB(120,120,120)"
+  LineWeight: "0.75 pt"
+  LocPinX: "0"          # pin at the top-left: the list widening to the right never moves the pin (no fight with Fx)
+  LocPinY: "Height"
+text:
+  clear: true
+actions:
+  - {name: VW, menu: "visiowork", action: "0", sort: "00"}
+  - {name: InsBelow, menu: "在下方新增訊號", action: "{T.q_insb}", flyout: true, sort: "01", invisible: "OR(User.InD=0,User.Del=1)"}
+  - {name: InsAbove, menu: "在上方新增訊號", action: "{T.q_insa}", flyout: true, sort: "02", invisible: "OR(User.InD=0,User.Del=1)"}
+  - {name: DelSig, menu: "刪除這條訊號", action: "SETF(GetRef(User.Del),1)", flyout: true, sort: "03", invisible: "OR(User.InD=0,User.Del=1,User.NL<=1)"}
+icon:
+  color: [0, 0, 255]      # a 16-colour BMP icon: only palette colours survive (blue, not our 0,84,166)
+  strokes:      # a name stub on the left, then a waveform: low, up, high, down, low
+    - [[2, 12], [8, 12]]
+    - [[2, 18], [8, 18]]
+    - [[11, 21], [16, 21], [16, 11], [22, 11], [22, 21], [30, 21]]
+    - [[11, 26], [30, 26]]

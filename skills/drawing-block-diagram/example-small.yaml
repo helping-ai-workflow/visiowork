@@ -1,0 +1,26 @@
+# Generic small (module-internal) block diagram: a stream pipeline with an input stage, a check unit, a fill unit and an alarm hub.
+kind: small
+title: pipe_core
+frame: {id: pipe_core, name: pipe_core}
+blocks:
+  - {id: stage_in, name: Input stage, note: shared utility, role: datapath, cell: [1, 0], shared: true}
+  - {id: check_unit,   name: Check unit,           role: datapath, cell: [1, 1]}
+  - {id: fill_unit,   name: Fill unit,           note: min block length, role: datapath, cell: [1, 2], gated: "FILL_EN=1"}
+  - {id: ctrl_fsm,     name: Stream control FSM,   role: control,  cell: [0, 1]}
+  - {id: err_merge,    name: Error merge,          role: safety,   cell: [2, 1]}
+outside:
+  - {id: up_src,    name: Upstream source,  role: neighbour, side: upstream}
+  - {id: dn_sink,   name: Downstream sink,  role: neighbour, side: downstream}
+  - {id: clk_rst,   name: clk / rst,        role: service,   side: topleft}
+  - {id: alarm_hub, name: Alarm hub, role: service, side: service}
+  - {id: stat_regs,       name: Status registers,              role: service,   side: service}
+edges:
+  - {from: up_src,       to: stage_in, label: s_axis,       bus: true}
+  - {from: stage_in, to: check_unit,   label: stage_data,   bus: true}
+  - {from: check_unit,   to: fill_unit,   label: chk_data,     bus: true}
+  - {from: fill_unit,   to: dn_sink,      label: m_axis,       bus: true}
+  - {from: ctrl_fsm,     to: check_unit,   label: chk_start,    kind: control}
+  - {from: check_unit,   to: err_merge,    label: chk_err,      kind: control}
+  - {from: clk_rst,      to: pipe_core,  label: clk_rst,    kind: control}
+  - {from: pipe_core,  to: alarm_hub, label: alarm_req, kind: control}
+  - {from: pipe_core,  to: stat_regs,          label: reg_if,     bus: true}

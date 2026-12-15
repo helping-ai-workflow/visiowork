@@ -1,0 +1,468 @@
+{
+ "stencil": "@STENCIL@",
+ "steps": [
+  {
+   "page": 1,
+   "ops": {
+    "ops": [
+     {
+      "height": 7.0,
+      "kind": "set_page_size",
+      "page": 1,
+      "ref": "r1",
+      "width": 8.0
+     }
+    ]
+   }
+  },
+  {
+   "page": 1,
+   "ops": {
+    "ops": [
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "15 pt",
+       "Para.HorzAlign": "1",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "Role": "WaveTitle"
+      },
+      "h": 0.4,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r1",
+      "w": 4.4,
+      "x": 3.75,
+      "y": 6.25
+     },
+     {
+      "kind": "set_text",
+      "ref": "r2",
+      "shape": "r1",
+      "text": "first diagram"
+     },
+     {
+      "data": {
+       "NameCol": "1.5",
+       "Unit": "0.5"
+      },
+      "kind": "wave_diagram",
+      "master": "@STENCIL@!WaveDiagram",
+      "page": 1,
+      "ref": "r3",
+      "x": 3.75,
+      "y": 5.6
+     },
+     {
+      "diagram": "r3",
+      "kind": "wave_lane",
+      "ref": "r4",
+      "row": 1
+     },
+     {
+      "cells": [
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ]
+      ],
+      "data": {
+       "Async": "0",
+       "Color": "",
+       "Group": "",
+       "Lane": "clk",
+       "Lead": "",
+       "Period": "1",
+       "Phase": "0",
+       "Src": "",
+       "UnitNs": "",
+       "Weight": "1"
+      },
+      "kind": "wave_lane_fill",
+      "lane": "r4",
+      "name": "clk",
+      "ref": "r5"
+     },
+     {
+      "diagram": "r3",
+      "kind": "wave_lane",
+      "ref": "r6",
+      "row": 2
+     },
+     {
+      "cells": [
+       [
+        "0",
+        "",
+        ""
+       ],
+       [
+        "0",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ]
+      ],
+      "data": {
+       "Async": "0",
+       "Color": "",
+       "Group": "",
+       "Lane": "rst_n",
+       "Lead": "",
+       "Period": "1",
+       "Phase": "0",
+       "Src": "",
+       "UnitNs": "",
+       "Weight": "1"
+      },
+      "kind": "wave_lane_fill",
+      "lane": "r6",
+      "name": "rst_n",
+      "ref": "r7"
+     },
+     {
+      "kind": "wave_lane_add",
+      "lane": "r6",
+      "ref": "r8",
+      "where": "below"
+     },
+     {
+      "cells": [
+       [
+        "x",
+        "",
+        ""
+       ],
+       [
+        "=",
+        "A",
+        ""
+       ],
+       [
+        "=",
+        "A",
+        ""
+       ],
+       [
+        "=",
+        "B",
+        ""
+       ],
+       [
+        "=",
+        "B",
+        ""
+       ],
+       [
+        "=",
+        "C",
+        ""
+       ],
+       [
+        "=",
+        "C",
+        ""
+       ],
+       [
+        "x",
+        "",
+        ""
+       ]
+      ],
+      "data": {
+       "Async": "0",
+       "Color": "",
+       "Group": "",
+       "Lane": "d",
+       "Lead": "",
+       "Period": "1",
+       "Phase": "0",
+       "Src": "",
+       "UnitNs": "",
+       "Weight": "1"
+      },
+      "kind": "wave_lane_fill",
+      "lane": "r8",
+      "name": "d",
+      "ref": "r9"
+     }
+    ]
+   }
+  },
+  {
+   "page": 1,
+   "ops": {
+    "ops": [
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "15 pt",
+       "Para.HorzAlign": "1",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "Role": "WaveTitle"
+      },
+      "h": 0.4,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r1",
+      "w": 4.800000000000001,
+      "x": 4.0,
+      "y": 3.25
+     },
+     {
+      "kind": "set_text",
+      "ref": "r2",
+      "shape": "r1",
+      "text": "second diagram"
+     },
+     {
+      "data": {
+       "NameCol": "1.5",
+       "Unit": "0.5"
+      },
+      "kind": "wave_diagram",
+      "master": "@STENCIL@!WaveDiagram",
+      "page": 1,
+      "ref": "r3",
+      "x": 3.75,
+      "y": 2.6
+     },
+     {
+      "diagram": "r3",
+      "kind": "wave_lane",
+      "ref": "r4",
+      "row": 1
+     },
+     {
+      "cells": [
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ],
+       [
+        "p",
+        "",
+        ""
+       ]
+      ],
+      "data": {
+       "Async": "0",
+       "Color": "",
+       "Group": "",
+       "Lane": "clk",
+       "Lead": "",
+       "Period": "1",
+       "Phase": "0",
+       "Src": "",
+       "UnitNs": "",
+       "Weight": "1"
+      },
+      "kind": "wave_lane_fill",
+      "lane": "r4",
+      "name": "clk",
+      "ref": "r5"
+     },
+     {
+      "diagram": "r3",
+      "kind": "wave_lane",
+      "ref": "r6",
+      "row": 2
+     },
+     {
+      "cells": [
+       [
+        "0",
+        "",
+        ""
+       ],
+       [
+        "0",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "0",
+        "",
+        ""
+       ],
+       [
+        "0",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ],
+       [
+        "1",
+        "",
+        ""
+       ]
+      ],
+      "data": {
+       "Async": "0",
+       "Color": "",
+       "Group": "",
+       "Lane": "q",
+       "Lead": "1",
+       "Period": "1",
+       "Phase": "1",
+       "Src": "",
+       "UnitNs": "",
+       "Weight": "1"
+      },
+      "kind": "wave_lane_fill",
+      "lane": "r6",
+      "name": "q",
+      "ref": "r7"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "9 pt",
+       "FillForegnd": "RGB(245,248,252)",
+       "FillPattern": "1",
+       "LeftMargin": "0.15 in",
+       "LineColor": "RGB(120,120,120)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "RightMargin": "0.15 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "Role": "WaveNote"
+      },
+      "h": 0.37,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r8",
+      "w": 6.0,
+      "x": 4.0,
+      "y": 1.7650000000000001
+     },
+     {
+      "kind": "set_text",
+      "ref": "r9",
+      "shape": "r8",
+      "text": "stacked below the first"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,3356 @@
+{
+ "stencil": "@STENCIL@",
+ "steps": [
+  {
+   "page": 1,
+   "ops": {
+    "ops": [
+     {
+      "height": 8.5,
+      "kind": "add_page",
+      "name": "alarm_hub",
+      "ref": "r1",
+      "width": 11.0
+     }
+    ]
+   }
+  },
+  {
+   "page": 2,
+   "ops": {
+    "ops": [
+     {
+      "height": 8.85,
+      "kind": "set_page_size",
+      "page": 2,
+      "ref": "r1",
+      "width": 15.3
+     },
+     {
+      "kind": "layer_add",
+      "name": "data",
+      "page": 2,
+      "printable": true,
+      "ref": "r2",
+      "visible": true
+     },
+     {
+      "kind": "layer_add",
+      "name": "control",
+      "page": 2,
+      "printable": true,
+      "ref": "r3",
+      "visible": true
+     },
+     {
+      "kind": "layer_add",
+      "name": "review",
+      "page": 2,
+      "printable": false,
+      "ref": "r4",
+      "visible": false
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.1 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "10 pt",
+       "FillForegnd": "RGB(218,205,183)",
+       "FillPattern": "1",
+       "LeftMargin": "0.1 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.1 in",
+       "TopMargin": "0.1 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkGrid": "0.4,2.875,2.7,1.85",
+       "BkId": "pipe_core",
+       "BkKind": "frame",
+       "BkRole": "frame"
+      },
+      "h": 6.15,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r5",
+      "w": 8.3,
+      "x": 7.65,
+      "y": 5.275
+     },
+     {
+      "kind": "set_text",
+      "ref": "r6",
+      "shape": "r5",
+      "text": "pipe_core"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "1,0",
+       "BkDiagram": "small",
+       "BkGated": "",
+       "BkId": "stage_in",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Input stage",
+       "BkNote": "shared utility",
+       "BkRole": "datapath",
+       "BkShared": 1
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r7",
+      "w": 2.1,
+      "x": 4.95,
+      "y": 5.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r8",
+      "shape": "r7",
+      "text": "stage_in\nInput stage\nshared utility"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "1,1",
+       "BkDiagram": "small",
+       "BkGated": "",
+       "BkId": "check_unit",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Check unit",
+       "BkNote": "",
+       "BkRole": "datapath",
+       "BkShared": 0
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r9",
+      "w": 2.1,
+      "x": 7.65,
+      "y": 5.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r10",
+      "shape": "r9",
+      "text": "check_unit\nCheck unit"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "1.0 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "1,2",
+       "BkDiagram": "small",
+       "BkGated": "FILL_EN=1",
+       "BkId": "fill_unit",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Fill unit",
+       "BkNote": "min block length",
+       "BkRole": "datapath",
+       "BkShared": 0
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r11",
+      "w": 2.1,
+      "x": 10.35,
+      "y": 5.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r12",
+      "shape": "r11",
+      "text": "fill_unit\nFill unit\nmin block length"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.02 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.02 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "2",
+       "RightMargin": "0.02 in",
+       "TopMargin": "0.02 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "fill_unit.gate",
+       "BkKind": "note"
+      },
+      "h": 0.2,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r13",
+      "w": 0.95,
+      "x": 10.875,
+      "y": 5.58
+     },
+     {
+      "kind": "set_text",
+      "ref": "r14",
+      "shape": "r13",
+      "text": "[FILL_EN=1]"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r15",
+      "shape": "r13"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(236,230,219)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "0,1",
+       "BkDiagram": "small",
+       "BkGated": "",
+       "BkId": "ctrl_fsm",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Stream control FSM",
+       "BkNote": "",
+       "BkRole": "control",
+       "BkShared": 0
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r16",
+      "w": 2.1,
+      "x": 7.65,
+      "y": 6.925
+     },
+     {
+      "kind": "set_text",
+      "ref": "r17",
+      "shape": "r16",
+      "text": "ctrl_fsm\nStream control FSM"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(225,238,232)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(74,133,106)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "2,1",
+       "BkDiagram": "small",
+       "BkGated": "",
+       "BkId": "err_merge",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Error merge",
+       "BkNote": "",
+       "BkRole": "safety",
+       "BkShared": 0
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r18",
+      "w": 2.1,
+      "x": 7.65,
+      "y": 3.225
+     },
+     {
+      "kind": "set_text",
+      "ref": "r19",
+      "shape": "r18",
+      "text": "err_merge\nError merge"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(249,206,195)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "up_src",
+       "BkKind": "outside",
+       "BkName": "Upstream source",
+       "BkRole": "neighbour"
+      },
+      "h": 0.7,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r20",
+      "w": 2.2,
+      "x": 1.6,
+      "y": 5.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r21",
+      "shape": "r20",
+      "text": "up_src\nUpstream source"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(249,206,195)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "dn_sink",
+       "BkKind": "outside",
+       "BkName": "Downstream sink",
+       "BkRole": "neighbour"
+      },
+      "h": 0.7,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r22",
+      "w": 2.2,
+      "x": 13.7,
+      "y": 5.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r23",
+      "shape": "r22",
+      "text": "dn_sink\nDownstream sink"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(200,181,147)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "clk_rst",
+       "BkKind": "outside",
+       "BkName": "clk / rst",
+       "BkRole": "service"
+      },
+      "h": 0.7,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r24",
+      "w": 2.2,
+      "x": 1.6,
+      "y": 6.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r25",
+      "shape": "r24",
+      "text": "clk_rst\nclk / rst"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(200,181,147)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "alarm_hub",
+       "BkKind": "outside",
+       "BkName": "Alarm hub",
+       "BkRole": "service"
+      },
+      "h": 0.7,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r26",
+      "w": 2.2,
+      "x": 13.7,
+      "y": 4.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r27",
+      "shape": "r26",
+      "text": "alarm_hub\nAlarm hub"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(200,181,147)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "stat_regs",
+       "BkKind": "outside",
+       "BkName": "Status registers",
+       "BkRole": "service"
+      },
+      "h": 0.7,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r28",
+      "w": 2.2,
+      "x": 13.7,
+      "y": 3.075
+     },
+     {
+      "kind": "set_text",
+      "ref": "r29",
+      "shape": "r28",
+      "text": "stat_regs\nStatus registers"
+     },
+     {
+      "dx": -1,
+      "dy": 0,
+      "fx": 0.0,
+      "fy": 0.7846,
+      "kind": "cp_add",
+      "name": "left_above_1",
+      "ref": "r30",
+      "shape": "r5"
+     },
+     {
+      "dx": 1,
+      "dy": 0,
+      "fx": 1.0,
+      "fy": 0.2439,
+      "kind": "cp_add",
+      "name": "right_below_1",
+      "ref": "r31",
+      "shape": "r5"
+     },
+     {
+      "dx": 1,
+      "dy": 0,
+      "fx": 1.0,
+      "fy": 0.122,
+      "kind": "cp_add",
+      "name": "right_below_2",
+      "ref": "r32",
+      "shape": "r5"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 1,
+       "BkEdge": 1,
+       "BkFlow": "data",
+       "BkLabel": "s_axis"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r20",
+      "kind": "connect",
+      "line_color": "#000000",
+      "line_pattern": 1,
+      "line_weight_pt": 1.5,
+      "ref": "r33",
+      "to_cp": null,
+      "to_shape": "r7"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r34",
+      "shape": "r33",
+      "text": "s_axis"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r35",
+      "shape": "r33"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 1,
+       "BkEdge": 1,
+       "BkFlow": "data",
+       "BkLabel": "stage_data"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r7",
+      "kind": "connect",
+      "line_color": "#000000",
+      "line_pattern": 1,
+      "line_weight_pt": 1.5,
+      "ref": "r36",
+      "to_cp": null,
+      "to_shape": "r9"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r37",
+      "shape": "r36",
+      "text": "stage_data"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r38",
+      "shape": "r36"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 1,
+       "BkEdge": 1,
+       "BkFlow": "data",
+       "BkLabel": "chk_data"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r9",
+      "kind": "connect",
+      "line_color": "#000000",
+      "line_pattern": 1,
+      "line_weight_pt": 1.5,
+      "ref": "r39",
+      "to_cp": null,
+      "to_shape": "r11"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r40",
+      "shape": "r39",
+      "text": "chk_data"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r41",
+      "shape": "r39"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 1,
+       "BkEdge": 1,
+       "BkFlow": "data",
+       "BkLabel": "m_axis"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r11",
+      "kind": "connect",
+      "line_color": "#000000",
+      "line_pattern": 1,
+      "line_weight_pt": 1.5,
+      "ref": "r42",
+      "to_cp": null,
+      "to_shape": "r22"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r43",
+      "shape": "r42",
+      "text": "m_axis"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r44",
+      "shape": "r42"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(127,127,127)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 0,
+       "BkEdge": 1,
+       "BkFlow": "control",
+       "BkLabel": "chk_start"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r16",
+      "kind": "connect",
+      "line_color": "#7f7f7f",
+      "line_pattern": 2,
+      "line_weight_pt": 0.75,
+      "ref": "r45",
+      "to_cp": null,
+      "to_shape": "r9"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r46",
+      "shape": "r45",
+      "text": "chk_start"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r47",
+      "shape": "r45"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(127,127,127)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 0,
+       "BkEdge": 1,
+       "BkFlow": "control",
+       "BkLabel": "chk_err"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r9",
+      "kind": "connect",
+      "line_color": "#7f7f7f",
+      "line_pattern": 2,
+      "line_weight_pt": 0.75,
+      "ref": "r48",
+      "to_cp": null,
+      "to_shape": "r18"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r49",
+      "shape": "r48",
+      "text": "chk_err"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r50",
+      "shape": "r48"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(127,127,127)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 0,
+       "BkEdge": 1,
+       "BkFlow": "control",
+       "BkLabel": "clk_rst"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r24",
+      "kind": "connect",
+      "line_color": "#7f7f7f",
+      "line_pattern": 2,
+      "line_weight_pt": 0.75,
+      "ref": "r51",
+      "to_cp": "left_above_1",
+      "to_shape": "r5"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r52",
+      "shape": "r51",
+      "text": "clk_rst"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r53",
+      "shape": "r51"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(127,127,127)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 0,
+       "BkEdge": 1,
+       "BkFlow": "control",
+       "BkLabel": "alarm_req"
+      },
+      "end_arrow": 13,
+      "from_cp": "right_below_1",
+      "from_shape": "r5",
+      "kind": "connect",
+      "line_color": "#7f7f7f",
+      "line_pattern": 2,
+      "line_weight_pt": 0.75,
+      "ref": "r54",
+      "to_cp": null,
+      "to_shape": "r26"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r55",
+      "shape": "r54",
+      "text": "alarm_req"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r56",
+      "shape": "r54"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 1,
+       "BkEdge": 1,
+       "BkFlow": "data",
+       "BkLabel": "reg_if"
+      },
+      "end_arrow": 13,
+      "from_cp": "right_below_2",
+      "from_shape": "r5",
+      "kind": "connect",
+      "line_color": "#000000",
+      "line_pattern": 1,
+      "line_weight_pt": 1.5,
+      "ref": "r57",
+      "to_cp": null,
+      "to_shape": "r28"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r58",
+      "shape": "r57",
+      "text": "reg_if"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r59",
+      "shape": "r57"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.06 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(255,255,255)",
+       "FillPattern": "1",
+       "LeftMargin": "0.06 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.06 in",
+       "TopMargin": "0.06 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend",
+       "BkKind": "legend"
+      },
+      "h": 1.4,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r60",
+      "w": 2.6,
+      "x": 13.5,
+      "y": 1.2
+     },
+     {
+      "kind": "set_text",
+      "ref": "r61",
+      "shape": "r60",
+      "text": "Legend"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r62",
+      "shape": "r60"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.datapath.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r63",
+      "w": 0.25,
+      "x": 12.425,
+      "y": 1.6
+     },
+     {
+      "kind": "set_text",
+      "ref": "r64",
+      "shape": "r63",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r65",
+      "shape": "r63"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.datapath",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r66",
+      "w": 0.9,
+      "x": 13.05,
+      "y": 1.6
+     },
+     {
+      "kind": "set_text",
+      "ref": "r67",
+      "shape": "r66",
+      "text": "datapath"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r68",
+      "shape": "r66"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(236,230,219)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.control.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r69",
+      "w": 0.25,
+      "x": 12.425,
+      "y": 1.43
+     },
+     {
+      "kind": "set_text",
+      "ref": "r70",
+      "shape": "r69",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r71",
+      "shape": "r69"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.control",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r72",
+      "w": 0.9,
+      "x": 13.05,
+      "y": 1.43
+     },
+     {
+      "kind": "set_text",
+      "ref": "r73",
+      "shape": "r72",
+      "text": "control / FSM"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r74",
+      "shape": "r72"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(225,238,232)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(74,133,106)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.safety.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r75",
+      "w": 0.25,
+      "x": 12.425,
+      "y": 1.26
+     },
+     {
+      "kind": "set_text",
+      "ref": "r76",
+      "shape": "r75",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r77",
+      "shape": "r75"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.safety",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r78",
+      "w": 0.9,
+      "x": 13.05,
+      "y": 1.26
+     },
+     {
+      "kind": "set_text",
+      "ref": "r79",
+      "shape": "r78",
+      "text": "safety mechanism"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r80",
+      "shape": "r78"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(249,206,195)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.neighbour.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r81",
+      "w": 0.25,
+      "x": 12.425,
+      "y": 1.09
+     },
+     {
+      "kind": "set_text",
+      "ref": "r82",
+      "shape": "r81",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r83",
+      "shape": "r81"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.neighbour",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r84",
+      "w": 0.9,
+      "x": 13.05,
+      "y": 1.09
+     },
+     {
+      "kind": "set_text",
+      "ref": "r85",
+      "shape": "r84",
+      "text": "neighbour module"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r86",
+      "shape": "r84"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(200,181,147)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.service.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r87",
+      "w": 0.25,
+      "x": 12.425,
+      "y": 0.92
+     },
+     {
+      "kind": "set_text",
+      "ref": "r88",
+      "shape": "r87",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r89",
+      "shape": "r87"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.service",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r90",
+      "w": 0.9,
+      "x": 13.05,
+      "y": 0.92
+     },
+     {
+      "kind": "set_text",
+      "ref": "r91",
+      "shape": "r90",
+      "text": "system service"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r92",
+      "shape": "r90"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(218,205,183)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.frame.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r93",
+      "w": 0.25,
+      "x": 12.425,
+      "y": 0.75
+     },
+     {
+      "kind": "set_text",
+      "ref": "r94",
+      "shape": "r93",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r95",
+      "shape": "r93"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.frame",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r96",
+      "w": 0.9,
+      "x": 13.05,
+      "y": 0.75
+     },
+     {
+      "kind": "set_text",
+      "ref": "r97",
+      "shape": "r96",
+      "text": "module / container"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r98",
+      "shape": "r96"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(0,0,0)",
+       "LinePattern": "1",
+       "LineWeight": "1.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.line.data.bus.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r99",
+      "w": 0.4,
+      "x": 13.75,
+      "y": 1.6005
+     },
+     {
+      "kind": "set_text",
+      "ref": "r100",
+      "shape": "r99",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r101",
+      "shape": "r99"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.line.data.bus",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r102",
+      "w": 0.78,
+      "x": 14.39,
+      "y": 1.6
+     },
+     {
+      "kind": "set_text",
+      "ref": "r103",
+      "shape": "r102",
+      "text": "data bus"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r104",
+      "shape": "r102"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.shared.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r105",
+      "w": 0.4,
+      "x": 13.75,
+      "y": 1.4305
+     },
+     {
+      "kind": "set_text",
+      "ref": "r106",
+      "shape": "r105",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r107",
+      "shape": "r105"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.shared",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r108",
+      "w": 0.78,
+      "x": 14.39,
+      "y": 1.43
+     },
+     {
+      "kind": "set_text",
+      "ref": "r109",
+      "shape": "r108",
+      "text": "shared / generic"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r110",
+      "shape": "r108"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "1.0 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.gated.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r111",
+      "w": 0.4,
+      "x": 13.75,
+      "y": 1.2605
+     },
+     {
+      "kind": "set_text",
+      "ref": "r112",
+      "shape": "r111",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r113",
+      "shape": "r111"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.gated",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r114",
+      "w": 0.78,
+      "x": 14.39,
+      "y": 1.26
+     },
+     {
+      "kind": "set_text",
+      "ref": "r115",
+      "shape": "r114",
+      "text": "gated"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r116",
+      "shape": "r114"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(127,127,127)",
+       "LinePattern": "2",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.line.control.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r117",
+      "w": 0.4,
+      "x": 13.75,
+      "y": 1.0905
+     },
+     {
+      "kind": "set_text",
+      "ref": "r118",
+      "shape": "r117",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r119",
+      "shape": "r117"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "legend.line.control",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r120",
+      "w": 0.78,
+      "x": 14.39,
+      "y": 1.09
+     },
+     {
+      "kind": "set_text",
+      "ref": "r121",
+      "shape": "r120",
+      "text": "control signal"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r122",
+      "shape": "r120"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "14 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "small",
+       "BkId": "title",
+       "BkKind": "note"
+      },
+      "h": 0.35,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 2,
+      "ref": "r123",
+      "w": 6.0,
+      "x": 7.65,
+      "y": 8.575
+     },
+     {
+      "kind": "set_text",
+      "ref": "r124",
+      "shape": "r123",
+      "text": "pipe_core"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r125",
+      "shape": "r123"
+     }
+    ]
+   }
+  },
+  {
+   "page": 1,
+   "ops": {
+    "ops": [
+     {
+      "height": 12.15,
+      "kind": "set_page_size",
+      "page": 1,
+      "ref": "r1",
+      "width": 11.8
+     },
+     {
+      "kind": "layer_add",
+      "name": "data",
+      "page": 1,
+      "printable": true,
+      "ref": "r2",
+      "visible": true
+     },
+     {
+      "kind": "layer_add",
+      "name": "control",
+      "page": 1,
+      "printable": false,
+      "ref": "r3",
+      "visible": false
+     },
+     {
+      "kind": "layer_add",
+      "name": "review",
+      "page": 1,
+      "printable": false,
+      "ref": "r4",
+      "visible": false
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(242,242,242)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(191,191,191)",
+       "LinePattern": "1",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "PART_A",
+       "BkKind": "band"
+      },
+      "h": 6.0,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r5",
+      "w": 10.8,
+      "x": 5.9,
+      "y": 8.65
+     },
+     {
+      "kind": "set_text",
+      "ref": "r6",
+      "shape": "r5",
+      "text": ""
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "9 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "PART_A.label",
+       "BkKind": "note"
+      },
+      "h": 6.0,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r7",
+      "w": 0.9,
+      "x": 1.0,
+      "y": 8.65
+     },
+     {
+      "kind": "set_text",
+      "ref": "r8",
+      "shape": "r7",
+      "text": "PART_A"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r9",
+      "shape": "r7"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(242,242,242)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(191,191,191)",
+       "LinePattern": "1",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "PART_B",
+       "BkKind": "band"
+      },
+      "h": 3.0500000000000007,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r10",
+      "w": 10.8,
+      "x": 5.9,
+      "y": 3.925
+     },
+     {
+      "kind": "set_text",
+      "ref": "r11",
+      "shape": "r10",
+      "text": ""
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "9 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "PART_B.label",
+       "BkKind": "note"
+      },
+      "h": 3.0500000000000007,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r12",
+      "w": 0.9,
+      "x": 1.0,
+      "y": 3.925
+     },
+     {
+      "kind": "set_text",
+      "ref": "r13",
+      "shape": "r12",
+      "text": "PART_B"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r14",
+      "shape": "r12"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(20,80,190)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(235,243,255)",
+       "FillForegndTrans": "60%",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(20,80,190)",
+       "LinePattern": "2",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "domain.clk_core",
+       "BkKind": "note"
+      },
+      "h": 5.850000000000002,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r15",
+      "w": 9.5,
+      "x": 6.4,
+      "y": 8.725
+     },
+     {
+      "kind": "set_text",
+      "ref": "r16",
+      "shape": "r15",
+      "text": "clk_core"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r17",
+      "shape": "r15"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(20,130,60)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(236,250,238)",
+       "FillForegndTrans": "60%",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(20,130,60)",
+       "LinePattern": "2",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "domain.clk_alarm",
+       "BkKind": "note"
+      },
+      "h": 2.9,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r18",
+      "w": 5.8999999999999995,
+      "x": 4.6,
+      "y": 4.0
+     },
+     {
+      "kind": "set_text",
+      "ref": "r19",
+      "shape": "r18",
+      "text": "clk_alarm"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r20",
+      "shape": "r18"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.1 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "10 pt",
+       "FillForegnd": "RGB(218,205,183)",
+       "FillPattern": "1",
+       "LeftMargin": "0.1 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.1 in",
+       "TopMargin": "0.1 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkGrid": "0.4,3.975,4.5,2.4",
+       "BkId": "pipe_core",
+       "BkKind": "container",
+       "BkRole": "frame"
+      },
+      "h": 5.4,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r21",
+      "w": 9.2,
+      "x": 6.4,
+      "y": 8.65
+     },
+     {
+      "kind": "set_text",
+      "ref": "r22",
+      "shape": "r21",
+      "text": "pipe_core"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.1 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "10 pt",
+       "FillForegnd": "RGB(218,205,183)",
+       "FillPattern": "1",
+       "LeftMargin": "0.1 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.1 in",
+       "TopMargin": "0.1 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkGrid": "0.4,1.025,2.7,1.85",
+       "BkId": "alarm_grp",
+       "BkKind": "container",
+       "BkRole": "frame"
+      },
+      "h": 2.45,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r23",
+      "w": 5.6,
+      "x": 4.6,
+      "y": 3.925
+     },
+     {
+      "kind": "set_text",
+      "ref": "r24",
+      "shape": "r23",
+      "text": "alarm_grp"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.1 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "10 pt",
+       "FillForegnd": "RGB(218,205,183)",
+       "FillPattern": "1",
+       "LeftMargin": "0.1 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.1 in",
+       "TopMargin": "0.1 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkGrid": "0.4,0.7,1.7,0.9",
+       "BkId": "check_grp",
+       "BkKind": "container",
+       "BkRole": "frame"
+      },
+      "h": 1.8000000000000003,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r25",
+      "w": 3.8999999999999995,
+      "x": 4.15,
+      "y": 7.25
+     },
+     {
+      "kind": "set_text",
+      "ref": "r26",
+      "shape": "r25",
+      "text": "check_grp"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "0,0",
+       "BkDiagram": "large",
+       "BkGated": "",
+       "BkId": "stage_in",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Input stage",
+       "BkNote": "",
+       "BkRole": "datapath",
+       "BkShared": 1
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r27",
+      "w": 2.1,
+      "x": 3.25,
+      "y": 9.925
+     },
+     {
+      "kind": "set_text",
+      "ref": "r28",
+      "shape": "r27",
+      "text": "stage_in\nInput stage"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "1.0 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "0,1",
+       "BkDiagram": "large",
+       "BkGated": "FILL_EN=1",
+       "BkId": "fill_unit",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Fill unit",
+       "BkNote": "min block length",
+       "BkRole": "datapath",
+       "BkShared": 0
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r29",
+      "w": 2.1,
+      "x": 7.75,
+      "y": 9.925
+     },
+     {
+      "kind": "set_text",
+      "ref": "r30",
+      "shape": "r29",
+      "text": "fill_unit\nFill unit\nmin block length"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.02 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.02 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "2",
+       "RightMargin": "0.02 in",
+       "TopMargin": "0.02 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "fill_unit.gate",
+       "BkKind": "note"
+      },
+      "h": 0.2,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r31",
+      "w": 0.95,
+      "x": 8.275,
+      "y": 10.43
+     },
+     {
+      "kind": "set_text",
+      "ref": "r32",
+      "shape": "r31",
+      "text": "[FILL_EN=1]"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r33",
+      "shape": "r31"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "0,0",
+       "BkDiagram": "large",
+       "BkGated": "",
+       "BkId": "check_unit",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Check unit",
+       "BkNote": "",
+       "BkRole": "datapath",
+       "BkShared": 0
+      },
+      "h": 0.6,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r34",
+      "w": 1.4,
+      "x": 3.3,
+      "y": 7.05
+     },
+     {
+      "kind": "set_text",
+      "ref": "r35",
+      "shape": "r34",
+      "text": "check_unit\nCheck unit"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(225,238,232)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(74,133,106)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "0,1",
+       "BkDiagram": "large",
+       "BkGated": "",
+       "BkId": "err_merge",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Error merge",
+       "BkNote": "",
+       "BkRole": "safety",
+       "BkShared": 0
+      },
+      "h": 0.6,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r36",
+      "w": 1.4,
+      "x": 5.0,
+      "y": 7.05
+     },
+     {
+      "kind": "set_text",
+      "ref": "r37",
+      "shape": "r36",
+      "text": "err_merge\nError merge"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(225,238,232)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(74,133,106)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "0,0",
+       "BkDiagram": "large",
+       "BkGated": "",
+       "BkId": "alarm_hub",
+       "BkKind": "block",
+       "BkLink": "alarm_hub",
+       "BkName": "Alarm hub",
+       "BkNote": "",
+       "BkRole": "safety",
+       "BkShared": 0
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r38",
+      "w": 2.1,
+      "x": 3.25,
+      "y": 3.725
+     },
+     {
+      "kind": "set_text",
+      "ref": "r39",
+      "shape": "r38",
+      "text": "alarm_hub\nAlarm hub"
+     },
+     {
+      "kind": "hyperlink",
+      "page_name": "alarm_hub",
+      "ref": "r40",
+      "shape": "r38"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(236,230,219)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkCell": "0,1",
+       "BkDiagram": "large",
+       "BkGated": "",
+       "BkId": "ctrl_fsm",
+       "BkKind": "block",
+       "BkLink": "",
+       "BkName": "Alarm control FSM",
+       "BkNote": "",
+       "BkRole": "control",
+       "BkShared": 0
+      },
+      "h": 1.25,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r41",
+      "w": 2.1,
+      "x": 5.95,
+      "y": 3.725
+     },
+     {
+      "kind": "set_text",
+      "ref": "r42",
+      "shape": "r41",
+      "text": "ctrl_fsm\nAlarm control FSM"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 1,
+       "BkEdge": 1,
+       "BkFlow": "data",
+       "BkLabel": "stage_data"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r27",
+      "kind": "connect",
+      "line_color": "#000000",
+      "line_pattern": 1,
+      "line_weight_pt": 1.5,
+      "ref": "r43",
+      "to_cp": null,
+      "to_shape": "r34"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r44",
+      "shape": "r43",
+      "text": "stage_data"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r45",
+      "shape": "r43"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 1,
+       "BkEdge": 1,
+       "BkFlow": "data",
+       "BkLabel": "chk_data"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r34",
+      "kind": "connect",
+      "line_color": "#000000",
+      "line_pattern": 1,
+      "line_weight_pt": 1.5,
+      "ref": "r46",
+      "to_cp": null,
+      "to_shape": "r29"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r47",
+      "shape": "r46",
+      "text": "chk_data"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r48",
+      "shape": "r46"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(127,127,127)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 0,
+       "BkEdge": 1,
+       "BkFlow": "control",
+       "BkLabel": "alarm_req"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r36",
+      "kind": "connect",
+      "line_color": "#7f7f7f",
+      "line_pattern": 2,
+      "line_weight_pt": 0.75,
+      "ref": "r49",
+      "to_cp": null,
+      "to_shape": "r38"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r50",
+      "shape": "r49",
+      "text": "alarm_req"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r51",
+      "shape": "r49"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.01 in",
+       "Char.Color": "RGB(192,0,0)",
+       "Char.Size": "7 pt",
+       "FillForegnd": "RGB(255,255,255)",
+       "FillPattern": "1",
+       "LeftMargin": "0.01 in",
+       "LineColor": "RGB(192,0,0)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.01 in",
+       "TopMargin": "0.01 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "cdc.err_merge.alarm_hub",
+       "BkKind": "note"
+      },
+      "h": 0.18,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r52",
+      "w": 0.4,
+      "x": 3.25,
+      "y": 4.55
+     },
+     {
+      "kind": "set_text",
+      "ref": "r53",
+      "shape": "r52",
+      "text": "CDC"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r54",
+      "shape": "r52"
+     },
+     {
+      "cells": {
+       "Char.Color": "RGB(127,127,127)",
+       "Char.Size": "7 pt"
+      },
+      "data": {
+       "BkBus": 0,
+       "BkEdge": 1,
+       "BkFlow": "control",
+       "BkLabel": "alarm_ack"
+      },
+      "end_arrow": 13,
+      "from_cp": null,
+      "from_shape": "r41",
+      "kind": "connect",
+      "line_color": "#7f7f7f",
+      "line_pattern": 2,
+      "line_weight_pt": 0.75,
+      "ref": "r55",
+      "to_cp": null,
+      "to_shape": "r38"
+     },
+     {
+      "kind": "set_text",
+      "ref": "r56",
+      "shape": "r55",
+      "text": "alarm_ack"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r57",
+      "shape": "r55"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.06 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(255,255,255)",
+       "FillPattern": "1",
+       "LeftMargin": "0.06 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.06 in",
+       "TopMargin": "0.06 in",
+       "VerticalAlign": "0"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend",
+       "BkKind": "legend"
+      },
+      "h": 1.4,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r58",
+      "w": 2.6,
+      "x": 10.0,
+      "y": 1.2
+     },
+     {
+      "kind": "set_text",
+      "ref": "r59",
+      "shape": "r58",
+      "text": "Legend"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r60",
+      "shape": "r58"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(243,158,135)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.datapath.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r61",
+      "w": 0.25,
+      "x": 8.925,
+      "y": 1.6
+     },
+     {
+      "kind": "set_text",
+      "ref": "r62",
+      "shape": "r61",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r63",
+      "shape": "r61"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.datapath",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r64",
+      "w": 0.9,
+      "x": 9.55,
+      "y": 1.6
+     },
+     {
+      "kind": "set_text",
+      "ref": "r65",
+      "shape": "r64",
+      "text": "datapath"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r66",
+      "shape": "r64"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(236,230,219)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.control.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r67",
+      "w": 0.25,
+      "x": 8.925,
+      "y": 1.43
+     },
+     {
+      "kind": "set_text",
+      "ref": "r68",
+      "shape": "r67",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r69",
+      "shape": "r67"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.control",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r70",
+      "w": 0.9,
+      "x": 9.55,
+      "y": 1.43
+     },
+     {
+      "kind": "set_text",
+      "ref": "r71",
+      "shape": "r70",
+      "text": "control / FSM"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r72",
+      "shape": "r70"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(225,238,232)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(74,133,106)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.safety.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r73",
+      "w": 0.25,
+      "x": 8.925,
+      "y": 1.26
+     },
+     {
+      "kind": "set_text",
+      "ref": "r74",
+      "shape": "r73",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r75",
+      "shape": "r73"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.safety",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r76",
+      "w": 0.9,
+      "x": 9.55,
+      "y": 1.26
+     },
+     {
+      "kind": "set_text",
+      "ref": "r77",
+      "shape": "r76",
+      "text": "safety mechanism"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r78",
+      "shape": "r76"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillForegnd": "RGB(218,205,183)",
+       "FillPattern": "1",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "1",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.frame.swatch",
+       "BkKind": "legend"
+      },
+      "h": 0.12,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r79",
+      "w": 0.25,
+      "x": 8.925,
+      "y": 1.09
+     },
+     {
+      "kind": "set_text",
+      "ref": "r80",
+      "shape": "r79",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r81",
+      "shape": "r79"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.frame",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r82",
+      "w": 0.9,
+      "x": 9.55,
+      "y": 1.09
+     },
+     {
+      "kind": "set_text",
+      "ref": "r83",
+      "shape": "r82",
+      "text": "module / container"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r84",
+      "shape": "r82"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(0,0,0)",
+       "LinePattern": "1",
+       "LineWeight": "1.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.line.data.bus.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r85",
+      "w": 0.4,
+      "x": 10.25,
+      "y": 1.6005
+     },
+     {
+      "kind": "set_text",
+      "ref": "r86",
+      "shape": "r85",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r87",
+      "shape": "r85"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.line.data.bus",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r88",
+      "w": 0.78,
+      "x": 10.89,
+      "y": 1.6
+     },
+     {
+      "kind": "set_text",
+      "ref": "r89",
+      "shape": "r88",
+      "text": "data bus"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r90",
+      "shape": "r88"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "0.5 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.shared.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r91",
+      "w": 0.4,
+      "x": 10.25,
+      "y": 1.4305
+     },
+     {
+      "kind": "set_text",
+      "ref": "r92",
+      "shape": "r91",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r93",
+      "shape": "r91"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.shared",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r94",
+      "w": 0.78,
+      "x": 10.89,
+      "y": 1.43
+     },
+     {
+      "kind": "set_text",
+      "ref": "r95",
+      "shape": "r94",
+      "text": "shared / generic"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r96",
+      "shape": "r94"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(89,89,89)",
+       "LinePattern": "2",
+       "LineWeight": "1.0 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.gated.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r97",
+      "w": 0.4,
+      "x": 10.25,
+      "y": 1.2605
+     },
+     {
+      "kind": "set_text",
+      "ref": "r98",
+      "shape": "r97",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r99",
+      "shape": "r97"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.gated",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r100",
+      "w": 0.78,
+      "x": 10.89,
+      "y": 1.26
+     },
+     {
+      "kind": "set_text",
+      "ref": "r101",
+      "shape": "r100",
+      "text": "gated"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r102",
+      "shape": "r100"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "8 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LineColor": "RGB(127,127,127)",
+       "LinePattern": "2",
+       "LineWeight": "0.75 pt",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.line.control.sample",
+       "BkKind": "legend"
+      },
+      "h": 0.001,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r103",
+      "w": 0.4,
+      "x": 10.25,
+      "y": 1.0905
+     },
+     {
+      "kind": "set_text",
+      "ref": "r104",
+      "shape": "r103",
+      "text": ""
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r105",
+      "shape": "r103"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.0 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "7 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.0 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "0",
+       "RightMargin": "0.0 in",
+       "TopMargin": "0.0 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "legend.line.control",
+       "BkKind": "legend"
+      },
+      "h": 0.16,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r106",
+      "w": 0.78,
+      "x": 10.89,
+      "y": 1.09
+     },
+     {
+      "kind": "set_text",
+      "ref": "r107",
+      "shape": "r106",
+      "text": "control signal"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "control",
+      "ref": "r108",
+      "shape": "r106"
+     },
+     {
+      "cells": {
+       "BottomMargin": "0.05 in",
+       "Char.Color": "RGB(0,0,0)",
+       "Char.Size": "14 pt",
+       "FillPattern": "0",
+       "LeftMargin": "0.05 in",
+       "LinePattern": "0",
+       "Para.HorzAlign": "1",
+       "RightMargin": "0.05 in",
+       "TopMargin": "0.05 in",
+       "VerticalAlign": "1"
+      },
+      "data": {
+       "BkDiagram": "large",
+       "BkId": "title",
+       "BkKind": "note"
+      },
+      "h": 0.35,
+      "kind": "drop",
+      "master": "@STENCIL@!Text",
+      "page": 1,
+      "ref": "r109",
+      "w": 6.0,
+      "x": 5.9,
+      "y": 11.875
+     },
+     {
+      "kind": "set_text",
+      "ref": "r110",
+      "shape": "r109",
+      "text": "chip_top"
+     },
+     {
+      "kind": "layer_assign",
+      "layer": "data",
+      "ref": "r111",
+      "shape": "r109"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+# Waveform lint rules (list-based wave structure: lanes and cells found by their User cells, a diagram's lanes by its live registry; blocks carry their
+# own value, edges are derived live; Src names, 400-block limit).
+- {id: W003, severity: error, check: "visiowork.lint.wave_rules:w003", applies: waveform, auto_fixable: false,
+   message: "edge 或 span 有一端沒黏在方塊上"}
+- {id: W004, severity: error, check: "visiowork.lint.wave_rules:w004", applies: waveform, auto_fixable: false,
+   message: "span 的起點要在終點之前"}
+- {id: W005, severity: error, check: "visiowork.lint.wave_rules:w005", applies: waveform, auto_fixable: false,
+   message: "lane 超過 400 格：停下來詢問使用者"}
+- {id: W006, severity: warn, check: "visiowork.lint.wave_rules:w006", applies: waveform, auto_fixable: false,
+   message: "lane 名稱跟 Src 的末段不一致（過時名稱？）"}
+- {id: W007, severity: info, check: "visiowork.lint.wave_rules:w007", applies: waveform, auto_fixable: false,
+   message: "這一列是 async（不在 clock 格點上）"}
+- {id: W008, severity: warn, check: "visiowork.lint.wave_rules:w008", applies: waveform, auto_fixable: false,
+   message: "同一個 diagram 裡各 lane 的時間長度不一致（phase + 各格 period 的總和）"}
+- {id: W009, severity: error, check: "visiowork.lint.wave_rules:w009", applies: waveform, auto_fixable: false,
+   message: "lane 的 slot 跟方塊的值不一致，或格數超過 Cap"}
+- {id: W010, severity: info, check: "visiowork.lint.wave_rules:w010", applies: waveform, auto_fixable: false,
+   message: "有已軟刪除、尚未清掉的 lane（刪除訊號後留下的）：用 wave sweep 清除"}
+- {id: W011, severity: error, check: "visiowork.lint.wave_rules:w011", applies: waveform, auto_fixable: false,
+   message: "lead（phase 間隔）蓋掉了一個邊緣：第一格 clock 的起始邊緣跟 lead 同準位（glitch），或 phase 超過半個 clock 週期；以第一個邊緣當起點（下降緣用 n）"}
+- {id: W012, severity: info, check: "visiowork.lint.wave_rules:w012", applies: waveform, auto_fixable: false,
+   message: "run lane（精確時間，每格長度不同）：不能在 Visio 裡用插入 cycle 編輯；改 WaveDrom 的 runs 再匯入"}

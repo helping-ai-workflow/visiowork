@@ -1,0 +1,49 @@
+# The inside of the black box u_event of example-blackbox.yaml: pulse_sync drawn on its own page (name the page "pulse_sync",
+# the box links to it). RTL: tests/fixtures/rtl/data_sync.sv.
+# Page: 18 x 7.5 in (`page add --doc D --name pulse_sync --width 18 --height 7.5`; the title sits above the module).
+# Check it with:
+#   python -m visiowork schem build --spec skills/drawing-logic-schematic/example-blackbox-pulse_sync.yaml --dry-run \
+#     --rtl-files tests/fixtures/rtl/data_sync.sv --top pulse_sync
+# toggle_s flips on every pulse_s (clk_s); two SyncStage flip-flops (RTL sync_d, STAGES=2) bring it into clk_d; pulse_d is the
+# XOR of the synchronized toggle and its previous value toggle_d.
+# pulse_sync is ONE RTL module whose logic spans two clocks: its container stays neutral (ports in clk_s and clk_d) and the two halves
+# are drawn as `regions:` (tinted, titled boxes that are NOT RTL instances: no cross-check, the parts stay members of pulse_sync).
+title: "pulse_sync: toggle pulse synchronizer (clk_s -> clk_d)"
+modules:
+  - inst: pulse_sync
+    title: pulse_sync
+    rect: [0.5, 0.8, 16.5, 5.6]
+    ports:
+      - {port: pulse_s, dir: in,  side: left,  pos: 4.4, domain: clk_s}
+      - {port: clk_s,   dir: in,  side: left,  pos: 3.9, domain: clk_s}
+      - {port: rst_s_n, dir: in,  side: left,  pos: 3.2}
+      - {port: clk_d,   dir: in,  side: left,  pos: 2.6, domain: clk_d}
+      - {port: rst_d_n, dir: in,  side: left,  pos: 2.0}
+      - {port: pulse_d, dir: out, side: right, pos: 4.6, domain: clk_d}
+regions:
+  - {title: "source side (clk_s)",      rect: [1.7, 3.0, 4.5, 2.8],  domain: clk_s}
+  - {title: "destination side (clk_d)", rect: [7.2, 1.2, 8.75, 4.6], domain: clk_d}
+instances:
+  # ---- clk_s: XOR feedback toggle flip-flop. XOR2 centre (2.6, 4.5): in1 (2.1, 4.6), in2 (2.1, 4.4), out (3.1, 4.5)
+  - {inst: xor_toggle, master: XOR2, at: [2.6, 4.5], domain: clk_s, module: pulse_sync}
+  # DFF-CLR centre (4.4, 4.2): d (3.85, 4.5), clk (3.85, 3.9), q (4.95, 4.5), clr (4.4, 3.5)
+  - {inst: ff_toggle_s, master: DFF-CLR, at: [4.4, 4.2], domain: clk_s, module: pulse_sync}
+  # ---- clk_d: two synchronizer stages, the previous value, the output XOR
+  - {inst: u_sync1, master: DFF-CLR, at: [8.6, 4.2], props: {SyncStage: "1"}, domain: clk_d, module: pulse_sync}
+  - {inst: u_sync2, master: DFF-CLR, at: [11.0, 4.2], props: {SyncStage: "2"}, domain: clk_d, module: pulse_sync}
+  - {inst: ff_toggle_d, master: DFF-CLR, at: [13.4, 4.2], domain: clk_d, module: pulse_sync}
+  # XOR2 centre (15.3, 4.6): in1 (14.8, 4.7), in2 (14.8, 4.5), out (15.8, 4.6)
+  - {inst: xor_pulse, master: XOR2, at: [15.3, 4.6], domain: clk_d, module: pulse_sync}
+nets:
+  - {net: pulse_s, role: enable, driver: pulse_sync.pulse_s, sinks: [xor_toggle.in2]}
+  - {net: clk_s, driver: pulse_sync.clk_s, sinks: [ff_toggle_s.clk]}
+  - {net: rst_s_n, driver: pulse_sync.rst_s_n, sinks: [ff_toggle_s.clr]}
+  - {net: "toggle_s [next]", driver: xor_toggle.out, sinks: [ff_toggle_s.d]}
+  - {net: "toggle_s [fb]", driver: ff_toggle_s.q, sinks: [xor_toggle.in1], lane: 6.0}
+  - {net: toggle_s, role: cdc, driver: ff_toggle_s.q, sinks: [u_sync1.d]}
+  - {net: "sync_d[0]", driver: u_sync1.q, sinks: [u_sync2.d]}
+  - {net: "sync_d[1]", driver: u_sync2.q, sinks: [ff_toggle_d.d, xor_pulse.in1], primary: ff_toggle_d.d, taps: {xor_pulse.in1: 12.2}}
+  - {net: toggle_d, driver: ff_toggle_d.q, sinks: [xor_pulse.in2]}
+  - {net: pulse_d, driver: xor_pulse.out, sinks: [pulse_sync.pulse_d]}
+  - {net: clk_d, driver: pulse_sync.clk_d, sinks: [u_sync1.clk, u_sync2.clk, ff_toggle_d.clk]}
+  - {net: rst_d_n, driver: pulse_sync.rst_d_n, sinks: [u_sync1.clr, u_sync2.clr, ff_toggle_d.clr]}

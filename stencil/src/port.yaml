@@ -1,0 +1,88 @@
+# Module I/O port: sits on the module container's edge, one per RTL port.
+# Signal flow is left -> right: an input sits on the module's left edge (flag, wire leaves at its right tip), an output on
+# the right edge (notched tail = the wire enters the notch from inside the module, the point leaves the module).
+# NC = drawn grey with "NC", not wired. Hidden = not drawn at all (the tool records it in the container's Omit).
+name: port
+label: "port (模組埠)"
+prompt: "模組 I/O port（底層 master）。請拖 PortIn / PortOut / PortInOut，放在 module container 的邊上。"
+hidden: true
+# Width grows with the label (min 0.7 in): 0.09 in per character + 0.3 in margin (mirrored by schem/build.py port_w; test_schem_geometry)
+size: {w: 'GUARD(MAX(0.7,LEN(Prop.Port&IF(User.IsNC," NC",""))*0.09+0.3))', h: "GUARD(0.2)"}
+props:
+  Port: {label: "Port 埠名", type: string, default: "port", prompt: "RTL port 名稱"}
+  Dir: {label: "Dir 方向", type: list, format: "in;out;inout", default: in, prompt: "port 方向（要跟 RTL 一致）"}
+  NC: {label: "NC 未使用", type: list, format: "0;1", default: "0", prompt: "1 = 未使用：畫成灰色並標 NC，不接線"}
+  Hidden: {label: "Hidden 隱藏", type: list, format: "0;1", default: "0", prompt: "1 = 不畫出（記入 container 的 Omit）"}
+user:
+  IsNC: 'STRSAME(Prop.NC,"1")'
+  Hid: 'STRSAME(Prop.Hidden,"1")'
+  T: "Height*0.5"
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  LineColor: "IF(User.IsNC,{T.nc_color},{T.domain_color})"
+  Char.Color: "IF(User.IsNC,{T.nc_color},{T.domain_color})"
+  HideText: "User.Hid"
+text:
+  field: 'Prop.Port&IF(User.IsNC," NC","")'
+  cells:
+    TxtWidth: "Width"
+    TxtHeight: "Height"
+    TxtPinX: "Width*0.5"
+    TxtPinY: "Height*0.5"
+geometry:
+  - role: flag_in
+    noshow: 'OR(User.Hid,NOT(STRSAME(Prop.Dir,"in")))'
+    rows:
+      - {t: moveto, x: 0, y: 0}
+      - {t: lineto, x: "Width-User.T", y: 0}
+      - {t: lineto, x: "Width", y: "Height*0.5"}
+      - {t: lineto, x: "Width-User.T", y: "Height"}
+      - {t: lineto, x: 0, y: "Height"}
+      - {t: lineto, x: 0, y: 0}
+  - role: flag_out
+    noshow: 'OR(User.Hid,NOT(STRSAME(Prop.Dir,"out")))'
+    rows:
+      - {t: moveto, x: 0, y: 0}
+      - {t: lineto, x: "Width-User.T", y: 0}
+      - {t: lineto, x: "Width", y: "Height*0.5"}
+      - {t: lineto, x: "Width-User.T", y: "Height"}
+      - {t: lineto, x: 0, y: "Height"}
+      - {t: lineto, x: "User.T", y: "Height*0.5"}
+      - {t: lineto, x: 0, y: 0}
+  - role: hexagon
+    noshow: 'OR(User.Hid,NOT(STRSAME(Prop.Dir,"inout")))'
+    rows:
+      - {t: moveto, x: "User.T", y: 0}
+      - {t: lineto, x: "Width-User.T", y: 0}
+      - {t: lineto, x: "Width", y: "Height*0.5"}
+      - {t: lineto, x: "Width-User.T", y: "Height"}
+      - {t: lineto, x: "User.T", y: "Height"}
+      - {t: lineto, x: 0, y: "Height*0.5"}
+      - {t: lineto, x: "User.T", y: 0}
+# p = the inner end (the module's wire: notch of an out port / right end of an in port); x = the outer end (the wire that leaves a module
+# through an out port / arrives at an in port), so a wire between two modules never runs back through the port body
+cps:
+  - {name: p, x: 'IF(STRSAME(Prop.Dir,"out"),User.T,Width)', y: "Height*0.5"}
+  - {name: x, x: 'IF(STRSAME(Prop.Dir,"out"),Width,0)', y: "Height*0.5"}
+actions:
+  - {name: DirMenu, menu: "Dir 方向"}
+  - each: [in, out, inout]
+    name: "Dir{v}"
+    menu: "{v}"
+    action: 'SETF(GetRef(Prop.Dir),"""{v}""")'
+    checked: 'STRSAME(Prop.Dir,"{v}")'
+    flyout: true
+  - name: NCAct
+    menu: "NC 未使用"
+    action: 'SETF(GetRef(Prop.NC),IF(User.IsNC,"""0""","""1"""))'
+    checked: "User.IsNC"
+    begin_group: true
+  - name: HideAct
+    menu: "Hide 隱藏此 port"
+    action: 'SETF(GetRef(Prop.Hidden),IF(User.Hid,"""0""","""1"""))'
+    checked: "User.Hid"
+presets:
+  - {name: PortIn, label: "PortIn (輸入埠)", prompt: "module 輸入 port（旗形，尖端朝模組內），放在 container 左邊；Shape Data 填 Port 名稱。", props: {Dir: in}}
+  - {name: PortOut, label: "PortOut (輸出埠)", prompt: "module 輸出 port（凹尾箭頭，尖端朝模組外），放在 container 右邊；線接在凹口；Shape Data 填 Port 名稱。", props: {Dir: out}}
+  - {name: PortInOut, label: "PortInOut (雙向埠)", prompt: "module 雙向 port（六角形），放在 container 邊上，線接在右側尖端；Shape Data 填 Port 名稱。", props: {Dir: inout}}

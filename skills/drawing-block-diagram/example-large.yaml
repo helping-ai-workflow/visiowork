@@ -1,0 +1,25 @@
+# Generic large (hierarchy / partition) block diagram: chip_top with two partitions (APR bands), nested modules, and a CDC edge.
+kind: large
+title: chip_top
+bands:
+  - {id: PART_A, name: PART_A}
+  - {id: PART_B, name: PART_B}
+containers:
+  - {id: pipe_core, name: pipe_core, band: PART_A, cell: [0, 0]}
+  - {id: check_grp,    name: check_grp,    parent: pipe_core, cell: [1, 0]}
+  - {id: alarm_grp,  name: alarm_grp,  band: PART_B, cell: [0, 0]}
+blocks:
+  - {id: stage_in, name: Input stage, role: datapath, parent: pipe_core, cell: [0, 0], shared: true}
+  - {id: fill_unit,   name: Fill unit, note: min block length, role: datapath, parent: pipe_core, cell: [0, 1], gated: "FILL_EN=1"}
+  - {id: check_unit,   name: Check unit, role: datapath, parent: check_grp, cell: [0, 0]}
+  - {id: err_merge,    name: Error merge, role: safety, parent: check_grp, cell: [0, 1]}
+  - {id: alarm_hub, name: Alarm hub, role: safety, parent: alarm_grp, cell: [0, 0], link: alarm_hub}
+  - {id: ctrl_fsm,     name: Alarm control FSM, role: control, parent: alarm_grp, cell: [0, 1]}
+edges:
+  - {from: stage_in, to: check_unit, label: stage_data, bus: true}
+  - {from: check_unit,   to: fill_unit, label: chk_data,   bus: true}
+  - {from: err_merge,    to: alarm_hub, label: alarm_req, kind: control}
+  - {from: ctrl_fsm,     to: alarm_hub, label: alarm_ack, kind: control}
+domains:
+  - {id: clk_core,  name: clk_core,  blocks: [stage_in, fill_unit, check_unit, err_merge]}
+  - {id: clk_alarm, name: clk_alarm, blocks: [alarm_hub, ctrl_fsm]}

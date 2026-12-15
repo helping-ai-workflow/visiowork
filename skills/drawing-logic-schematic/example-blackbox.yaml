@@ -1,0 +1,54 @@
+# Black-box sub-module: data_sync draws its own capture flip-flop and its pulse_sync instance u_event as ONE box (not flattened).
+# RTL: tests/fixtures/rtl/data_sync.sv (own generic example). The box links to the page "pulse_sync" that draws its insides
+# (example-blackbox-pulse_sync.yaml); build that page first so the link has a target.
+# Page: 11.5 x 7.5 in (`page add --doc D --name data_sync --width 11.5 --height 7.5`; the title sits above the module).
+# Check it with:
+#   python -m visiowork schem build --spec skills/drawing-logic-schematic/example-blackbox.yaml --dry-run \
+#     --rtl-files tests/fixtures/rtl/data_sync.sv --top data_sync
+# A black box (`submodules:`) sits inside its `parent` module; its ports use the module port syntax and connect to the parent's
+# nets like any pin (`u_event.pulse_s`). Its wires use the ports' outer ends, so they never run through the box.
+title: "data_sync: load event via pulse_sync (u_event)"
+modules:
+  - inst: data_sync
+    title: data_sync
+    domain: clk_d
+    rect: [0.5, 0.5, 10.0, 6.0]
+    notes:
+      - "din is held stable by the sender until the load event has crossed (qualified data): no clk_s tag"
+    ports:
+      - {port: load,    dir: in,  side: left,  pos: 5.2, domain: clk_s}
+      - {port: clk_s,   dir: in,  side: left,  pos: 4.8, domain: clk_s}
+      - {port: rst_s_n, dir: in,  side: left,  pos: 4.4}
+      - {port: din,     dir: in,  side: left,  pos: 2.7}
+      - {port: clk_d,   dir: in,  side: left,  pos: 2.1, domain: clk_d}
+      - {port: rst_d_n, dir: in,  side: left,  pos: 1.3}
+      - {port: valid,   dir: out, side: right, pos: 5.2, domain: clk_d}
+      - {port: dout,    dir: out, side: right, pos: 2.7, domain: clk_d}
+submodules:
+  - inst: u_event
+    module: pulse_sync
+    parent: data_sync
+    rect: [3.5, 3.2, 2.6, 2.8]
+    params: "STAGES=2"
+    link: pulse_sync
+    ports:
+      - {port: pulse_s, dir: in,  side: left,  pos: 5.2, domain: clk_s}
+      - {port: clk_s,   dir: in,  side: left,  pos: 4.8, domain: clk_s}
+      - {port: rst_s_n, dir: in,  side: left,  pos: 4.4}
+      - {port: clk_d,   dir: in,  side: left,  pos: 4.0, domain: clk_d}
+      - {port: rst_d_n, dir: in,  side: left,  pos: 3.6}
+      - {port: pulse_d, dir: out, side: right, pos: 5.2, domain: clk_d}
+instances:
+  # DFFE centre (8.0, 2.4): d (7.45, 2.7), en (7.45, 2.5), clk (7.45, 2.1), q (8.55, 2.7), clr (8.0, 1.7)
+  - {inst: u_dout, master: DFFE, props: {Reset: ACLR}, at: [8.0, 2.4], domain: clk_d, module: data_sync}
+nets:
+  - {net: load,    role: enable, driver: data_sync.load,    sinks: [u_event.pulse_s]}
+  - {net: clk_s,   driver: data_sync.clk_s,   sinks: [u_event.clk_s]}
+  - {net: rst_s_n, driver: data_sync.rst_s_n, sinks: [u_event.rst_s_n]}
+  # the clk_d / rst_d_n trunks run on the port rows; the black box's pins branch off upwards (taps keep the two drops apart)
+  - {net: clk_d,   driver: data_sync.clk_d,   sinks: [u_event.clk_d, u_dout.clk], taps: {u_event.clk_d: 3.25}}
+  - {net: rst_d_n, driver: data_sync.rst_d_n, sinks: [u_event.rst_d_n, u_dout.clr], taps: {u_event.rst_d_n: 3.05}}
+  # the synchronized event: valid is the main line, the capture enable a branch
+  - {net: pulse_d, role: enable, driver: u_event.pulse_d, sinks: [data_sync.valid, u_dout.en], primary: data_sync.valid}
+  - {net: din,     driver: data_sync.din,     sinks: [u_dout.d]}
+  - {net: dout,    driver: u_dout.q,          sinks: [data_sync.dout]}

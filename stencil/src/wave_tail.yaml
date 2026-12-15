@@ -1,0 +1,29 @@
+# The zero-width spawner tail: FIRST member of every lane (item master 1). A GROUP whose single sub-shape is a dormant EMPTY lane
+# (User.Fresh = 1). "Add signal" = DOCMD(2219) (select the clicked lane's members, primary = pad) + DOCMD(2271) (a fresh tail copy P2 is
+# inserted and selected ALONE) + DOCMD(1052) (ungroup P2: its dormant lane is now a top-level lane, selected alone) + DOCMD(2499) (the lane
+# builds pad, phase and the cells from its item-master rows). P2's cell Go (while P2 is a member of the clicked lane) hands the new lane its
+# diagram references and blanks item-master row Need+3 so 2499 stops after Need cells. Built by the wave_tail composite (stencil.ps1).
+# Width {T.q_tw}: the UI list engine keeps the transient copy's slot, the clicked lane drifts by this per insert.
+name: WaveTail
+label: "WaveTail (lane 起點／新增訊號用)"
+prompt: "波形 lane 的起點（由 WaveDiagram / WaveLane 自動建立，寬度近乎 0）。新增訊號時用它長出新的 lane。"
+hidden: true
+common: false
+after: WaveLane
+size: {w: "GUARD({T.q_tw})", h: "GUARD(0.4)"}
+include: [wave_member]
+defs:
+  XT: "LISTSHEETREF()!User.PX"
+composite:
+  kind: wave_tail
+  pad: WaveName
+  lane: WaveLane
+  tail_width: "{T.q_tw}"
+  # cells set on the converted pad (the group) after the member formulas
+  s_user: {PD: "0"}      # the tail is a converted WaveName pad: it must not publish its order as the pad's
+  s_cells: {Width: "GUARD({T.q_tw})", Height: "GUARD(0.4)", LocPinX: "Width*0.5", LocPinY: "Height*0.5"}
+  # cells of the dormant lane inside the group ({S} = the group's sheet)
+  lq_text: "Signal"
+  lq_cells: {Width: "{T.q_tw}", Height: "0.4", HideText: "User.Fresh=1", PinX: "Width*0.5", PinY: "{S}!Height*0.5", LocPinX: "Width*0.5", LocPinY: "Height*0.5"}
+  # only the transient copy P2 (inserted right after the real pad: order 2) hands out the references
+  go: 'IFERROR(IF(AND(User.Ord>=2,LISTSHEETREF()!User.DID>0),{REFS}+SETF(GetRef({LQ}!User.Pos),LISTSHEETREF()!User.SpPos)+SETF(GetRef({LQ}!User.HP),1)+SETF(GetRef({LQ}!User.PreRow),LISTSHEETREF()!User.SpRow)+SETF(GetRef({LQ}!User.GN),{T.q_needs}+4)+SETF(GetRef({LQ}!User.From),LISTSHEETREF()!ID()),0),0)'

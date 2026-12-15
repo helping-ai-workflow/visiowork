@@ -1,0 +1,71 @@
+# Toggle pulse synchronizer example (designer-view abstraction of rtl/pulse_sync_{tx,rx}.sv, top pulse_sync_example).
+# RTL params: SYNC_STAGES=2, RESET_VALUE=1 (every flip-flop has an async SET).  The top box is not drawn: u_tx / u_rx are the containers.
+# Layout: tx = one flip-flop with an XOR in front of D (toggle_a <= toggle_a ^ pulse_a); rx = two SyncStage FFs (RTL pulse_sync_chain u_sync)
+# and the previous-value FF in one row, the XOR of toggle_b and toggle_b_q leaves on the right.
+title: "Toggle pulse synchronizer (clk_a -> clk_b)"
+modules:
+  - inst: u_tx
+    title: tx
+    domain_hint: clk_a / rst_a_n
+    domain: clk_a
+    rect: [0.5, 0.8, 6.3, 6.1]
+    notes:
+      - "toggle_a <= toggle_a ^ pulse_a: every pulse_a flips toggle_a"
+      - "rst_a_n drives SET: toggle_a resets to 1"
+    ports:
+      - {port: clk_a,    dir: in,  side: left,  pos: 3.9, domain: clk_a}
+      - {port: pulse_a,  dir: in,  side: left,  pos: 4.4, domain: clk_a}
+      - {port: rst_a_n,  dir: in,  side: left,  pos: 5.3}
+      - {port: toggle_a, dir: out, side: right, pos: 4.5, domain: clk_a}
+  - inst: u_rx
+    title: rx
+    domain_hint: clk_b / rst_b_n
+    domain: clk_b
+    rect: [7.6, 0.8, 12.0, 6.1]
+    notes:
+      - "two synchronizer stages (u_sync), then toggle_b_q = previous toggle_b"
+      - "pulse_b = toggle_b ^ toggle_b_q: one clk_b period high per toggle"
+      - "rst_b_n drives SET on all three FFs. Black dots are branch points."
+    ports:
+      - {port: rst_b_n,  dir: in,  side: left,  pos: 5.3}
+      - {port: toggle_a, dir: in,  side: left,  pos: 4.5, domain: clk_a}
+      - {port: clk_b,    dir: in,  side: left,  pos: 3.0, domain: clk_b}
+      - {port: pulse_b,  dir: out, side: right, pos: 4.6, domain: clk_b}
+labels:
+  # the crossing line between the modules is blue, the gap is the clock-domain crossing
+  - {text: toggle_a, at: [7.2, 4.75], role: cdc, size: 8, w: 0.6}
+  - {text: CDC, at: [7.2, 3.6], role: clock, size: 8, w: 0.6}
+  # FF names (the built-in label under a FF is hidden: Label " ")
+  - {text: toggle_a, at: [4.0, 3.2], size: 10, w: 0.9, align: left}
+  - {text: sync1, at: [10.8, 3.25], size: 10, w: 1.0, align: left}
+  - {text: toggle_b, at: [13.2, 3.25], size: 10, w: 1.2, align: left}
+  - {text: toggle_b_q, at: [15.6, 3.25], size: 10, w: 1.4, align: left}
+instances:
+  # ---- tx: XOR feedback toggle flip-flop, async SET
+  - {inst: xor_toggle, master: XOR2, at: [2.6, 4.5], domain: clk_a, module: u_tx}
+  - {inst: ff_toggle_a, master: DFF-SET, at: [4.4, 4.2], props: {Label: " "}, domain: clk_a, module: u_tx}
+  # ---- rx: sync1 -> toggle_b (two discrete sync stages) -> toggle_b_q (previous value).
+  # The stage-1 Inst is the RTL instance (S008 resolves the chain against it).
+  - {inst: u_sync, master: DFF-SET, at: [10.6, 4.2], props: {SyncStage: "1", Label: " "}, domain: clk_b, module: u_rx}
+  - {inst: sync_s2, master: DFF-SET, at: [13.0, 4.2], props: {SyncStage: "2", Label: " "}, domain: clk_b, module: u_rx}
+  - {inst: ff_toggle_b_q, master: DFF-SET, at: [15.4, 4.2], props: {Label: " "}, domain: clk_b, module: u_rx}
+  - {inst: xor_pulse_b, master: XOR2, at: [17.3, 4.6], domain: clk_b, module: u_rx}
+nets:
+  # ---- tx
+  - {net: pulse_a, role: enable, driver: u_tx.pulse_a, sinks: [xor_toggle.in2]}
+  - {net: clk_a, role: clock, driver: u_tx.clk_a, sinks: [ff_toggle_a.clk]}
+  - {net: rst_a_n, driver: u_tx.rst_a_n, sinks: [ff_toggle_a.set]}
+  - {net: "toggle_a [next]", driver: xor_toggle.out, sinks: [ff_toggle_a.d]}
+  - {net: "toggle_a [fb]", driver: ff_toggle_a.q, sinks: [xor_toggle.in1], lane: 6.0}
+  - {net: toggle_a, driver: ff_toggle_a.q, sinks: [u_tx.toggle_a]}
+  # ---- the crossing (clk_a domain); the segment inside u_rx carries a "[u_rx]" suffix
+  - {net: "toggle_a [top]", role: cdc, driver: u_tx.toggle_a, sinks: [u_rx.toggle_a]}
+  # ---- rx
+  - {net: "toggle_a [u_rx]", role: cdc, driver: u_rx.toggle_a, sinks: [u_sync.d]}
+  - {net: "toggle_b [sync1]", driver: u_sync.q, sinks: [sync_s2.d]}
+  - {net: clk_b, role: clock, driver: u_rx.clk_b, sinks: [u_sync.clk, sync_s2.clk, ff_toggle_b_q.clk]}
+  - {net: rst_b_n, role: reset, driver: u_rx.rst_b_n, sinks: [u_sync.set, sync_s2.set, ff_toggle_b_q.set]}
+  # toggle_b: the next FF's D is the main line, the XOR input is a branch
+  - {net: toggle_b, driver: sync_s2.q, sinks: [ff_toggle_b_q.d, xor_pulse_b.in1], primary: ff_toggle_b_q.d, taps: {xor_pulse_b.in1: 14.2}}
+  - {net: toggle_b_q, driver: ff_toggle_b_q.q, sinks: [xor_pulse_b.in2]}
+  - {net: pulse_b, driver: xor_pulse_b.out, sinks: [u_rx.pulse_b]}

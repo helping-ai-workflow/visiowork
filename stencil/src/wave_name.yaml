@@ -1,0 +1,33 @@
+# no geometry and no text (the signal name is the lane's own text); it only reserves the name column and publishes PdO.
+# Signal-name cell: always the first member of a lane (created by WaveLane, never dragged by hand).
+# reference look: no box, no fill; text right-aligned (0.1 in gap to the wave), coloured like the lane (bold when the lane is coloured).
+# Width = the lane's NameCol (lane User.NC, read from the WaveDiagram); rename by double-clicking the text. The lane props are read through LISTSHEETREF() behind the
+# User.One guard, so a master dropped loose (not in a lane) shows plain black.
+name: WaveName
+label: "WaveName (訊號名稱格)"
+prompt: "波形 lane 的名稱格（由 WaveLane 自動建立）。雙擊文字即可改名；文字顏色跟 lane 的 Color。"
+hidden: true
+common: false
+size: {w: "GUARD(IFERROR(User.One*LISTSHEETREF()!User.NC,1.5))", h: "GUARD(0.4)"}
+include: [wave_member]
+defs:
+  XT: "LISTSHEETREF()!User.PX+{T.q_tw}"
+user:
+  msvShapeCategories: '"WaveBlock"'
+  Ord: "IFERROR(IF(User.One=1,LISTORDER(),0),0)"
+  # the pad publishes its list order PdO (cells index from it); TL=1: the copy of the pad inside every WaveTail group must stay silent
+  PD: "IFERROR(IF(AND(User.TL=1,User.Ord>=1,LISTSHEETREF()!User.PdO<>User.Ord),SETF(GetRef(LISTSHEETREF()!User.PdO),User.Ord),0),0)"
+text:
+  clear: true      # no geometry, no text: never a hit target (the name is the lane's own text)
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+  LinePattern: "0"
+  FillPattern: "0"
+  Para.HorzAlign: 2
+  RightMargin: "{T.wave_name_margin}"
+  LeftMargin: "0.02 in"
+  Char.Size: "{T.wave_name_size}"
+  Char.Font: "{T.cjk_font}"
+  Char.Color: "IFERROR(IF(User.One=1,RGB(LISTSHEETREF()!User.CR,LISTSHEETREF()!User.CG,LISTSHEETREF()!User.CB),RGB(0,0,0)),RGB(0,0,0))"
+  Char.Style: "IFERROR(IF(User.One=1,IF(LISTSHEETREF()!User.Hl,1,0),0),0)"

@@ -1,0 +1,48 @@
+# Background span (reset window, clock stopped, ...): a translucent rectangle drawn BETWEEN its two glued ends. Begin glues to the first
+# covered cell's left-top (lt), end to the last covered cell's right-bottom (rb) of the last covered lane; the geometry is the rectangle
+# (BeginX,BeginY)-(EndX,EndY) re-expressed in the shape's own (rotated) frame, so it follows the cells when lanes move or cycles are
+# inserted. Sent to back by the tool so it sits behind the waveforms. Re-glue begin / end to other cells to cover other lanes / cycles.
+name: WaveSpan
+label: "WaveSpan (波形標示區)"
+prompt: "波形底色區間（reset、clock 停住等）：兩端黏在方塊上，畫成半透明矩形。起點黏第一格的左上角（lt）、終點黏最後一條 lane 結束格的右下角（rb），放在波形後面。"
+kind: 1d
+common: false
+icon:
+  cells: {Height: "0.5 in", FillForegndTrans: "0", LineColor: "RGB(0,0,0)", LinePattern: "1"}   # the icon renderer shows a placeholder X for a translucent, un-outlined 1-D band
+size: {w: "GUARD(1)", h: "GUARD(0.4)"}
+line: [1, 1, 3, 2]       # slanted default: the icon shows a band, not a flat line
+props:
+  Label: {label: "Label 標籤", type: string, default: "", prompt: "區間說明文字"}
+  Color: {label: "Color 顏色", type: string, default: "", prompt: "WaveDrom 顏色字串（#rgb / #rrggbb / 顏色名）；實際底色由 User.R/G/B 決定"}
+user:
+  R: "{T.wave_span_r}"
+  G: "{T.wave_span_g}"
+  B: "{T.wave_span_b}"
+  C: "COS(Angle)"
+  Sn: "SIN(Angle)"
+cells:
+  LineColor: "RGB(User.R*0.7,User.G*0.7,User.B*0.7)"
+  LinePattern: 0
+  FillPattern: 1
+  FillForegnd: "RGB(User.R,User.G,User.B)"
+  FillForegndTrans: "{T.wave_span_trans}"
+  Char.Size: "8 pt"
+  Char.Font: "{T.font}"
+text:
+  field: "Prop.Label"
+  cells:
+    TxtWidth: "ABS(EndX-BeginX)"
+    TxtHeight: "ABS(EndY-BeginY)"
+    TxtPinX: "((BeginX+EndX)*0.5-PinX)*User.C+((BeginY+EndY)*0.5-PinY)*User.Sn+LocPinX"
+    TxtPinY: "-((BeginX+EndX)*0.5-PinX)*User.Sn+((BeginY+EndY)*0.5-PinY)*User.C+LocPinY"
+    TxtLocPinX: "TxtWidth*0.5"
+    TxtLocPinY: "TxtHeight*0.5"
+    TxtAngle: "-Angle"
+geometry:
+  - role: band
+    rows:
+      - {t: moveto, x: "(BeginX-PinX)*User.C+(BeginY-PinY)*User.Sn+LocPinX", y: "-(BeginX-PinX)*User.Sn+(BeginY-PinY)*User.C+LocPinY"}
+      - {t: lineto, x: "(EndX-PinX)*User.C+(BeginY-PinY)*User.Sn+LocPinX", y: "-(EndX-PinX)*User.Sn+(BeginY-PinY)*User.C+LocPinY"}
+      - {t: lineto, x: "(EndX-PinX)*User.C+(EndY-PinY)*User.Sn+LocPinX", y: "-(EndX-PinX)*User.Sn+(EndY-PinY)*User.C+LocPinY"}
+      - {t: lineto, x: "(BeginX-PinX)*User.C+(EndY-PinY)*User.Sn+LocPinX", y: "-(BeginX-PinX)*User.Sn+(EndY-PinY)*User.C+LocPinY"}
+      - {t: lineto, x: "(BeginX-PinX)*User.C+(BeginY-PinY)*User.Sn+LocPinX", y: "-(BeginX-PinX)*User.Sn+(BeginY-PinY)*User.C+LocPinY"}

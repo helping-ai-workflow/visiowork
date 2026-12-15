@@ -1,0 +1,35 @@
+# Timing arrow between two nodes (WaveDrom `edge`): a straight line glued to the `lt` point of the node blocks.
+# Arrow is the WaveDrom shape ("~>", "-|>", "<->", ...); arrowheads follow its first / last character.
+# A note on a single node has no end glue (Arrow empty).
+name: WaveEdge
+label: "WaveEdge (時序箭頭)"
+prompt: "波形 timing 箭頭。兩端黏在有 Node 的方塊左上角（lt）；Arrow 決定箭頭方向，Label 為說明文字。"
+kind: 1d
+line: [0, 0, 1, 0.6]      # slanted default: a readable icon (glued ends reposition it anyway)
+common: false
+size: {w: "GUARD(1)", h: "GUARD(0.1)"}
+props:
+  Label: {label: "Label 標籤", type: string, default: "", prompt: "箭頭說明文字，例如 setup"}
+  Arrow: {label: "Arrow 箭頭樣式", type: string, default: "~>", prompt: "WaveDrom 箭頭樣式：-> ~> -|> <-> ... ；空白 = 單點註記"}
+icon:   # the icon renderer drops a thin coloured 1-D line (only the arrowheads survive): heavy black line + big arrowhead
+  cells: {LineColor: "RGB(0,0,0)", LineWeight: "3 pt", EndArrow: "13", EndArrowSize: "4", Height: "0.5 in"}
+cells:
+  LineColor: "RGB(192,0,0)"
+  LineWeight: "1 pt"
+  BeginArrow: 'IF(LEFT(Prop.Arrow,1)="<",4,0)'
+  EndArrow: 'IF(RIGHT(Prop.Arrow,1)=">",4,0)'
+  Char.Size: "8 pt"
+  Char.Color: "RGB(192,0,0)"
+  Char.Font: "{T.font}"
+text:
+  field: "Prop.Label"
+  cells:
+    TxtPinX: "Width*0.5"
+    TxtPinY: "0.1 in"
+    TxtLocPinX: "TxtWidth*0.5"
+    TxtLocPinY: "TxtHeight*0.5"
+    TxtAngle: "-Angle"
+geometry:
+  - role: line
+    nofill: true
+    rows: [{t: moveto, x: 0, y: 0}, {t: lineto, x: "Width", y: 0}]

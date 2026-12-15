@@ -1,0 +1,29 @@
+# Minimal CDC: din (clk_s domain) -> u_src DFF -> SYNC2 sync cell (clk_d domain) -> q_out.
+# Check it with:  python -m visiowork schem build --spec skills/drawing-logic-schematic/example-sync2.yaml --dry-run
+# Units are inches. Module rect = [x, y, w, h] (lower-left + size); port `pos` = absolute y of the port centre.
+# Ports sit on the module edge, 0.2 in tall: keep their centres >= 0.4 in apart. Tag ports with `domain` too (rst_n is
+# an async input without a clock domain: left untagged). Pin positions come from
+# `python -m visiowork masters` (offsets from the instance centre): line pins up on the same y so wires stay straight.
+modules:
+  - inst: sync2_top
+    title: sync2_top
+    rect: [0.5, 0.5, 10, 4.5]
+    ports:
+      - {port: din,   dir: in,  side: left,  pos: 3.8, domain: clk_s}
+      - {port: clk_s, dir: in,  side: left,  pos: 3.2, domain: clk_s}
+      - {port: clk_d, dir: in,  side: left,  pos: 1.6, domain: clk_d}
+      - {port: rst_n, dir: in,  side: left,  pos: 0.9}
+      - {port: q_out, dir: out, side: right, pos: 3.8, domain: clk_d}
+instances:
+  # DFF centre (3.5, 3.6): d (2.95, 3.8), clk (2.95, 3.2), q (4.05, 3.8), clr (3.5, 2.9)
+  - {inst: u_src,  master: DFF-CLR, at: [3.5, 3.6], domain: clk_s, module: sync2_top}
+  # SYNC2 centre (7.5, 3.6): d (6.8, 3.8), clk (6.8, 3.6), q (8.2, 3.8), rst (7.5, 3.2)
+  - {inst: u_sync, master: SYNC2,   at: [7.5, 3.6], domain: clk_d, module: sync2_top}
+nets:
+  - {net: din,   driver: sync2_top.din,   sinks: [u_src.d]}
+  - {net: clk_s, driver: sync2_top.clk_s, sinks: [u_src.clk]}
+  - {net: line,  driver: u_src.q,         sinks: [u_sync.d]}          # crosses clk_s -> clk_d through the sync cell
+  - {net: clk_d, driver: sync2_top.clk_d, sinks: [u_sync.clk]}
+  # fan-out: ONE main line to the farthest sink (u_sync.rst, entered from below), a branch with a node dot straight up into u_src.clr
+  - {net: rst_n, driver: sync2_top.rst_n, sinks: [u_src.clr, u_sync.rst]}
+  - {net: q_out, driver: u_sync.q,        sinks: [sync2_top.q_out]}

@@ -1,0 +1,144 @@
+# Parameterized ANSI/IEEE distinctive-shape logic gate. Users drag the presets (AND2, NAND2, ...).
+# 8 inputs are pre-allocated; inputs above Inputs are NoShow (lead hidden, connection point parked on the body).
+# Layout (x): [lead + bubble room][ body ][bubble room + lead]. ANSI: an inverted pin's bubble touches the body edge
+# and the lead runs from the bubble's outer edge outwards. Every connection point sits at the outer lead end
+# (x=0 / x=Width), inverted or not, so a connector never ends inside a bubble and routing does not shift.
+name: gate
+label: "gate (參數化邏輯閘)"
+prompt: "參數化邏輯閘（底層 master）。請拖 AND2 / OR2 等預設；之後可在 Shape Data 或右鍵改 Type、Inputs、反相。"
+hidden: true
+size: {w: 1.0, h: "GUARD(User.Pitch*MAX(User.N,2))"}
+defs:
+  Y: "Height*(1-({i}-0.5)/User.N)"                        # input pin i, evenly spread over the height
+  INV: 'STRSAME(MID(User.Mask,{i},1),"1")'                 # input i inverted
+  BACK: "User.XL+User.IsOR*User.S*SQRT(MAX(0,1-(({Y}-Height*0.5)/(Height*0.5))*(({Y}-Height*0.5)/(Height*0.5))))"
+props:
+  Type: {label: "Type 類型", type: list, format: "AND;OR;XOR;BUF", default: AND,
+         prompt: "閘類型；NAND/NOR/XNOR/INV = 再把 InvertOut 設 1"}
+  Inputs: {label: "Inputs 輸入數", type: list, format: "2;3;4;5;6;7;8", default: "2",
+           prompt: "輸入腳數（BUF 固定 1）"}
+  InvertIn: {label: "InvertIn 輸入反相", type: string, default: "00000000",
+             prompt: "每個輸入一碼 0/1，左起 in1；例 01000000 = in2 反相"}
+  InvertOut: {label: "InvertOut 輸出反相", type: list, format: "0;1", default: "0",
+              prompt: "1 = 輸出畫反相圈（NAND/NOR/XNOR/INV）"}
+user:
+  Pitch: "{T.pitch}"
+  Lead: "{T.lead}"
+  Bub: "{T.bubble}"   # bubble diameter (row names are case-insensitive shape-wide: not "D", cp d exists)
+  N: 'IF(STRSAME(Prop.Type,"BUF"),1,LOOKUP(Prop.Inputs,Prop.Inputs.Format)+2)'
+  Mask: 'LEFT(Prop.InvertIn&"00000000",8)'
+  IsOR: 'OR(STRSAME(Prop.Type,"OR"),STRSAME(Prop.Type,"XOR"))'
+  IsXOR: 'STRSAME(Prop.Type,"XOR")'
+  InvO: 'STRSAME(Prop.InvertOut,"1")'
+  XL: "User.Bub+User.Lead"
+  XR: "Width-User.Bub-User.Lead"
+  BW: "User.XR-User.XL"
+  S: "User.BW*0.22"          # depth of the OR/XOR back curve
+  XO: "User.XL+User.IsXOR*User.BW*0.12"   # OR body left edge (XOR: after the extra curve)
+  XM: "User.XL+User.BW*0.4"  # AND: end of the flat part
+cells:
+  LocPinX: "Width*0.5"
+  LocPinY: "Height*0.5"
+text:
+  field: "Prop.Inst"
+  cells:
+    TxtWidth: "Width"
+    TxtHeight: "0.16 in"
+    TxtPinX: "Width*0.5"
+    TxtPinY: "-0.1 in"
+    TxtLocPinY: "TxtHeight*0.5"
+geometry:
+  - role: body_and
+    noshow: 'NOT(STRSAME(Prop.Type,"AND"))'
+    rows:
+      - {t: moveto, x: "User.XL", y: 0}
+      - {t: lineto, x: "User.XM", y: 0}
+      - {t: ellarc, x: "User.XM", y: "Height", a: "User.XR", b: "Height*0.5", c: 0, d: "(User.XR-User.XM)/(Height*0.5)"}
+      - {t: lineto, x: "User.XL", y: "Height"}
+      - {t: lineto, x: "User.XL", y: 0}
+  - role: body_or
+    noshow: "NOT(User.IsOR)"
+    rows:
+      - {t: moveto, x: "User.XO", y: 0}
+      # front: two quarter-ish ellipse arcs centred on the opposite back corner, meeting in a point at the tip
+      - {t: ellarc, x: "User.XR", y: "Height*0.5", a: "User.XO+(User.XR-User.XO)*0.5774", b: "Height*0.134", c: 0, d: "(User.XR-User.XO)/0.866/Height"}
+      - {t: ellarc, x: "User.XO", y: "Height", a: "User.XO+(User.XR-User.XO)*0.5774", b: "Height*0.866", c: 0, d: "(User.XR-User.XO)/0.866/Height"}
+      - {t: ellarc, x: "User.XO", y: 0, a: "User.XO+User.S", b: "Height*0.5", c: 0, d: "User.S/(Height*0.5)"}
+  - role: back_xor
+    noshow: "NOT(User.IsXOR)"
+    nofill: true
+    rows:
+      - {t: moveto, x: "User.XL", y: 0}
+      - {t: ellarc, x: "User.XL", y: "Height", a: "User.XL+User.S", b: "Height*0.5", c: 0, d: "User.S/(Height*0.5)"}
+  - role: body_buf
+    noshow: 'NOT(STRSAME(Prop.Type,"BUF"))'
+    rows:
+      - {t: moveto, x: "User.XL", y: 0}
+      - {t: lineto, x: "User.XR", y: "Height*0.5"}
+      - {t: lineto, x: "User.XL", y: "Height"}
+      - {t: lineto, x: "User.XL", y: 0}
+  - each: "1..8"
+    role: "lead_in{i}"
+    noshow: "{i}>User.N"
+    nofill: true
+    rows:
+      - {t: moveto, x: 0, y: "{Y}"}
+      - {t: lineto, x: "{BACK}-IF({INV},User.Bub,0)", y: "{Y}"}
+  - each: "1..8"
+    role: "bubble_in{i}"
+    noshow: "OR({i}>User.N,NOT({INV}))"
+    rows:
+      - {t: ellipse, x: "{BACK}-User.Bub*0.5", y: "{Y}", a: "{BACK}", b: "{Y}", c: "{BACK}-User.Bub*0.5", d: "{Y}+User.Bub*0.5"}
+  - role: lead_out
+    nofill: true
+    rows:
+      - {t: moveto, x: "User.XR+IF(User.InvO,User.Bub,0)", y: "Height*0.5"}
+      - {t: lineto, x: "Width", y: "Height*0.5"}
+  - role: bubble_out
+    noshow: "NOT(User.InvO)"
+    rows:
+      - {t: ellipse, x: "User.XR+User.Bub*0.5", y: "Height*0.5", a: "User.XR+User.Bub", b: "Height*0.5", c: "User.XR+User.Bub*0.5", d: "Height*0.5+User.Bub*0.5"}
+cps:
+  - each: "1..8"
+    name: "in{i}"
+    x: 0
+    y: "{Y}"
+    noshow: "{i}>User.N"
+  - {name: out, x: "Width", y: "Height*0.5"}
+actions:
+  - {name: TypeMenu, menu: "Type 類型"}
+  - each: [AND, OR, XOR, BUF]
+    name: "Type{v}"
+    menu: "{v}"
+    action: 'SETF(GetRef(Prop.Type),"""{v}""")'
+    checked: 'STRSAME(Prop.Type,"{v}")'
+    flyout: true
+  - {name: InputsMenu, menu: "Inputs 輸入數", invisible: 'STRSAME(Prop.Type,"BUF")'}
+  - each: "2..8"
+    name: "Inputs{i}"
+    menu: "{i}"
+    action: 'SETF(GetRef(Prop.Inputs),"""{i}""")'
+    checked: "User.N={i}"
+    flyout: true
+  - name: InvOut
+    menu: "Invert output 輸出反相"
+    action: 'SETF(GetRef(Prop.InvertOut),IF(User.InvO,"""0""","""1"""))'
+    checked: "User.InvO"
+    begin_group: true
+  - {name: InvMenu, menu: "Invert input 輸入反相"}
+  - each: "1..8"
+    name: "Inv{i}"
+    menu: "in{i}"
+    action: 'SETF(GetRef(Prop.InvertIn),""""&LEFT(User.Mask,{i}-1)&IF({INV},"0","1")&MID(User.Mask,{i}+1,8)&"""")'
+    checked: "{INV}"
+    invisible: "{i}>User.N"
+    flyout: true
+presets:
+  - {name: AND2, label: "AND2 (二輸入及閘)", prompt: "AND 閘。拖到頁面後，右鍵或 Shape Data 可改輸入數、類型、反相。", props: {Type: AND, Inputs: "2"}}
+  - {name: NAND2, label: "NAND2 (二輸入反及閘)", prompt: "NAND 閘（AND + 輸出反相）。右鍵可改輸入數與反相。", props: {Type: AND, Inputs: "2", InvertOut: "1"}}
+  - {name: OR2, label: "OR2 (二輸入或閘)", prompt: "OR 閘。右鍵或 Shape Data 可改輸入數、類型、反相。", props: {Type: OR, Inputs: "2"}}
+  - {name: NOR2, label: "NOR2 (二輸入反或閘)", prompt: "NOR 閘（OR + 輸出反相）。右鍵可改輸入數與反相。", props: {Type: OR, Inputs: "2", InvertOut: "1"}}
+  - {name: XOR2, label: "XOR2 (二輸入互斥或閘)", prompt: "XOR 閘。右鍵或 Shape Data 可改輸入數、類型、反相。", props: {Type: XOR, Inputs: "2"}}
+  - {name: XNOR2, label: "XNOR2 (二輸入反互斥或閘)", prompt: "XNOR 閘（XOR + 輸出反相）。右鍵可改輸入數與反相。", props: {Type: XOR, Inputs: "2", InvertOut: "1"}}
+  - {name: INV, label: "INV (反相器)", prompt: "反相器（BUF + 輸出反相）。右鍵可改成 BUF 或其他閘。", props: {Type: BUF, InvertOut: "1"}}
+  - {name: BUF, label: "BUF (緩衝器)", prompt: "緩衝器。右鍵可加輸出反相（INV）或改成其他閘。", props: {Type: BUF}}
