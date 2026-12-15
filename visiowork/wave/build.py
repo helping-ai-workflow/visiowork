@@ -744,7 +744,7 @@ def _lane_data(lane: Lane, doc: WaveDoc) -> dict:
             "Group": json.dumps(lane.group, ensure_ascii=False) if lane.group else "",
             "UnitNs": "" if doc.unit_ns is None else _num(doc.unit_ns),
             "Color": lane.color or "", "Weight": _num(lane.weight if lane.weight is not None else theme()["weight"]),
-            **({"Runs": "1"} if lane.runs else {})}
+            **({"Runs": "1"} if lane.runs else {}), **({"Alias": "1"} if lane.alias else {})}
 
 
 def dropped_edges(doc: WaveDoc) -> list:

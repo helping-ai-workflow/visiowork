@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.5] - 2026-12-15
+
+### Added
+- **A lane can mark its name as an intentional rename of its `src`** (waveforms). WaveDrom / JSON lane key `"alias": true`, Python `Lane.alias = True`; stored on the drawn lane as Shape Data `Alias` = 1 (written only when set, like `Runs`) and read back from the drawing, so it round-trips. W006 (lane name differs from the last segment of `Src`: renamed signal?) skips such a lane, so a document whose lanes are renamed on purpose (`data (valid)` for `tb.pipe_core.data`, `clk_a` for `tb.clk_x`) no longer drowns its real stale-name warnings. Named `alias` because the lane's name is an alias of the signal its `src` names; a boolean rather than a second name string, because the `src` already holds the real name. Stored as Shape Data (like the lane's other per-signal values `Src` / `Async` / `Runs`) rather than a User cell, so it can be set by hand in Visio's Shape Data window.
+- **New check W013** (info): a lane marked `alias` whose name equals the last segment of its `Src` anyway. The mark is unneeded and would keep W006 quiet once the signal really is renamed. Info, not warn: it is harmless today.
+- **New check S024** (warn, schematics): a free text label (spec `labels:`) whose text is exactly a name the same page / scope already shows for an instance or a net (a part's name, a module / black-box title, a net-label tag, a port), e.g. a free label `reg_a` next to flip-flop `reg_a`: the name appears twice. Exact text only, same page only.
+
+### Migration
+- None required. Add `"alias": true` to lanes renamed on purpose and re-import to silence their W006 warnings. Schematics with a free label repeating a shown name may now get S024 warnings.
+
 ## [0.6.4] - 2026-12-15
 
 ### Fixed

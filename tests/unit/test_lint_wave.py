@@ -216,7 +216,7 @@ def test_w010_negative_leftover_soft_deleted_lane_is_info():
 
 def test_rules_yaml():
     rules = runner.load_rules([RULES])
-    assert [r["id"] for r in rules] == [f"W{i:03d}" for i in range(3, 13)]        # W001 (Entry) and W002 (label on the first cell) are gone
+    assert [r["id"] for r in rules] == [f"W{i:03d}" for i in range(3, 14)]        # W001 (Entry) and W002 (label on the first cell) are gone
     assert all(r["applies"] == "waveform" for r in rules)
     sev = {r["id"]: r["severity"] for r in rules}
     assert sev["W008"] == "warn" and sev["W009"] == "error" and sev["W010"] == "info" and sev["W011"] == "error"

@@ -1,4 +1,4 @@
-"""Schematic lint rules S001-S023 (unconnected part pins, net-label tags clear of text, junction dots, junctions / fixed wire segments clear of part bodies, sync cell / qualified CDC crossings, RTL cross-check incl. black-box sub-modules, straight data paths, dynamic
+"""Schematic lint rules S001-S024 (unconnected part pins, net-label tags clear of text, junction dots, junctions / fixed wire segments clear of part bodies, sync cell / qualified CDC crossings, RTL cross-check incl. black-box sub-modules, straight data paths, dynamic
 connectors).
 
 A black box (schem spec `submodules:`) is a Text-master box with Shape Data Role = BlackBox, Inst, Module, Parent (and Omit); its ports
@@ -1164,3 +1164,50 @@ def s022(doc, ctx: LintCtx):
     """Every output pin a part draws drives something (a part whose output goes nowhere is usually a missing net); `open` excuses it."""
     return [_v(f"{_g(s, 'Inst') or s.id}.{pin}: output drives nothing (add its net, or mark it `open: {{{pin}: \"<reason>\"}}`)",
                [s.id], p.index) for p, s, pin in _pin_use(doc, ctx, False)]
+
+
+def _is_free_text(s) -> bool:
+    """A free text label (schem spec `labels:`, a module note): a Text-master shape carrying no Role / Inst / Net / Port."""
+    return (not s.one_d and _is(s, "text") and not _g(s, "Role") and not _g(s, "Inst") and not _g(s, "Net")
+            and not _g(s, "Port") and bool((s.text or "").strip()))
+
+
+def _shown_names(p) -> dict:
+    """name -> what shows it: the names a schematic page displays for its instances (a part's name, a module / black-box title) and
+    nets (a net-label tag, a port)."""
+    out: dict = {}
+    for s in p.shapes.values():
+        if s.one_d or _is_free_text(s) or _is_junction(s) or _is_bend(s):
+            continue
+        if _is_label(s):
+            n, what = (s.text or "").strip() or _g(s, "Net"), f"net label of {_g(s, 'Net')!r}"
+        elif _is(s, "port"):
+            n, what = (s.text or "").strip() or _g(s, "Port"), "port"
+        elif _is_box(s):
+            n, what = (s.text or "").split("\n")[0].strip(), "black box title"
+        elif s.id in p.containers and _g(s, "Inst"):
+            n, what = _g(s, "Title") or _g(s, "Inst"), "module title"
+        elif _g(s, "Inst") and not _is(s, "text") and (s.text or "").strip():
+            n, what = (s.text or "").strip(), f"instance name of {_g(s, 'Inst')!r}"
+        else:
+            continue
+        if n:
+            out.setdefault(n, what)
+    return out
+
+
+@_scoped
+def s024(doc, ctx: LintCtx):
+    """A free text label whose text equals a name the page already shows for an instance or a net (exact text, same page / scope): the
+    name appears twice and reads as two things."""
+    out = []
+    for p in doc.pages:
+        names = _shown_names(p)
+        for t in sorted((s for s in p.shapes.values() if _is_free_text(s)), key=lambda s: s.id):
+            txt = t.text.strip()
+            if txt in names:
+                v = _v(f"free label {txt!r} repeats the {names[txt]} on the same page: drop the label (or say something else)",
+                       [t.id], p.index)
+                v.severity = "warn"
+                out.append(v)
+    return out

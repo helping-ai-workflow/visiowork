@@ -7,7 +7,7 @@
 - {id: W005, severity: error, check: "visiowork.lint.wave_rules:w005", applies: waveform, auto_fixable: false,
    message: "lane 超過 400 格：停下來詢問使用者"}
 - {id: W006, severity: warn, check: "visiowork.lint.wave_rules:w006", applies: waveform, auto_fixable: false,
-   message: "lane 名稱跟 Src 的末段不一致（過時名稱？）"}
+   message: "lane 名稱跟 Src 的末段不一致（過時名稱？刻意改名就在 lane 加 alias: true）"}
 - {id: W007, severity: info, check: "visiowork.lint.wave_rules:w007", applies: waveform, auto_fixable: false,
    message: "這一列是 async（不在 clock 格點上）"}
 - {id: W008, severity: warn, check: "visiowork.lint.wave_rules:w008", applies: waveform, auto_fixable: false,
@@ -20,3 +20,5 @@
    message: "lead（phase 間隔）蓋掉了一個邊緣：第一格 clock 的起始邊緣跟 lead 同準位（glitch），或 phase 超過半個 clock 週期；以第一個邊緣當起點（下降緣用 n）"}
 - {id: W012, severity: info, check: "visiowork.lint.wave_rules:w012", applies: waveform, auto_fixable: false,
    message: "run lane（精確時間，每格長度不同）：不能在 Visio 裡用插入 cycle 編輯；改 WaveDrom 的 runs 再匯入"}
+- {id: W013, severity: info, check: "visiowork.lint.wave_rules:w013", applies: waveform, auto_fixable: false,
+   message: "lane 標了 alias，但名稱跟 Src 的末段一樣：alias 多餘，拿掉（它會讓之後真的改名時 W006 不報）"}
