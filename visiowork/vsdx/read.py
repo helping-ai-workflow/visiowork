@@ -11,7 +11,7 @@ import math
 import re
 
 from visiowork.model import Connect, Container, Document, Page, Shape
-from visiowork.vsdx.effective import Package, raw_cells
+from visiowork.vsdx.effective import Package, load, raw_cells
 from visiowork.vsdx.view import ShapeView
 from visiowork.vsdx.xml import V
 
@@ -254,7 +254,7 @@ def _order_list(pg: Page, c: Container) -> None:
 
 def read(src, page: int | None = None) -> Document:
     """Document model of a .vsdx (path or bytes); `page` (1-based) reads only that page, like `com.read(path, page)`."""
-    pkg = Package(src)
+    pkg = load(src)                 # parsed once per process for the same bytes
     pages = []
     for i, (p, root) in enumerate(pkg.pages, 1):
         if page is None or page == i:

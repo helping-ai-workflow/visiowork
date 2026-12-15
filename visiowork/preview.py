@@ -21,7 +21,7 @@ import math
 import re
 from html import escape
 
-from visiowork.vsdx.effective import Package
+from visiowork.vsdx.effective import load
 from visiowork.vsdx.read import _values, read
 from visiowork.vsdx.view import ShapeView
 from visiowork.vsdx.xml import V
@@ -258,7 +258,7 @@ class _Page:
         if not doc.pages:
             raise ValueError(f"page {page} does not exist")
         self.pg = doc.pages[0]
-        self.pkg = Package(src)
+        self.pkg = load(src)            # the same parse as read() above
         _p, root = self.pkg.pages[page - 1]
         box = root.find(V + "Shapes")
         self.el = {int(s.get("ID")): s for s in (box.findall(V + "Shape") if box is not None else [])}
@@ -944,6 +944,21 @@ def _lane(sc: Scene, ln: dict) -> None:
             sc.add(k="poly", pts=[(x0 + s_, lo), (x1 - s_, hi)], stroke=col, w=0.75, tag="xhatch")
         elif label:
             sc.text(x0 + s_ + 0.04, mid, label, 7, "#000000", tag="txt_cell")
+
+
+def shared_scene(src, page: int = 1) -> Scene:
+    """scene(src, page), built once per page of the same document content (the check rules each judge the same preview). The Scene
+    is shared: callers must not change it. A page the preview cannot draw raises its error again on every call."""
+    cache = load(src).__dict__.setdefault("_scenes", {})
+    if page not in cache:
+        try:
+            cache[page] = (scene(src, page), None)
+        except Exception as e:                      # noqa: BLE001 - remembered and re-raised, as scene() would raise it again
+            cache[page] = (None, e)
+    sc, err = cache[page]
+    if err is not None:
+        raise err
+    return sc
 
 
 def write(src, page: int, out: str, dpi: float = 100.0) -> Scene:
