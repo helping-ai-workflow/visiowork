@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.6] - 2026-12-16
+
+### Changed
+- **Span and arrow labels are plain text you can edit in place** (waveforms). A WaveSpan / WaveEdge showed its label through a text field bound to Shape Data `Label`; Visio treats a field as one atomic object, so double-clicking the label and typing did nothing useful. `wave import` now writes the label as the shape's own plain text (still storing Shape Data `Label`, same value), so a double-click opens ordinary text editing. The shape text is the label everywhere: readback (`wave readback`), `visiowork check` (D011 / D014 / D021 / D027 and the messages naming a span or arrow) and the preview read it, so an edit made in Visio wins. When the text is empty they fall back to Shape Data `Label`, so pages built before 0.6.6 (label shown by the master's field) read as before. Font, size, colour and the label position the builder computes are unchanged (the generated page differs only in the two shapes' text; the preview is pixel-identical). The stencil masters keep their field (a WaveSpan / WaveEdge dragged straight from the stencil still shows `Label`); only the drawn shapes carry plain text. Waveform cells (double-click edits their value) and schematic names (still field-driven) are unchanged.
+
+### Migration
+- Re-import (`wave import`) a waveform page to get editable span / arrow labels; pages built before keep the field-driven label (still read correctly).
+
 ## [0.6.5] - 2026-12-15
 
 ### Added

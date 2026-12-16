@@ -22,7 +22,7 @@ cells:
   Char.Color: "RGB(192,0,0)"
   Char.Font: "{T.font}"
 text:
-  field: "Prop.Label"
+  field: "Prop.Label"    # a fresh drop only: wave import overwrites it with the label as plain text (set_text), so a double-click edits it
   cells:
     TxtPinX: "Width*0.5"
     TxtPinY: "0.1 in"

@@ -156,6 +156,18 @@ class Document:
         return cls(d["path"], [Page.from_dict(p) for p in d.get("pages", [])])
 
 
+def wave_label(s) -> str:
+    """The label of a WaveSpan / WaveEdge: its shape text, which the builder writes as plain text (0.6.6) so a double-click edits it in
+    place and the edit wins; Shape Data Label when the text is empty (pages built before 0.6.6 show it through the master's field)."""
+    t = (s.text or "").strip()
+    if t:
+        return t
+    for k, v in s.data.items():
+        if k.lower() == "label":
+            return (v or "").strip()
+    return ""
+
+
 def load_model(path: str) -> Document:
     with open(path, encoding="utf-8-sig") as f:  # utf-8-sig: PowerShell may write a BOM
         return Document.from_dict(json.load(f))
