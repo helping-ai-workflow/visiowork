@@ -1101,6 +1101,8 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         if route:
             data["Route"] = route
         er = o.add("drop", master=_m("WaveEdge", stencil), page=page, x=ox + name_col, y=oy - (src[0] + 0.5) * pitch, data=data, **kw)
+        if e.label:                   # plain text, not a field showing Prop.Label: a double-click edits it in place (the text wins on readback)
+            o.add("set_text", shape=er, text=e.label)
         # each end at the mark time INSIDE its lane's row (mid-height): glued to a cell corner the head sat on the boundary with the
         # lane above and read as pointing at the wrong signal; a mark inside a cell glues to a point at that time, not the cell's start
         sref, scp = node_cp(*src[:3])
@@ -1139,6 +1141,8 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         sp = o.add("drop", master=_m("WaveSpan", stencil), page=page, x=ox + name_col, y=oy - (min(idx) + 0.5) * pitch, data=data,
                    **kw)
         o.add("set_user", shape=sp, user={"R": str(r), "G": str(g), "B": str(b)})
+        if s.label:                   # plain text, as the arrow's label
+            o.add("set_text", shape=sp, text=s.label)
         b0, b1 = cell_ref(min(idx), k0), cell_ref(max(idx), k1)
         cp0, cp1 = "lt", "rb"
         if f0 != 0 and f0 < 1:          # inside the cell, or in the lane's lead left of its first cell (fx < 0)

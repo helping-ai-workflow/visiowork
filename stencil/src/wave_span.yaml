@@ -29,7 +29,7 @@ cells:
   Char.Size: "8 pt"
   Char.Font: "{T.font}"
 text:
-  field: "Prop.Label"
+  field: "Prop.Label"    # a fresh drop only: wave import overwrites it with the label as plain text (set_text), so a double-click edits it
   cells:
     TxtWidth: "ABS(EndX-BeginX)"
     TxtHeight: "ABS(EndY-BeginY)"

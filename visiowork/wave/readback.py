@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Optional
 
-from visiowork.model import Page, Shape
+from visiowork.model import Page, Shape, wave_label
 
 from . import struct as st
 from .color import norm_color, theme
@@ -146,7 +146,7 @@ def to_wavedoc(page: Page, diagram: Optional[int] = None) -> WaveDoc:
             if dst and g["end"].to_id == g["begin"].to_id and not s.data.get("Arrow"):
                 dst = ""                    # a single-node note: both ends sit on its node's cell, no arrow
             if src:
-                doc.edges.append(Edge(src, dst or "", s.data.get("Label", ""), s.data.get("Arrow", "") if dst else ""))
+                doc.edges.append(Edge(src, dst or "", wave_label(s), s.data.get("Arrow", "") if dst else ""))
         elif s.master == "WaveHeader" and s.data.get("Title") and norm_color(s.data.get("Color")):
             if multi and not (ext[mine][1] - TOL <= s.pin[1] <= ext[mine][0] + TOL):
                 continue
@@ -174,7 +174,7 @@ def to_wavedoc(page: Page, diagram: Optional[int] = None) -> WaveDoc:
             if t1 is not None and a1 < t1 <= b1:
                 end = _int(t1, end) if float(t1).is_integer() else t1
             lo, hi = min(l0, l1), max(l0, l1)          # the span covers every lane between its two glued ends
-            doc.spans.append(Span(span_lane_names(doc, lo, hi), start, end, s.data.get("Label", ""),
+            doc.spans.append(Span(span_lane_names(doc, lo, hi), start, end, wave_label(s),
                                   s.data.get("Color", "")))
     return doc
 

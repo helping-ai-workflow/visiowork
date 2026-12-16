@@ -21,6 +21,7 @@ import math
 import re
 from html import escape
 
+from visiowork.model import wave_label
 from visiowork.vsdx.effective import load
 from visiowork.vsdx.read import _values, read
 from visiowork.vsdx.view import ShapeView
@@ -391,15 +392,16 @@ def scene(src, page: int = 1) -> Scene:
                 x1 = ln_["x_name"] + _num(t1) * ln_["unit"]
             from visiowork.wave.build import span_rgb
             fill = "#" + "".join(f"{v:02x}" for v in span_rgb(_g(s, "Color")))
-            sc.add(k="rect", x0=x0, y0=rn[2], x1=x1, y1=rb[3], stroke=None, fill=fill, tag="span", label=_g(s, "Label"))
-            if _g(s, "Label"):
-                lay = label_layout(P, s, _g(s, "Label"))
+            lab = wave_label(s)
+            sc.add(k="rect", x0=x0, y0=rn[2], x1=x1, y1=rb[3], stroke=None, fill=fill, tag="span", label=lab)
+            if lab:
+                lay = label_layout(P, s, lab)
                 if lay is None:
-                    sc.text((rb[0] + rn[1]) / 2, rb[3] - 0.02, _g(s, "Label"), 7, "#000000", "middle", "top", tag="txt_span")
+                    sc.text((rb[0] + rn[1]) / 2, rb[3] - 0.02, lab, 7, "#000000", "middle", "top", tag="txt_span")
                 else:
                     bx, lines, size = lay
                     sc.text((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, "\n".join(lines), size, "#000000", "middle",
-                            "middle", tag="txt_span", box=bx, sid=s.id, label=_g(s, "Label"))
+                            "middle", tag="txt_span", box=bx, sid=s.id, label=lab)
     # 4. parts, ports, text boxes, junctions
     for s in shapes.values():
         if s.one_d or s.id in lane_ids or s.id in in_lane or master(s) in ("Module", "WaveHeader") or s.user.get("IsWD") == "1":
@@ -451,17 +453,18 @@ def scene(src, page: int = 1) -> Scene:
             col = col if col.startswith("#") else EDGE_COLOR
             tcol = _hex(v.get("Character/0/Color"))
             tcol = tcol if tcol.startswith("#") else col
-            sc.add(k="poly", pts=pts or [a, z], stroke=col, w=1.0, arrow=arrow and a != z, tag="edge", label=_g(s, "Label"),
+            lab = wave_label(s)
+            sc.add(k="poly", pts=pts or [a, z], stroke=col, w=1.0, arrow=arrow and a != z, tag="edge", label=lab,
                    x0=a[0], y0=a[1], sid=s.id)
-            if _g(s, "Label"):
-                lay = label_layout(P, s, _g(s, "Label"))
+            if lab:
+                lay = label_layout(P, s, lab)
                 if lay is None:
-                    sc.text((a[0] + z[0]) / 2, (a[1] + z[1]) / 2 + 0.03, _g(s, "Label"), 7, tcol, "middle", "bottom",
+                    sc.text((a[0] + z[0]) / 2, (a[1] + z[1]) / 2 + 0.03, lab, 7, tcol, "middle", "bottom",
                             tag="txt_edge")
                 else:
                     bx, lines, size = lay
                     sc.text((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, "\n".join(lines), size, tcol, "middle",
-                            "middle", tag="txt_edge", box=bx, sid=s.id, label=_g(s, "Label"))
+                            "middle", tag="txt_edge", box=bx, sid=s.id, label=lab)
     return sc
 
 
