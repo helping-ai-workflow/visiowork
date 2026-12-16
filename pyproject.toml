@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "visiowork"
-version = "0.6.6"
+version = "0.6.7"
 description = "Digital IC Visio figures: editable logic schematics and timing waveforms"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = ["PyYAML"]
 
 [project.optional-dependencies]
-dev = ["pytest", "jsonschema"]
+dev = ["pytest", "pytest-xdist", "jsonschema"]
 preview = ["Pillow"]   # `visiowork preview --out x.png` (an .svg preview needs nothing)
 
 [tool.setuptools.packages.find]

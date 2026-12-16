@@ -1,5 +1,11 @@
 # Changelog
 
+
+## [0.6.7] - 2026-12-16
+
+### Changed
+- CI runs the test suite in parallel (`pytest -n auto`, pytest-xdist added to the `dev` extra) and caches pip downloads. The same tests run; locally the CI selection takes 2 min 23 s on 4 workers instead of 6-9 min serially on the runner.
+
 ## [0.6.6] - 2026-12-16
 
 ### Changed
