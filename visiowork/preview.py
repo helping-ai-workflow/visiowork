@@ -21,7 +21,7 @@ import math
 import re
 from html import escape
 
-from visiowork.model import wave_label
+from visiowork.model import span_label_shape, wave_label
 from visiowork.vsdx.effective import load
 from visiowork.vsdx.read import _values, read
 from visiowork.vsdx.view import ShapeView
@@ -375,6 +375,7 @@ def scene(src, page: int = 1) -> Scene:
     ends = {}
     for c in pg.connects:
         ends.setdefault(c.connector_id, {})[c.end] = c
+    used_labels: set = set()              # span label shapes drawn with their span
     for s in shapes.values():
         if master(s) == "WaveSpan":
             e = ends.get(s.id, {})
@@ -392,21 +393,26 @@ def scene(src, page: int = 1) -> Scene:
                 x1 = ln_["x_name"] + _num(t1) * ln_["unit"]
             from visiowork.wave.build import span_rgb
             fill = "#" + "".join(f"{v:02x}" for v in span_rgb(_g(s, "Color")))
-            lab = wave_label(s)
+            lab = wave_label(s, pg)
             sc.add(k="rect", x0=x0, y0=rn[2], x1=x1, y1=rb[3], stroke=None, fill=fill, tag="span", label=lab)
+            # its label: the label shape in front of the page (0.6.8; drawn here, with its span, as before), else the span's own text
+            ls = span_label_shape(pg, s)
+            ls = ls if ls is not None and (ls.text or "").strip() else None
+            if ls is not None:
+                used_labels.add(ls.id)
             if lab:
-                lay = label_layout(P, s, lab)
+                lay = text_layout(P, ls, lab) if ls is not None else label_layout(P, s, lab)
                 if lay is None:
                     sc.text((rb[0] + rn[1]) / 2, rb[3] - 0.02, lab, 7, "#000000", "middle", "top", tag="txt_span")
                 else:
                     bx, lines, size = lay
                     sc.text((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, "\n".join(lines), size, "#000000", "middle",
-                            "middle", tag="txt_span", box=bx, sid=s.id, label=lab)
+                            "middle", tag="txt_span", box=bx, sid=s.id, label=lab, lid=ls.id if ls is not None else s.id)
     # 4. parts, ports, text boxes, junctions
     for s in shapes.values():
         if s.one_d or s.id in lane_ids or s.id in in_lane or master(s) in ("Module", "WaveHeader") or s.user.get("IsWD") == "1":
             continue
-        if _g(s, "Role").lower() == "region":
+        if _g(s, "Role").lower() == "region" or s.id in used_labels:
             continue
         if _g(s, "Role") == "WaveLeader":                 # a span label's leader line (its ends in Shape Data)
             q = [_num(_g(s, k), math.nan) for k in ("X0", "Y0", "X1", "Y1")]
@@ -453,7 +459,7 @@ def scene(src, page: int = 1) -> Scene:
             col = col if col.startswith("#") else EDGE_COLOR
             tcol = _hex(v.get("Character/0/Color"))
             tcol = tcol if tcol.startswith("#") else col
-            lab = wave_label(s)
+            lab = wave_label(s, pg)
             sc.add(k="poly", pts=pts or [a, z], stroke=col, w=1.0, arrow=arrow and a != z, tag="edge", label=lab,
                    x0=a[0], y0=a[1], sid=s.id)
             if lab:
@@ -492,6 +498,20 @@ def label_layout(P: "_Page", s, text: str):
     lines = wrap_lines(text, size * 72, tw)
     w = max(len(x) for x in lines) * size * 0.55
     h = size * 1.2 * len(lines)
+    return (X - w / 2, Y - h / 2, X + w / 2, Y + h / 2), lines, size * 72
+
+
+def text_layout(P: "_Page", s, text: str):
+    """label_layout of a 2-D text shape (a span's label shape, 0.6.8): its text block is the shape's box (centred on its pin, as wide
+    as the shape), unrotated."""
+    v = P.vals(s.id)
+    x0, y0, x1, y1 = s.bbox()
+    tw = x1 - x0
+    size = _num(v.get("Character/0/Size"), 8 / 72)
+    lines = wrap_lines(text, size * 72, tw)
+    w = max(len(x) for x in lines) * size * 0.55
+    h = size * 1.2 * len(lines)
+    X, Y = (x0 + x1) / 2, (y0 + y1) / 2
     return (X - w / 2, Y - h / 2, X + w / 2, Y + h / 2), lines, size * 72
 
 

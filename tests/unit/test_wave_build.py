@@ -156,7 +156,7 @@ def test_edges_and_spans_glue_to_block_points():
     assert sp["end"][0].data["Value"] == "1"    # last covered cell (end = 3 exclusive) is 2: "0.10"[2]
     assert spans[0].user["R"] == "255" and spans[0].user["G"] == "204" and spans[0].user["B"] == "0"
     # no Rows props; Lanes records the covered lanes for `visiowork check` (D026), never read back by the build
-    assert set(spans[0].data) - {"LabelRow"} == {"Label", "Color", "Lanes"}
+    assert set(spans[0].data) - {"LabelRow"} == {"Label", "Color", "Lanes", "LabelKey"}   # LabelKey: its label shape's (0.6.8)
 
 
 def test_span_over_two_lanes_glues_top_lane_begin_and_bottom_lane_end():

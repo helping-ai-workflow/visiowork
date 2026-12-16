@@ -1,6 +1,17 @@
 # Changelog
 
 
+## [0.6.8] - 2026-12-16
+
+### Fixed
+- **A span label can be clicked and edited in place** (waveforms). 0.6.6 made the label the WaveSpan's own plain text, but a span is sent to the back (its translucent fill sits behind the waveform), so every lane / cell / diagram shape drawn after it is hit first: clicking the label selected the cell under it and double-clicking edited that cell's value. `wave import` now draws the span with no text and its label as a separate text-only shape: a `Text` master shape (Shape Data `Role` = `WaveSpanLabel`), no fill and no line, so Visio hits it only on its text and it hides no cell elsewhere from a click. It is drawn after everything else on the page (after every block of a multi-block page), so it is in front of every shape, and it is linked to its span by Shape Data `LabelKey` (the same value on both: a hash of where the label is drawn, the span's lanes, times and label; a key rather than a shape id, because the build's ops name shapes before they have ids). It sits exactly where the span's text block put the label (same centre, width and height), in the span label look: Arial, the page's one span-label size, black, centred, 4 pt margins, a white text background (the span master's). The span keeps its text-block cells, empty. Why not bring the whole span to the front: its fill would then cover the cells it shades and take their clicks. Why no new master: the stencil cannot be rebuilt without Visio, and the existing `Text` master (already used for titles, notes and leader lines) does the job.
+- The label shape's text is the label everywhere: `wave readback`, `visiowork check` (D011 / D014 / D021 / D025 / D027 and every message naming a span) and the preview read it, so an edit made in Visio wins. When a span has no label shape (deleted by hand, or a page built before 0.6.8) or its text is empty, they fall back to the span's own text (pages built by 0.6.6 / 0.6.7), then to Shape Data `Label` (pages built before 0.6.6, label shown by the master's field). Deleting the label shape therefore does not remove the label from readback / check (Shape Data `Label` still holds it); clear `Label` too to drop it. The label shape does not follow its span when the span is re-glued or cells are inserted (a leader line never did either); D021 reports a label left off its span's time range. D025 (a span label under the fill of a span drawn in front of it) judges the label shape's own place in z-order: in front of every span, it is never covered.
+- Arrow (WaveEdge) labels are unchanged: each arrow is drawn after every cell of its diagram and nothing drawn after it overlaps its label (checked on a two-block page), so a click on an arrow label already selects the arrow and a double-click edits its text.
+- The vsdx writer caches the font name for a `FONT("...")` formula (as Visio does), so the preview and checks read the label shape's font.
+
+### Migration
+- Re-import (`wave import`) a waveform page to get clickable span labels. Pages built before keep the span's own text (0.6.6 / 0.6.7) or the field-driven label (older) and read as before. The preview of a re-imported page is unchanged.
+
 ## [0.6.7] - 2026-12-16
 
 ### Changed

@@ -14,6 +14,7 @@ import pytest
 from visiowork import __main__ as cli
 from visiowork import check as C
 from visiowork import preview as pv
+from visiowork.model import span_label_shape
 from visiowork.vsdx import read as vread
 from visiowork.wave import struct as st
 
@@ -301,13 +302,37 @@ def test_no_span_label_is_covered_by_another_span(env):
     assert [v for v in C.d025(vread.read(doc), doc) if v.severity == "error"] == []
 
 
-def test_d025_errors_a_label_under_another_span(env):
+def _as_067(doc, sid):
+    """The page as 0.6.6 / 0.6.7 built it for span sid: its label shape deleted, the label the span's own text."""
+    pg = vread.read(doc).pages[0]
+    lab = span_label_shape(pg, pg.shapes[sid])
+    with zipfile.ZipFile(doc) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    x = parts["visio/pages/page1.xml"].decode()
+    m = re.search(rf'<Shape ID="{lab.id}".*?</Shape>', x, re.S)
+    x = x[:m.start()] + x[m.end():]
+    m = re.search(rf'<Shape ID="{sid}".*?</Shape>', x, re.S)
+    body = re.sub(r"<Text>.*?</Text>|<Text\s*/>", "", m.group(0), flags=re.S).replace("</Shape>", f"<Text>{lab.text}</Text></Shape>")
+    parts["visio/pages/page1.xml"] = (x[:m.start()] + body + x[m.end():]).encode()
+    with zipfile.ZipFile(doc, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+
+
+@pytest.mark.parametrize("old", [True, False])
+def test_d025_errors_a_label_under_another_span(env, old):
+    """A label that is its span's own text (0.6.6 / 0.6.7), moved under a span drawn in front of its own, is covered (error); a
+    label shape (0.6.8) is in front of every span: moved there, it is not."""
     doc, _ = imported(env, COVER, "under")
     spans = _spans(doc)
     s = next(s for s in spans.values() if s.data.get("Label") == "rst_s_n = 0")
     o = next(s for s in spans.values() if s.data.get("Label") != "rst_s_n = 0")
+    if old:
+        _as_067(doc, s.id)
     t = next(x for x in _labels(pv.scene(doc, 1), "txt_span") if x["sid"] == s.id)
     r = C._span_rect(o)
     _shift(doc, s.id, (r[0] + r[2]) / 2 - (t["box"][0] + t["box"][2]) / 2, (r[1] + r[3]) / 2 - (t["box"][1] + t["box"][3]) / 2)
+    t = next(x for x in _labels(pv.scene(doc, 1), "txt_span") if x["sid"] == s.id)
+    assert C._span_rect(o)[0] <= (t["box"][0] + t["box"][2]) / 2 <= C._span_rect(o)[2]      # it was moved over the other span
     msgs = [v.message for v in C.d025(vread.read(doc), doc) if v.severity == "error"]
-    assert any("'rst_s_n = 0'" in m and "covered" in m for m in msgs), msgs
+    assert any("'rst_s_n = 0'" in m and "covered" in m for m in msgs) == old, msgs

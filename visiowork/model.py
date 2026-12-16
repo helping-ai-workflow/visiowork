@@ -156,9 +156,36 @@ class Document:
         return cls(d["path"], [Page.from_dict(p) for p in d.get("pages", [])])
 
 
-def wave_label(s) -> str:
-    """The label of a WaveSpan / WaveEdge: its shape text, which the builder writes as plain text (0.6.6) so a double-click edits it in
-    place and the edit wins; Shape Data Label when the text is empty (pages built before 0.6.6 show it through the master's field)."""
+SPAN_LABEL_ROLE = "WaveSpanLabel"     # Shape Data Role of a span's label shape (0.6.8): a text-only Text shape in front of the page
+
+
+def span_label_shape(page, s):
+    """The label shape of WaveSpan `s` (0.6.8): the Text shape with Role WaveSpanLabel whose Shape Data LabelKey equals the span's
+    (the lowest id when several do); None when the span has no key (built before 0.6.8) or its label shape was deleted."""
+    key = str((s.data or {}).get("LabelKey") or "").strip()
+    if page is None or not key:
+        return None
+    n = len(page.shapes)
+    idx = page.__dict__.get("_span_labels")
+    if idx is None or idx[0] != n:
+        by: dict = {}
+        for x in sorted(page.shapes.values(), key=lambda x: x.id):
+            if x.data.get("Role") == SPAN_LABEL_ROLE and str(x.data.get("LabelKey") or "").strip():
+                by.setdefault(str(x.data["LabelKey"]).strip(), x)
+        idx = (n, by)
+        page.__dict__["_span_labels"] = idx
+    t = idx[1].get(key)
+    return t if t is not None and t.id in page.shapes else None
+
+
+def wave_label(s, page=None) -> str:
+    """The label of a WaveSpan / WaveEdge. A span built by 0.6.8 shows its label as a separate text-only shape in front of the page
+    (span_label_shape, `page` given): its text wins, so an edit made in Visio is read. Else the shape's own text (the builder wrote the
+    label as plain text in 0.6.6 / 0.6.7; an arrow's label still is), else Shape Data Label (pages built before 0.6.6 show it through
+    the master's field). A label shape deleted or emptied by hand falls back the same way."""
+    t = span_label_shape(page, s)
+    if t is not None and (t.text or "").strip():
+        return t.text.strip()
     t = (s.text or "").strip()
     if t:
         return t
