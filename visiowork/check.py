@@ -538,7 +538,7 @@ def d006(doc) -> list:
             e = ends.get(s.id, {})
             a, b = owner.get(e.get("begin")), owner.get(e.get("end"))
             if a and b and (a[0] != b[0] or (a[1] != b[1] and any(len(build.blocks(docs[a[0]])) > 1 for _ in [0]))):
-                out.append(_v(f"span {wave_label(s) or s.id!r} runs across two IP blocks (shading bridges the gap)", [s.id], p.index))
+                out.append(_v(f"span {wave_label(s, p) or s.id!r} runs across two IP blocks (shading bridges the gap)", [s.id], p.index))
     return out
 
 
@@ -633,7 +633,7 @@ def d010(doc) -> list:
             if s is None or s.master != "WaveEdge":
                 continue
             if (c.to_cp or "").lower() in _CORNERS:
-                out.append(_v(f"arrow {wave_label(s) or s.id!r}: its {c.end} end is glued to a cell corner ({c.to_cp}), on the boundary "
+                out.append(_v(f"arrow {wave_label(s, p) or s.id!r}: its {c.end} end is glued to a cell corner ({c.to_cp}), on the boundary "
                               "between two lanes: glue it at the mark time, mid-row", [s.id], p.index))
                 continue
             # what is DRAWN: the stored line's end must lie inside the target cell, within its level band (between the low and the high
@@ -645,7 +645,7 @@ def d010(doc) -> list:
             x0, y0, x1, y1 = cell.bbox()
             h = y1 - y0
             if not (x0 - 0.01 <= x <= x1 + 0.01 and y0 + 0.2 * h - 0.01 <= y <= y0 + 0.8 * h + 0.01):
-                out.append(_v(f"arrow {wave_label(s) or s.id!r}: its {c.end} end is drawn at ({x:.2f}, {y:.2f}), outside its lane's level "
+                out.append(_v(f"arrow {wave_label(s, p) or s.id!r}: its {c.end} end is drawn at ({x:.2f}, {y:.2f}), outside its lane's level "
                               f"band ({y0 + 0.2 * h:.2f}..{y0 + 0.8 * h:.2f}): it reads as pointing at another signal", [s.id], p.index))
     return out
 
@@ -807,7 +807,7 @@ def d024(doc) -> list:
                 continue
             over = [c for c in cells if z[c.id] < z[s.id] and _hit(c.bbox(), r)]
             if over:
-                out.append(_v(f"span {wave_label(s) or s.id!r} is drawn in front of {len(over)} waveform cell(s) it covers: send it "
+                out.append(_v(f"span {wave_label(s, p) or s.id!r} is drawn in front of {len(over)} waveform cell(s) it covers: send it "
                               "to the back so the traces show", [s.id], p.index))
     return out
 
@@ -850,7 +850,7 @@ def d026(doc) -> list:
             if r is None or not lanes:
                 continue
             rows = rows if rows is not None else _lane_paths(p)
-            name = wave_label(s) or s.id
+            name = wave_label(s, p) or s.id
             # the lanes' rows in the diagram the span sits in (the copy whose rows overlap the box, when two diagrams share lane paths)
             cand = [rows.get(x, []) for x in lanes]
             if not all(cand):
@@ -968,7 +968,7 @@ def d021(doc, src) -> list:
                     if r is None or any(r[0] - 0.01 <= x <= r[2] + 0.01 and r[1] - 0.01 <= y <= r[3] + 0.01 for x, y in (pts[0], pts[-1])):
                         continue
                     if _hit(bx, r):
-                        out.append(_v(f"arrow label {name!r} is drawn inside span {wave_label(p.shapes[sid]) or sid!r}, which is not "
+                        out.append(_v(f"arrow label {name!r} is drawn inside span {wave_label(p.shapes[sid], p) or sid!r}, which is not "
                                       "the arrow's: it reads as that span's note; keep it next to its arrow, outside the span",
                                       [t["sid"], sid], p.index))
     return out
@@ -1036,12 +1036,13 @@ def d025(doc, src) -> list:
             if t.get("k") != "text" or t.get("tag") != "txt_span" or "box" not in t or t.get("sid") not in z:
                 continue
             bx = t["box"]
-            over = [o for o in spans if o.id != t["sid"] and z[o.id] > z[t["sid"]] and rects[o.id] is not None
+            zl = z.get(t.get("lid", t["sid"]), z[t["sid"]])     # the label's own shape (0.6.8: in front of the page), else its span
+            over = [o for o in spans if o.id != t["sid"] and z[o.id] > zl and rects[o.id] is not None
                     and min(bx[2], rects[o.id][2]) - max(bx[0], rects[o.id][0]) > 0.01
                     and min(bx[3], rects[o.id][3]) - max(bx[1], rects[o.id][1]) > 0.01]
             if over:
                 out.append(_v(f"span label {t.get('label') or t['s']!r} is covered by the fill of span(s) "
-                              f"{', '.join(repr(wave_label(o) or o.id) for o in over)} drawn in front of it: move the label off them",
+                              f"{', '.join(repr(wave_label(o, p) or o.id) for o in over)} drawn in front of it: move the label off them",
                               [t["sid"]] + [o.id for o in over], p.index))
     return out
 
@@ -1208,7 +1209,7 @@ def d020(doc) -> list:
             drawn = a + (x - x0) / (x1 - x0) * (b - a) if x1 > x0 else a
             expect = x0 + (t - a) / (b - a) * (x1 - x0) if b > a else x0
             if not a - 1e-6 <= t <= b + 1e-6 or abs(x - expect) > MARK_TOL:
-                out.append(_v(f"arrow {wave_label(s) or s.id!r}: its {c.end} end is drawn at time {drawn:.6g}, not at its mark time "
+                out.append(_v(f"arrow {wave_label(s, p) or s.id!r}: its {c.end} end is drawn at time {drawn:.6g}, not at its mark time "
                               f"{_val_str(t)} (x {x:.2f} in, the mark at {expect:.2f} in): glue it at the mark (lane `marks`)", [s.id], p.index))
     return out
 
@@ -1390,7 +1391,7 @@ def d013(doc) -> list:
                 continue
             b, t = p.shapes.get(e["begin"].to_id), p.shapes.get(e["end"].to_id)
             if b is not None and t is not None and t.bbox()[0] < b.bbox()[0] - 1e-6:
-                v = _v(f"arrow {wave_label(s) or s.id!r} points back in time (its target cell starts before its source cell)",
+                v = _v(f"arrow {wave_label(s, p) or s.id!r} points back in time (its target cell starts before its source cell)",
                        [s.id], p.index)
                 v.severity = "warn"
                 out.append(v)
@@ -1425,11 +1426,11 @@ def d011(doc, src=None) -> list:
                 if b is a or rb is None or z.get(b.id, 0) <= z.get(a.id, 0):
                     continue
                 if rb[0] <= ra[0] + 1e-6 and rb[1] <= ra[1] + 1e-6 and rb[2] >= ra[2] - 1e-6 and rb[3] >= ra[3] - 1e-6:
-                    out.append(_v(f"span {wave_label(a) or a.id!r} is hidden under span {wave_label(b) or b.id!r}", [a.id, b.id],
+                    out.append(_v(f"span {wave_label(a, p) or a.id!r} is hidden under span {wave_label(b, p) or b.id!r}", [a.id, b.id],
                                   p.index))
         labels = []
         for s in ([] if src is not None else spans):
-            r, lab = rects[s.id], wave_label(s)
+            r, lab = rects[s.id], wave_label(s, p)
             if r is None or not lab:
                 continue
             w = len(lab) * 6 / 72 * 0.55               # at the smallest font the builder uses
@@ -1444,7 +1445,7 @@ def d011(doc, src=None) -> list:
         for i, (a, ba) in enumerate(labels):
             for b, bb in labels[i + 1:]:
                 if _hit(ba, bb):
-                    v = _v(f"span labels {wave_label(a)!r} and {wave_label(b)!r} overlap", [a.id, b.id], p.index)
+                    v = _v(f"span labels {wave_label(a, p)!r} and {wave_label(b, p)!r} overlap", [a.id, b.id], p.index)
                     v.severity = "warn"
                     out.append(v)
     return out

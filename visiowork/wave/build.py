@@ -11,12 +11,13 @@ under DeferRecalc (a plain edit ejects the cells from their lists). Deleting a l
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 from typing import Optional
 
-from visiowork.model import Page
+from visiowork.model import SPAN_LABEL_ROLE, Page
 from visiowork.ops import Ops
 
 from .color import theme
@@ -764,15 +765,17 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
              pitch: float = LANE_PITCH, stencil: str = STENCIL, ops: Optional[Ops] = None, diagram_data: Optional[dict] = None,
              top_header: bool = True, edge_route: Optional[str] = None, ruler: bool = False, scale: float = 1.0,
              group_w: Optional[float] = None, span_pt: Optional[float] = None, foot_rows: int = 0,
-             probe: Optional[dict] = None) -> Ops:
+             probe: Optional[dict] = None, labels: Optional[list] = None) -> Ops:
     """Ops that draw `doc` with its top-left (the lanes' left edge / top) at `origin` (inches); `unit_in` = inches per base time unit.
     `ops`: append to these (one ref space for several diagrams); `diagram_data`: extra Shape Data on D; `top_header` False: no side
     label for the top-level group (a block's bold header above the diagram names it). `edge_route`: auto | straight | elbow (default:
     the doc's, else auto); `ruler`: a ns time axis under the lanes; `scale`: the annotation text scale (see text_scale); `group_w`: the
     group-tag column width left of the origin (default: what the tags need). `foot_rows` 1: keep a row of room under the lanes (above the
     ruler) for the labels of spans on the last lane that find no spot in or right next to their rows; `probe`: a dict, its "foot" set
-    to 1 when the drawing needs that room (see foot_rows_for)."""
+    to 1 when the drawing needs that room (see foot_rows_for). `labels`: collect the span label shapes here (the caller draws them
+    with span_label_text after everything else on the page); default: drawn at the end of these ops."""
     ox, oy = origin
+    label_q: list = [] if labels is None else labels
     _TS[0] = scale
     span_pt = span_pt or span_size(doc, unit_in)
     foot = foot_h(span_pt) if foot_rows else 0.0
@@ -892,8 +895,9 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
     def blocked(box) -> bool:
         return any(_seg_box(a, b, box) for pts in obstacles for a, b in zip(pts, pts[1:]))
 
-    # z order of the spans: the widest at the back (see below), so a span is covered by every span after it in `order`; a label is the
-    # span's own text, drawn with its span: it stays off the box of every span drawn in front of its own
+    # z order of the spans: the widest at the back (see below), so a span is covered by every span after it in `order`; a label stays
+    # off the box of every span drawn in front of its own (it was the span's own text before 0.6.8; now in front of the page, it keeps
+    # that placement, so a page reads the same either way)
     order = sorted(zip(doc.spans, span_idx), key=lambda x: -(0 if not x[1] else
                                                               (x[0].end - x[0].start) * (max(x[1]) - min(x[1]) + 1)))
     front: dict = {}
@@ -918,7 +922,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         a0 = cell_spans(top)[k0]
         t_b = a0[0] + f0 * (a0[1] - a0[0])                 # where the span's begin is glued (its start, or the cell's corner)
         if not s.label:
-            return {}, {}, None
+            return {}, {}, None, None
         x0s, x1s = s.start * unit_in, s.end * unit_in
         xm = (x0s + x1s) / 2
         y0s, y1s = lo * pitch, (hi + 1) * pitch
@@ -1037,7 +1041,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         w_l, h_l = _label_wh(s.label, size, lines_n)
         kw = {"cells": _pin_cells(f"(BeginX{_sg(xc - t_b * unit_in)})", f"(BeginY{_sg(-(yc - lo * pitch))})", "User.C", "User.Sn",
                                   w_l, h_l, size)}
-        return kw, ({"Leader": "1"} if leader else {"LabelAt": at} if at else {}), leader
+        return kw, ({"Leader": "1"} if leader else {"LabelAt": at} if at else {}), leader, (xc, yc, w_l, h_l, size)
 
     def place(first: bool):
         """Every span's label, stage by stage; `first`: the spans with no spot of their own (stage 0) pick before the others."""
@@ -1135,13 +1139,21 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                 **({"Widened": "1"} if s.widened else {})}
         if exact:
             data.update(Start=_num(s.start), End=_num(s.end))
-        kw, extra, leader = span_labels.get(id(s), ({}, {}, None))
+        kw, extra, leader, lab_at = span_labels.get(id(s), ({}, {}, None, None))
         kw = {**kw, "cells": {**kw.get("cells", {}), "FillForegndTrans": _num(SPAN_TRANS)}}   # the traces show through, whatever covers them
         data.update(extra)
+        if s.label and lab_at is not None:
+            data["LabelKey"] = _label_key(page, ox + name_col + lab_at[0], oy - lab_at[1], s)
         sp = o.add("drop", master=_m("WaveSpan", stencil), page=page, x=ox + name_col, y=oy - (min(idx) + 0.5) * pitch, data=data,
                    **kw)
         o.add("set_user", shape=sp, user={"R": str(r), "G": str(g), "B": str(b)})
-        if s.label:                   # plain text, as the arrow's label
+        if s.label and lab_at is not None:
+            # no text of its own (the span sits behind the waveform: every cell in front of it would take the click); its text cells
+            # still say where the label is drawn. The label is a text-only shape in front of the page (span_label_text), linked by
+            # LabelKey, so a click on it selects it and a double-click edits it
+            o.add("set_text", shape=sp, text="")
+            label_q.append((ox + name_col + lab_at[0], oy - lab_at[1], lab_at[2], lab_at[3], lab_at[4], s.label, data["LabelKey"]))
+        elif s.label:
             o.add("set_text", shape=sp, text=s.label)
         b0, b1 = cell_ref(min(idx), k0), cell_ref(max(idx), k1)
         cp0, cp1 = "lt", "rb"
@@ -1169,7 +1181,36 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                            "LineColor": t["note_line"], "LineWeight": t["note_weight"], "FillForegnd": t["note_fill"],
                            "VerticalAlign": "1", "LeftMargin": "0.15 in", "RightMargin": "0.15 in"})
         o.add("set_text", shape=ref, text=doc.note)
+    if labels is None:
+        span_label_text(o, page, stencil, label_q)
     return o
+
+
+def _label_key(page: int, x: float, y: float, s) -> str:
+    """The key linking a span to its label shape (Shape Data LabelKey on both): stable for the same drawing, distinct for two spans
+    on one page (it hashes where the label is drawn, the span's lanes, times and label)."""
+    raw = f"{page}|{x:.4f}|{y:.4f}|{s.label}|{s.start}|{s.end}|{'/'.join(s.lanes)}"
+    return "sl" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def _span_font() -> str:
+    """The WaveSpan master's label font (stencil theme `vars.font`, `{T.font}` in wave_span.yaml)."""
+    from visiowork.stencil.build import load_theme
+    return load_theme()["vars"]["font"]
+
+
+def span_label_text(o: Ops, page: int, stencil: str, front: list) -> None:
+    """Draw the span labels collected by wave_ops, each a text-only Text shape (Role WaveSpanLabel, LabelKey = its span's), centred
+    where the span's text block puts it, in the span label look (WaveSpan master: Arial, black, centred, 4 pt margins, a white text
+    background), no fill and no line: Visio hits it only on its text, so it hides no cell from a click. Called last, so the labels
+    are in front of every shape of the page."""
+    for x, y, w, h, size, label, key in front:
+        ref = o.add("drop", master=_m("Text", stencil), page=page, x=x, y=y, w=round(w, 4), h=round(h + 0.01, 4),
+                    data={"Role": SPAN_LABEL_ROLE, "LabelKey": key},
+                    cells={"Char.Size": f"{_num(round(size, 2))} pt", "Char.Font": _span_font(), "Char.Color": "RGB(0,0,0)",
+                           "Char.Style": "0", "Para.HorzAlign": "1", "VerticalAlign": "1", "LeftMargin": "4 pt", "RightMargin": "4 pt",
+                           "TopMargin": "4 pt", "BottomMargin": "4 pt", "TextBkgnd": "RGB(255,255,255)"})
+        o.add("set_text", shape=ref, text=label)
 
 
 # ---------------------------------------------------------------- the time ruler
@@ -1411,6 +1452,7 @@ def page_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                     cells={"Char.Size": t["title_size"], "Char.Color": "RGB(0,0,0)", "Para.HorzAlign": "1", "VerticalAlign": "1"})
         o.add("set_text", shape=ref, text=doc.title)
     y = oy
+    front: list = []                  # every block's span labels, drawn last: in front of the whole page
     for k, (title, idx) in enumerate(parts):
         if title:
             col = doc.group_colors.get(title) or "#000000"
@@ -1427,9 +1469,10 @@ def page_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         fr = foot_rows_for(sub, unit_in, top_header=False, **common)
         wave_ops(sub, page, (ox, top), unit_in, ops=o,
                  diagram_data={**(diagram_data or {}), "Block": title or "", "BlockOf": str(len(parts)), **lost}, top_header=False,
-                 foot_rows=fr, **common)
+                 foot_rows=fr, labels=front, **common)
         _TS[0] = scale
         y = top - len(idx) * pitch - fr * foot_h(common["span_pt"]) - MARGIN - (ruler_h() if rul and sub.unit_ns else 0.0) - BLOCK_GAP
+    span_label_text(o, page, stencil, front)
     if notes is not None:
         kept = {id(e) for _, idx in parts for e in _sub_doc(doc, idx, False, False).edges}
         nodes = {c.node for ln in doc.lanes for c in ln.cells if c.node} | {k for ln in doc.lanes for k in ln.marks}

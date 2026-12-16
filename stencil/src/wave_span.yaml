@@ -29,7 +29,7 @@ cells:
   Char.Size: "8 pt"
   Char.Font: "{T.font}"
 text:
-  field: "Prop.Label"    # a fresh drop only: wave import overwrites it with the label as plain text (set_text), so a double-click edits it
+  field: "Prop.Label"    # a fresh drop only: wave import empties it and draws the label as a text-only shape in front (Role WaveSpanLabel)
   cells:
     TxtWidth: "ABS(EndX-BeginX)"
     TxtHeight: "ABS(EndY-BeginY)"

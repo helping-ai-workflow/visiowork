@@ -13,6 +13,7 @@ import pytest
 from visiowork import __main__ as cli
 from visiowork import check as C
 from visiowork import preview as pv
+from visiowork.model import span_label_shape
 from visiowork.vsdx import read as vread
 from visiowork.wave import build
 
@@ -128,7 +129,14 @@ def _tamper(doc, sid, cell, value):
 
 
 def _shift(doc, sid, dx, dy):
-    """Move a 1-D shape's label by (dx, dy) page inches (its TxtPin is in the shape's rotated frame)."""
+    """Move a shape's label by (dx, dy) page inches: a span's label shape (0.6.8: its own shape in front of the page), else the 1-D
+    shape's own text (its TxtPin is in the shape's rotated frame)."""
+    pg = vread.read(doc).pages[0]
+    lab = span_label_shape(pg, pg.shapes[sid])
+    if lab is not None:
+        _tamper(doc, lab.id, "PinX", lab.pin[0] + dx)
+        _tamper(doc, lab.id, "PinY", lab.pin[1] + dy)
+        return
     import math
     v = pv._Page(doc, 1).vals(sid)
     a = float(v.get("Angle") or 0)

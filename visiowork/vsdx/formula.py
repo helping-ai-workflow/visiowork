@@ -9,6 +9,7 @@ _UNITS = {"in": ("IN", 1.0), "pt": ("PT", 1 / 72), "mm": ("MM", 1 / 25.4), "cm":
 _NUMU = re.compile(r"^\s*(-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)\s*([A-Za-z]+)?\s*$")
 _RGB = re.compile(r"^\s*RGB\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)\s*$", re.I)
 _STR = re.compile(r'^\s*"((?:[^"]|"")*)"\s*$')
+_FONT = re.compile(r'^\s*FONT\(\s*"((?:[^"]|"")+)"\s*\)\s*$', re.I)
 
 
 class Cell:
@@ -51,4 +52,7 @@ def parse(formula: str) -> Cell:
         if unit in _UNITS and _UNITS[unit][1] is not None:
             u, k = _UNITS[unit]
             return Cell(_shortest(x * k) if u != "IN" else x, None, u)
+    m = _FONT.match(s)
+    if m:                                     # FONT("Arial"): Visio keeps the formula and caches the font's name
+        return Cell(m.group(1).replace('""', '"'), s, None)
     return Cell(None, s, None)

@@ -1,7 +1,8 @@
-"""WaveSpan / WaveEdge labels are plain shape text (0.6.6): double-clicking one edits it in place, as any Visio text box.
+"""WaveSpan / WaveEdge labels are plain text (0.6.6): double-clicking one edits it in place, as any Visio text box.
 
-The builder writes the label as the shape's own text (no <fld> showing Prop.Label: a field is one atomic object, typing into it did
-nothing useful) and still stores Prop.Label. The text is the label everywhere (readback, check, preview), so an edit in Visio wins;
+The builder writes the label as plain text (no <fld> showing Prop.Label: a field is one atomic object, typing into it did nothing
+useful) and still stores Prop.Label: an arrow's as its own text, a span's (0.6.8) as the text of its label shape, a text-only shape in
+front of the page (test_wave_label_front.py). The text is the label everywhere (readback, check, preview), so an edit in Visio wins;
 an empty text falls back to Prop.Label (pages built before 0.6.6 show the label through the master's field)."""
 import json
 import re
@@ -42,8 +43,12 @@ def doc(monkeypatch, tmp_path):
 
 
 def _ids(path):
+    """The shape holding each label's text: the arrow itself, the span's label shape (0.6.8); "span": the WaveSpan."""
     pg = read(path).pages[0]
-    return {s.master: s.id for s in pg.shapes.values() if s.master in ("WaveSpan", "WaveEdge")}
+    out = {s.master: s.id for s in pg.shapes.values() if s.master in ("WaveSpan", "WaveEdge")}
+    out["span"] = out["WaveSpan"]
+    out["WaveSpan"] = next(s.id for s in pg.shapes.values() if s.data.get("Role") == "WaveSpanLabel")
+    return out
 
 
 def _shape_xml(path, sid) -> str:
@@ -62,7 +67,7 @@ def _retext(src, dst, sid, text):
             if i.filename == "visio/pages/page1.xml":
                 x = b.decode("utf-8")
                 m = re.search(r'(<Shape ID="%d"[^>]*>)(.*?)(?=<Shape ID=|</Shapes>)' % sid, x, re.S)
-                body = re.sub(r"<Text>.*?</Text>|<Text/>", "", m.group(2), flags=re.S)
+                body = re.sub(r"<Text>.*?</Text>|<Text\s*/>", "", m.group(2), flags=re.S)
                 body = re.sub(r"(</Shape>\s*)$", f"<Text>{text}\n</Text>\\1", body) if text is not None else body
                 x = x[:m.start()] + m.group(1) + body + x[m.end():]
                 b = x.encode("utf-8")
@@ -79,14 +84,17 @@ def test_built_labels_are_plain_text_without_a_field(doc):
         assert "<fld" not in t.group(1) and t.group(1).strip() == label
     pg = read(doc).pages[0]
     assert {s.master: (s.text, s.data["Label"]) for s in pg.shapes.values() if s.master in ids} == \
-        {"WaveSpan": ("rst", "rst"), "WaveEdge": ("setup", "setup")}
+        {"WaveSpan": ("", "rst"), "WaveEdge": ("setup", "setup")}
+    assert pg.shapes[ids["WaveSpan"]].text == "rst"
 
 
 def test_build_ops_set_the_label_text():
     o = build.wave_ops(parse_wavedrom(json.dumps(SRC)), 1, (1.0, 5.0), 0.3).ops
-    drops = {x["ref"]: x["master"].split("!")[-1] for x in o if x["kind"] == "drop"}
-    texts = {drops.get(x["shape"]): x["text"] for x in o if x["kind"] == "set_text" and drops.get(x["shape"]) in ("WaveSpan", "WaveEdge")}
-    assert texts == {"WaveSpan": "rst", "WaveEdge": "setup"}
+    drops = {x["ref"]: x["master"].split("!")[-1] + (":label" if (x.get("data") or {}).get("Role") == "WaveSpanLabel" else "")
+             for x in o if x["kind"] == "drop"}
+    texts = {drops.get(x["shape"]): x["text"] for x in o
+             if x["kind"] == "set_text" and drops.get(x["shape"]) in ("WaveSpan", "WaveEdge", "Text:label")}
+    assert texts == {"WaveSpan": "", "Text:label": "rst", "WaveEdge": "setup"}
 
 
 def test_readback_and_preview_read_the_edited_text(doc, tmp_path):
@@ -111,8 +119,9 @@ def test_check_judges_the_edited_text(doc, tmp_path):
 
 def test_empty_text_falls_back_to_prop_label(doc, tmp_path):
     ids = _ids(doc)
-    old = _retext(doc, str(tmp_path / "old.vsdx"), ids["WaveSpan"], None)     # no text of its own: the master's field (pre-0.6.6)
-    assert "<Text" not in _shape_xml(old, ids["WaveSpan"])
+    nolab = _retext(doc, str(tmp_path / "nolab.vsdx"), ids["WaveSpan"], "")       # the label shape without text: ignored
+    old = _retext(nolab, str(tmp_path / "old.vsdx"), ids["span"], None)   # no text of its own: the master's field (pre-0.6.6)
+    assert "<Text" not in _shape_xml(old, ids["span"])
     assert [s.label for s in readback.to_wavedoc(read(old).pages[0]).spans] == ["rst"]
     s = Shape(1, "WaveSpan.1", "WaveSpan", "", {"Label": "rst"}, {}, (0, 0), (1, 1), True, 1)
     assert wave_label(s) == "rst"

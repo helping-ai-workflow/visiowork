@@ -15,6 +15,7 @@ import pytest
 from visiowork import __main__ as cli
 from visiowork import check as C
 from visiowork import preview as pv
+from visiowork.model import span_label_shape
 from visiowork.vsdx import read as vread
 from visiowork.wave import build
 
@@ -98,7 +99,14 @@ def _tamper(doc, sid, cell, value):
 
 
 def _shift(doc, sid, dx, dy):
-    """Move a 1-D shape's label by (dx, dy) page inches (its TxtPin is in the shape's rotated frame)."""
+    """Move a shape's label by (dx, dy) page inches: a span's label shape (0.6.8: its own shape in front of the page), else the 1-D
+    shape's own text (its TxtPin is in the shape's rotated frame)."""
+    pg = vread.read(doc).pages[0]
+    lab = span_label_shape(pg, pg.shapes[sid])
+    if lab is not None:
+        _tamper(doc, lab.id, "PinX", lab.pin[0] + dx)
+        _tamper(doc, lab.id, "PinY", lab.pin[1] + dy)
+        return
     v = pv._Page(doc, 1).vals(sid)
     a = float(v.get("Angle") or 0)
     tx, ty = float(v["TxtPinX"]), float(v["TxtPinY"])
@@ -390,6 +398,7 @@ def test_d014_warns_mixed_span_label_sizes(page_doc, tmp_path):
         g.write(f.read())
     s = next(s for s in _spans(doc).values() if s.data.get("Label") == "rst_s_n = 0")
     size = next(t["size"] for t in _labels(pv.scene(doc, 1), "txt_span") if t["sid"] == s.id)
-    _tamper(doc, s.id, "Size", (size - 1.3) / 72)
+    pg = vread.read(doc).pages[0]
+    _tamper(doc, (span_label_shape(pg, pg.shapes[s.id]) or s).id, "Size", (size - 1.3) / 72)   # its label shape (0.6.8)
     msgs = [v.message for v in C.d014(vread.read(doc), doc)]
     assert any("span labels" in m and "sizes" in m for m in msgs), msgs
