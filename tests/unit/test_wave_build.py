@@ -59,7 +59,8 @@ def test_build_makes_one_diagram_of_single_list_lanes():
     assert ls[0].pin[1] == pytest.approx(7.0)                    # a lane is pinned at its top-left: the lanes' top is the origin
     assert ls[0].pin[0] == pytest.approx(1.0, abs=1e-3)                                 # and their left edge
     assert not any(c.kind == "list" and c.id == d.id for c in pg.containers.values())    # D is a plain shape, not a list
-    assert f.calls[:3] == ["wave_diagram", "wave_lane", "wave_lane_fill"] and "wave_lane_add" in f.calls
+    # set_cells: D's frame (0.6.9), right after the drop
+    assert f.calls[:4] == ["wave_diagram", "set_cells", "wave_lane", "wave_lane_fill"] and "wave_lane_add" in f.calls
 
 
 def test_build_two_or_fewer_lanes_reuses_the_dropped_lanes_and_sweeps_the_spare():
@@ -131,7 +132,7 @@ def test_build_ops_validate_and_never_expose_cycles():
     ops = build.wave_ops(wd({"name": "a", "wave": "01"}, {"name": "b", "wave": "10"}), 1, (0, 5), 0.5)
     jsonschema.validate(json.loads(ops.to_json()), SCHEMA)
     assert "Cycles" not in ops.to_json() and "Entry" not in ops.to_json()
-    assert {o["kind"] for o in ops.ops} == {"wave_diagram", "wave_lane", "wave_lane_fill"}
+    assert {o["kind"] for o in ops.ops} == {"wave_diagram", "set_cells", "wave_lane", "wave_lane_fill"}     # set_cells: D's frame
 
 
 def test_edges_and_spans_glue_to_block_points():

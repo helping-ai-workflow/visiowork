@@ -1,6 +1,18 @@
 # Changelog
 
 
+## [0.6.9] - 2026-12-16
+
+### Fixed
+- **A waveform diagram can be selected and moved by clicking its frame** (`wave import`). A diagram's control shape D (the shape that holds Unit / NameCol and its lanes' registry, the box the lanes sit in) was drawn with no line and no fill, so nothing of it could be hit: every click on a diagram landed on a lane block or a cell (list members, which do not move on their own; a lane dragged alone snaps back), and the only way to move a diagram was to lasso it. D now has a thin light-grey solid frame (0.5 pt, `#bfbfbf`) on its own outline, 0.1 in outside its lanes, and still no fill, so it never takes a click meant for a cell inside it. A click on the frame line selects D (the whole diagram); dragging it moves the lanes (each lane follows D by its own position cells), their names and cells, and every span and arrow (both ends glued to cells of the diagram). One frame per diagram: the lanes have none (a lane moves only with its diagram; to reorder or remove one use its right-click `visiowork ▸` menu or `wave add-lane` / `wave delete-lane`).
+- **What a frame drag leaves behind:** the text shapes around a diagram are not glued to it: the IP block title above it, the group tags left of the lanes, the span label shapes (in front of the page since 0.6.8) and their leader lines, the time ruler and the note under it. To move a diagram with everything around it, lasso it as before (a lasso takes the whole diagram, frame included); a frame drag is for moving the waveform itself. Why not make those shapes follow: D is the lanes' registry, not a Visio container, and making it one (members kept inside its box, the box resized to them) would fight the formulas that size D from its lanes and place the lanes from D's corner; that is a stencil change that cannot be built or verified here without Visio.
+- Nothing written next to the frame crosses it: a group tag that would straddle the frame's left edge (a diagram whose longest lane name fills the name column) is moved just left of it (the tag column widens to hold it); an IP block title is centred above the frame (a bottom margin of 0.1 in), no longer touching it with its descenders; a span label in the row of room under the last lane (Shape Data `LabelAt` = below, 0.6.4) sits below the frame instead of across it (the row between the frame and the ruler is the same height, so the page does not grow); the ruler's `ns` unit sits right of the frame's corner.
+- The preview draws each frame (D's top-left corner, its margin around its live lanes) behind the lanes, and centres a text box's text between its top and bottom margins as Visio does. `visiowork check` reports nothing about the frame.
+- The ops schema (`schemas/ops.schema.json`) lists `set_cells`, which the frame uses.
+
+### Migration
+- Re-import (`wave import`) a waveform page to get the frames. Pages built before keep frameless diagrams (select them with a lasso) and read, check and preview as before.
+
 ## [0.6.8] - 2026-12-16
 
 ### Fixed

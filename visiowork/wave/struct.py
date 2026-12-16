@@ -51,6 +51,18 @@ def live_lanes(page: Page, d: Shape) -> list:
     return [page.shapes[i] for _, i in registry(d) if i in page.shapes and is_lane(page.shapes[i])]
 
 
+def frame_box(page: Page, d: Shape) -> tuple:
+    """(x0, y0, x1, y1) of D's outline on the page, its frame (0.6.9): D's top-left pin, then its margin User.M right of / below its
+    live lanes (D's Width / Height = 2 M + the longest lane / the rows, which Visio computes on open; a generated file's reader
+    cannot evaluate that registry formula, so the box is taken from the lanes it sizes to). No live lane: D's own box."""
+    lanes = live_lanes(page, d)
+    if not lanes:
+        return d.bbox()
+    m = num(d.user.get("M"), 0.1)
+    x0, _y0, _x1, y1 = d.bbox()
+    return x0, min(ln.bbox()[1] for ln in lanes) - m, max(ln.bbox()[2] for ln in lanes) + m, y1
+
+
 def dead_lanes(page: Page) -> list:
     """Soft-deleted lanes still on the page (User.Del = 1)."""
     return sorted((s for s in page.shapes.values() if is_lane(s) and num(s.user.get("Del")) == 1), key=lambda s: s.id)

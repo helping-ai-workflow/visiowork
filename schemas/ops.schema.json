@@ -169,6 +169,41 @@
             "type": "object",
             "properties": {
               "kind": {
+                "const": "set_cells"
+              },
+              "ref": {
+                "type": "string",
+                "pattern": "^r[0-9]+$"
+              },
+              "shape": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^r[0-9]+$"
+                  }
+                ]
+              },
+              "cells": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "shape",
+              "cells"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
                 "const": "glue"
               },
               "ref": {

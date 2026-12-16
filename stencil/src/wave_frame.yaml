@@ -1,4 +1,5 @@
-# D = the diagram's control shape: a plain, invisible shape (no fill, no line: never a click target; a lasso still takes the whole diagram).
+# D = the diagram's control shape: a plain shape, no fill, no line here (a fresh drop: never a click target; a lasso takes the whole diagram).
+# wave import gives the drawn D a thin light-grey line (0.6.9, wave/build.py FRAME_CELLS): a click on it selects D, a drag moves the diagram.
 # It holds Unit / NameCol and the LIVE SLOT REGISTRY of its lanes: slot k (k = 1..32) has P<k> (the lane's PubPos), I<k> (the lane's id), the
 # cell count N<k> and width W<k> the lane publishes; A<k> = the slot is alive (its lane exists and is not soft-deleted); Q<k> a sort key;
 # R<k> the row, Nx<k> / Pv<k> the neighbouring keys. NL = number of live lanes, Free = the first dead slot, Max / MaxW = longest lane.

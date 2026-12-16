@@ -22,6 +22,7 @@ import re
 from html import escape
 
 from visiowork.model import span_label_shape, wave_label
+from visiowork.wave.struct import frame_box
 from visiowork.vsdx.effective import load
 from visiowork.vsdx.read import _values, read
 from visiowork.vsdx.view import ShapeView
@@ -408,6 +409,14 @@ def scene(src, page: int = 1) -> Scene:
                     bx, lines, size = lay
                     sc.text((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, "\n".join(lines), size, "#000000", "middle",
                             "middle", tag="txt_span", box=bx, sid=s.id, label=lab, lid=ls.id if ls is not None else s.id)
+    # 3b. each waveform diagram's frame (D's own outline, 0.6.9: a thin line, no fill), in front of the spans, behind the lanes
+    for s in shapes.values():
+        if s.user.get("IsWD") == "1" and _num(s.style.get("LinePattern"), 0) != 0:
+            lc = s.style.get("LineColor") if str(s.style.get("LineColor", "")).startswith("#") else None
+            if lc:
+                x0, y0, x1, y1 = frame_box(pg, s)
+                sc.add(k="rect", x0=x0, y0=y0, x1=x1, y1=y1, stroke=lc, fill=None,
+                       w=_num(s.style.get("LineWeight"), 0.75 / 72) * 72, tag="frame", sid=s.id)
     # 4. parts, ports, text boxes, junctions
     for s in shapes.values():
         if s.one_d or s.id in lane_ids or s.id in in_lane or master(s) in ("Module", "WaveHeader") or s.user.get("IsWD") == "1":
@@ -698,7 +707,7 @@ def _textbox(P: _Page, sc: Scene, s, tag: str) -> None:
     lm, rm = _num(P.cell(s.id, "LeftMargin"), 0.03), _num(P.cell(s.id, "RightMargin"), 0.03)
     tm, bm = _num(P.cell(s.id, "TopMargin"), 0.03), _num(P.cell(s.id, "BottomMargin"), 0.03)
     x = {0: x0 + lm, 1: (x0 + x1) / 2, 2: x1 - rm}.get(h, (x0 + x1) / 2)
-    y = {0: y1 - tm, 1: (y0 + y1) / 2, 2: y0 + bm}.get(va, (y0 + y1) / 2)
+    y = {0: y1 - tm, 1: (y0 + bm + y1 - tm) / 2, 2: y0 + bm}.get(va, (y0 + y1) / 2)     # middle: of the box inside its margins
     sc.text(x, y, s.text, size, color, {0: "start", 1: "middle", 2: "end"}.get(h, "middle"), {0: "top", 1: "middle", 2: "bottom"}.get(va, "middle"),
             tag="txt_" + tag)
 

@@ -188,7 +188,10 @@ def test_group_tag_sits_next_to_its_lanes(env):
     for g in tags:
         own = [t for t in names if g["box"][1] - 0.5 <= t["y"] <= g["box"][3] + 0.5]
         left = min(t["x"] - len(t["s"]) * t["size"] / 72 * 0.55 for t in own)   # the longest lane name's left end (at its own size)
-        assert g["box"][2] <= left + 1e-6 and left - g["box"][2] < 0.25, (g["s"], g["box"], left)   # right next to its names
+        fx0 = min(f["x0"] for f in sc.items if f.get("tag") == "frame")         # the diagram's frame (0.6.9)
+        assert g["box"][2] <= left + 1e-6, (g["s"], g["box"], left)
+        # right next to its names; a tag that would cross the frame sits just left of it instead
+        assert left - g["box"][2] < 0.25 or abs(g["box"][2] - (fx0 - build.FRAME_CLEAR)) < 1e-3, (g["s"], g["box"], left, fx0)
 
 
 # ---------------------------------------------------------------- 4: elbow routing
