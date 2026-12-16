@@ -37,6 +37,12 @@ NAME_COL = 1.5
 DROP_DX = 2.75
 DROP_DY = 0.4
 MARGIN = 0.1          # D's margin around its lanes
+# D's frame (0.6.9): a thin light-grey solid line on D's own outline (MARGIN outside its lanes), no fill. The master draws D with no
+# line and no fill, so nothing of it could be clicked and a diagram moved only by a lasso; the line is D's hit area (a click on it
+# selects D, a drag moves the diagram: the lanes follow D by their SETF cells, cells follow their lane, spans / arrows their glued cells)
+FRAME_RGB = (191, 191, 191)
+FRAME_CELLS = {"LinePattern": "1", "LineWeight": "0.5 pt", "LineColor": "RGB(191,191,191)", "FillPattern": "0"}
+FRAME_CLEAR = 0.04    # inches a group tag keeps from the frame when it would cross it (it moves left of the frame)
 ROW_H = 0.4           # lane height = the row pitch of D
 CAP = 400                 # slots per lane (spec 5.6)
 
@@ -437,6 +443,8 @@ def _group_tags(doc: WaveDoc, name_col: float, top_header: bool = True) -> list:
         for u in out:
             if u[2] > depth and i <= u[0] < i + rows:
                 right = min(right, u[4] - u[5] - TAG_GAP)
+        if right - t[5] < -MARGIN + FRAME_CLEAR and right > -MARGIN - FRAME_CLEAR:
+            right = -MARGIN - FRAME_CLEAR         # across the diagram's frame (D's outline, MARGIN left of the origin): wholly left of it
         t[4] = right
     return [tuple(t) for t in out]
 
@@ -828,6 +836,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         d = o.add("wave_diagram", master=_m("WaveDiagram", stencil), page=page, x=ox + DROP_DX, y=oy - DROP_DY,
                   data={"Unit": _num(unit_in), "NameCol": _num(name_col), **(diagram_data or {}),
                         "Ruler": "1" if ruler and doc.unit_ns else "0"})
+        o.add("set_cells", shape=d, cells=dict(FRAME_CELLS))
         if n == 1:
             o.add("wave_lane_delete", lane=o.add("wave_lane", diagram=d, row=2))
             o.add("wave_sweep", diagram=d)
@@ -1007,9 +1016,11 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             # lanes for such labels (`foot`: wave_ops probes whether it needs it, then draws with it)
             w_, h_ = _label_wh(s.label, size)
             xc_ = max(xm, LABEL_CLEAR + w_ / 2)
-            box_ = (xc_ - w_ / 2, y1s, xc_ + w_ / 2, y1s + h_)
+            # below the diagram's frame (D's bottom edge, MARGIN under the lanes), not across it: the room is the same (the ruler
+            # sits foot + MARGIN under the lanes, so the row between the frame and the ruler is exactly `foot` high)
+            box_ = (xc_ - w_ / 2, y1s + MARGIN, xc_ + w_ / 2, y1s + MARGIN + h_)
             if clear_of(box_) and not avoid(box_) and (foot_rows or probe is not None):   # probing: as if the room were kept
-                free, at = (xc_, y1s + h_ / 2, box_), "below"
+                free, at = (xc_, y1s + MARGIN + h_ / 2, box_), "below"
                 state["foot"] = 1
         if free is None:                  # nowhere free: centred on the span over its traces (D014 warns), clear of the other labels
             state["fell"] += 1
@@ -1284,7 +1295,8 @@ def _ruler(o: Ops, doc: WaveDoc, page: int, at: tuple, unit_in: float, stencil: 
                   cells={"Char.Size": f"{_num(round(size, 2))} pt", "Char.Color": "RGB(90,90,90)", "Para.HorzAlign": "1",
                          "VerticalAlign": "1", "LeftMargin": "0 in", "RightMargin": "0 in", "TopMargin": "0 in", "BottomMargin": "0 in"})
         o.add("set_text", shape=t, text=f"{ns:g}")
-    t = o.add("drop", master=_m("Text", stencil), page=page, x=x0 + w + 0.06 + _text_w("ns", size) / 2 + 0.04,
+    # the unit right of the axis, past the diagram's frame (D's right edge, MARGIN right of the longest lane): not across its corner
+    t = o.add("drop", master=_m("Text", stencil), page=page, x=x0 + w + MARGIN + FRAME_CLEAR + _text_w("ns", size) / 2 + 0.04,
               y=y_axis, w=_text_w("ns", size) + 0.08, h=th, data={"Role": "WaveRulerUnit"},
               cells={"Char.Size": f"{_num(round(size, 2))} pt", "Char.Color": "RGB(90,90,90)", "Para.HorzAlign": "0",
                      "VerticalAlign": "1", "LeftMargin": "0 in", "RightMargin": "0 in", "TopMargin": "0 in", "BottomMargin": "0 in"})
@@ -1461,8 +1473,8 @@ def page_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                         w=gw + total_w, h=BLOCK_TITLE_H,
                         data={"Role": "WaveBlockTitle", "Block": title, "Color": doc.group_colors.get(title, "")},
                         cells={"Char.Size": BLOCK_TITLE_SIZE, "Char.Style": "1", "Char.Color": f"RGB({r},{g},{b})", "Para.HorzAlign": "0",
-                               "VerticalAlign": "1", "LeftMargin": "0.04 in"})
-            o.add("set_text", shape=ref, text=title)
+                               "VerticalAlign": "1", "LeftMargin": "0.04 in", "BottomMargin": f"{_num(MARGIN)} in"})
+            o.add("set_text", shape=ref, text=title)     # centred above the frame (D's top edge, MARGIN above the lanes): clear of it
         top = y - BLOCK_TITLE_H
         sub = _sub_doc(doc, idx, k == 0, k == len(parts) - 1)
         lost = {"EdgesDropped": "; ".join(dropped_edges(doc))} if k == 0 and dropped_edges(doc) else {}

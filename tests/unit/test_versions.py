@@ -10,7 +10,7 @@ def test_versions_agree():
     plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text("utf-8"))
     market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text("utf-8"))
     pkg = json.loads((ROOT / "package.json").read_text("utf-8"))
-    assert plugin["version"] == "0.6.8"
-    assert market["plugins"][0]["version"] == "0.6.8"
-    assert pkg["version"] == "0.6.8"
-    assert __version__ == "0.6.8"
+    assert plugin["version"] == "0.6.9"
+    assert market["plugins"][0]["version"] == "0.6.9"
+    assert pkg["version"] == "0.6.9"
+    assert __version__ == "0.6.9"
