@@ -13,7 +13,7 @@ from typing import Optional
 
 from visiowork.lint import block_rules as BR
 from visiowork.model import Page, Shape
-from visiowork.ops import Ops
+from visiowork.ops import NO_TEXT_BKGND, Ops
 
 from . import build as B
 from .layout import (BAND_PAD, BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, LEGEND_H, LEGEND_W, MARGIN, OUT_GAP, OUT_H, OUT_W, PAGE_M, TITLE)
@@ -457,7 +457,7 @@ class Edit:
         data = {"BkEdge": 1, "BkLabel": label, "BkFlow": flow, "BkBus": 1 if bus else 0, **self.b.sc}
         c = self.o.add("connect", from_shape=a[0], from_cp=cps.get("src"), to_shape=b[0], to_cp=cps.get("dst"), data=data,
                        line_weight_pt=B.BUS_PT if bus else B.THIN_PT, line_pattern=2 if ctl else 1, line_color=rgb, end_arrow=B.ARROW,
-                       cells={"Char.Size": "7 pt", "Char.Color": B._rgb(rgb)})
+                       cells={"Char.Size": "7 pt", "Char.Color": B._rgb(rgb), **NO_TEXT_BKGND})
         self.o.add("set_text", shape=c, text=label)
         self.o.add("layer_assign", shape=c, layer=layer)
         self._sh_add("", "", one_d=True, BkEdge=1, BkLabel=label, BkFlow=flow, BkBus=1 if bus else 0)
@@ -765,7 +765,7 @@ class Edit:
         self.o.add("set_data", shape=shape, data={"BkEdge": 1, "BkLabel": text, "BkFlow": flow, "BkBus": 1 if bus else 0, **self.b.sc})
         self.o.add("set_line", shape=shape, line_weight_pt=B.BUS_PT if bus else B.THIN_PT, line_pattern=2 if ctl else 1, line_color=rgb,
                    end_arrow=B.ARROW)
-        self.o.add("set_cells", shape=shape, cells={"Char.Size": "7 pt", "Char.Color": B._rgb(rgb)})
+        self.o.add("set_cells", shape=shape, cells={"Char.Size": "7 pt", "Char.Color": B._rgb(rgb), **NO_TEXT_BKGND})
         if label is not None:
             self.o.add("set_text", shape=shape, text=text)
         self.o.add("layer_set", shape=shape, layer=layer)

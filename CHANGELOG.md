@@ -3,12 +3,21 @@
 
 ## [0.6.11] - 2026-12-17
 
+### Added
+- **A lane can say what it is in the explanation: `"role": "request"` (the cause) or `"role": "output"` (the effect)** (WaveDrom lane key, `--roles NAME=request`, Python `lane.role`). `request` is a new role (it gives the lane no colour); every role round-trips through the WaveDrom codec, is stored on the drawn lane as Shape Data `Role` (only when the source sets one) and is read back by `wave readback`.
+- **W014 (warn): the page shows effects but no request.** A page with spans whose request lanes all stay idle (no edge: no change of value, no clock cell, no lead edge) inside the drawn window: the page that explains an event lost its cause (a window cut after the request, or the wrong lane marked).
+
+### Changed
+- **No text has a text background** (`wave import`, `block` build / edit). Span labels (`Text`, Role `WaveSpanLabel`: white since 0.6.8), spans (`WaveSpan`) and arrow labels (`WaveEdge`) inherited or carried a white box behind their text, as did a block diagram's edge labels (dynamic connectors: Visio's default label box); all are now written with `TextBkgnd` = 0. Label placement already keeps span and arrow labels off the traces, so they read the same without the box (D014 stays clean); a block edge label now sits on its edge's line without a gap. The preview never drew such a box.
+
 ### Fixed
 - **A span label on a crowded lane group lands on a free spot again** (`wave import`; regression from 0.6.10). Keeping span labels inside their own lane group left some labels with no free spot next to their span (in a group of clocks, toggling lanes and buses), and they fell back to "centred on the span", lying over its traces and running past its ends over a signal edge (D014, D011 / D021 errors on pages with two IP blocks). After the searches next to the span (and the room under a diagram's last lane), a label now takes the nearest free flat stretch on ANY row of its span's own group, farther and farther along time, on one line else two, joined to the span by a leader; for a span touching another, on its own side first, then either side. Only a group with no free flat stretch at all still falls back to centred on the span.
 - **D027 accepts a leadered label lanes away on its own group's rows** (Shape Data `Leader` = 1, the box on rows of the span's lane group only): the group tag says whose event it is and the leader says which span. A label lanes away without a leader, or one on a row of another lane group (leader or not), still warns.
 
 ### Migration
 - Re-import (`wave import`) waveform pages built with 0.6.10 whose check reports D011 / D014 / D021 on span labels.
+- Re-import (`wave import`) waveform and block pages to drop the text backgrounds (pages built before keep them until re-imported).
+- Mark the cause lane of an explaining page `"role": "request"` (and the effect `"role": "output"`) so W014 can tell when the drawn window misses the request.
 
 ## [0.6.10] - 2026-12-17
 

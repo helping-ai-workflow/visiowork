@@ -18,7 +18,7 @@ import re
 from typing import Optional
 
 from visiowork.model import SPAN_LABEL_ROLE, Page
-from visiowork.ops import Ops
+from visiowork.ops import NO_TEXT_BKGND, Ops
 
 from .color import theme
 from . import struct as st
@@ -755,7 +755,7 @@ def _lane_data(lane: Lane, doc: WaveDoc) -> dict:
             "Group": json.dumps(lane.group, ensure_ascii=False) if lane.group else "",
             "UnitNs": "" if doc.unit_ns is None else _num(doc.unit_ns),
             "Color": lane.color or "", "Weight": _num(lane.weight if lane.weight is not None else theme()["weight"]),
-            **({"Runs": "1"} if lane.runs else {}), **({"Alias": "1"} if lane.alias else {})}
+            **({"Runs": "1"} if lane.runs else {}), **({"Alias": "1"} if lane.alias else {}), **({"Role": lane.role} if lane.role else {})}
 
 
 def dropped_edges(doc: WaveDoc) -> list:
@@ -1163,7 +1163,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                 free = _edge_label_near(pts, e.label, label_boxes, blocked_e)
             kw["cells"], box = free
             label_boxes.append(box)
-        kw.setdefault("cells", {}).update({"LineColor": erg, "Char.Color": erg})
+        kw.setdefault("cells", {}).update({"LineColor": erg, "Char.Color": erg, **NO_TEXT_BKGND})
         if "~" in e.style and route:
             kw.setdefault("cells", {})["Rounding"] = "0.08 in"
         data = {"Label": e.label, "Arrow": e.style, "T0": _num(round(src[2], 6)), "T1": _num(round(dst[2], 6))}
@@ -1213,7 +1213,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         if exact:
             data.update(Start=_num(s.start), End=_num(s.end))
         kw, extra, leader, lab_at = span_labels.get(id(s), ({}, {}, None, None))
-        kw = {**kw, "cells": {**kw.get("cells", {}), "FillForegndTrans": _num(SPAN_TRANS)}}   # the traces show through, whatever covers them
+        kw = {**kw, "cells": {**kw.get("cells", {}), "FillForegndTrans": _num(SPAN_TRANS), **NO_TEXT_BKGND}}   # the traces show through, whatever covers them
         if touches_same(s, idx):          # one ends where another of its colour starts: a thin outline (the master's darker shade)
             kw["cells"].update(SPAN_EDGE_CELLS)
         data.update(extra)
@@ -1276,15 +1276,15 @@ def _span_font() -> str:
 
 def span_label_text(o: Ops, page: int, stencil: str, front: list) -> None:
     """Draw the span labels collected by wave_ops, each a text-only Text shape (Role WaveSpanLabel, LabelKey = its span's), centred
-    where the span's text block puts it, in the span label look (WaveSpan master: Arial, black, centred, 4 pt margins, a white text
-    background), no fill and no line: Visio hits it only on its text, so it hides no cell from a click. Called last, so the labels
+    where the span's text block puts it, in the span label look (WaveSpan master: Arial, black, centred, 4 pt margins), no text
+    background (0.6.11), no fill and no line: Visio hits it only on its text, so it hides no cell from a click. Called last, so the labels
     are in front of every shape of the page."""
     for x, y, w, h, size, label, key in front:
         ref = o.add("drop", master=_m("Text", stencil), page=page, x=x, y=y, w=round(w, 4), h=round(h + 0.01, 4),
                     data={"Role": SPAN_LABEL_ROLE, "LabelKey": key},
                     cells={"Char.Size": f"{_num(round(size, 2))} pt", "Char.Font": _span_font(), "Char.Color": "RGB(0,0,0)",
                            "Char.Style": "0", "Para.HorzAlign": "1", "VerticalAlign": "1", "LeftMargin": "4 pt", "RightMargin": "4 pt",
-                           "TopMargin": "4 pt", "BottomMargin": "4 pt", "TextBkgnd": "RGB(255,255,255)"})
+                           "TopMargin": "4 pt", "BottomMargin": "4 pt", **NO_TEXT_BKGND})
         o.add("set_text", shape=ref, text=label)
 
 

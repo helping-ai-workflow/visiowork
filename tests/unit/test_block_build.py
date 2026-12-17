@@ -198,10 +198,10 @@ def test_offset_and_scope_page_untouched():
     assert all(abs(xb[k][0] - xa[k][0] - 10) < 1e-6 and abs(xb[k][1] - xa[k][1] - 2) < 1e-6 for k in xa)
 
 
-def test_label_default_box_and_tint_transparency():
+def test_label_no_text_background_and_tint_transparency():
     pg, _ = draw("large")
     edges = [s for s in pg.shapes.values() if s.one_d]
-    assert edges and all("TextBkgnd" not in e.style for e in edges)          # Visio's default label box
+    assert edges and all(e.style.get("TextBkgnd") == "0" for e in edges)     # no label box (0.6.11; Visio's default box before)
     assert all(t.style["FillForegndTrans"] == "60%" for t in bk(pg, "note") if t.data["BkId"].startswith("domain."))
 
 

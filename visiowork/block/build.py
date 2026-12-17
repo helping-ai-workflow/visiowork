@@ -10,7 +10,7 @@ Palette (R1), line weights (R4), layers (R16), sizes (R10, in layout.py) are fix
 """
 from __future__ import annotations
 
-from visiowork.ops import Ops
+from visiowork.ops import NO_TEXT_BKGND, Ops
 from visiowork.schem.build import theme
 
 from .layout import BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, MARGIN, TITLE, Layout, place
@@ -244,7 +244,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         data = {"BkEdge": 1, "BkLabel": e.label, "BkFlow": e.flow, "BkBus": 1 if e.bus else 0, **b.sc}
         c = o.add("connect", from_shape=b.ref[e.src], from_cp=fcp.get((id(e), "src")), to_shape=b.ref[e.dst], to_cp=fcp.get((id(e), "dst")), data=data,
                   line_weight_pt=BUS_PT if e.bus else THIN_PT, line_pattern=2 if ctl else 1, line_color=rgb, end_arrow=ARROW,
-                  cells={"Char.Size": "7 pt", "Char.Color": _rgb(rgb)})     # label box: Visio's default (opaque, page-background coloured); an RGB()/index override prints wrong
+                  cells={"Char.Size": "7 pt", "Char.Color": _rgb(rgb), **NO_TEXT_BKGND})     # no label box (0.6.11: no text background)
         o.add("set_text", shape=c, text=e.label)
         o.add("layer_assign", shape=c, layer=e.layer)
         if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:

@@ -22,3 +22,5 @@
    message: "run lane（精確時間，每格長度不同）：不能在 Visio 裡用插入 cycle 編輯；改 WaveDrom 的 runs 再匯入"}
 - {id: W013, severity: info, check: "visiowork.lint.wave_rules:w013", applies: waveform, auto_fixable: false,
    message: "lane 標了 alias，但名稱跟 Src 的末段一樣：alias 多餘，拿掉（它會讓之後真的改名時 W006 不報）"}
+- {id: W014, severity: warn, check: "visiowork.lint.wave_rules:w014", applies: waveform, auto_fixable: false,
+   message: "頁面有 span（要解釋的結果），但標 role: request 的 lane 在畫出的時間窗內都沒有任何邊緣：只看到結果、看不到起因（request）；把時間窗拉到 request，或標對起因的 lane"}
