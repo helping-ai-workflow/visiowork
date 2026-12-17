@@ -923,7 +923,8 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         rows (Shape Data LabelAt), over flat stretches. Stage 3: the nearest free spot on or reaching the lane row right above / below
         the span's rows, joined to the span by a short leader line (Leader = 1); else, for a span on the last lane over bus / clock lanes
         only, centred right below that lane (in the room kept under the lanes: `foot_rows`); else centred on the span in its rows (D014
-        may warn). Every stage keeps the label off the rows of another lane group (D027). A span touching another on a shared row
+        may warn). Before that last fallback (0.6.11): the nearest free spot on any row of the span's own lane group, with a leader.
+        Every stage keeps the label off the rows of another lane group (D027). A span touching another on a shared row
         (one ends where the other starts) first looks for a stage-3 spot centred over its own time range, and never takes one centred
         over or past the span it touches; it may overhang that span by SPAN_OVERHANG. Stage 0 runs stages 2 and 3's neighbour searches first for a span whose rows hold no flat trace over its time (it has
         no spot of its own, so it picks before the others take its neighbours' free sides). None when the stage finds no spot (every
@@ -1027,23 +1028,30 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         def over_nbr(box):                # centred over (or past) a span touching s: it would read as that span's label, its leader
             xc_ = (box[0] + box[2]) / 2   # crossing that span's
             return any((xc_ < x0s - 1e-6) if b_ <= x0s + 1e-6 else (xc_ > x1s + 1e-6) for a_, b_ in nbrs)
-        tries = ([(LEADER_REACH, True), (2 * LEADER_REACH, True)] if touching else []) + \
-            [(LEADER_REACH, False), (2 * LEADER_REACH, False)]
-        for far, centred in tries:
-            if free is not None:
-                break
-            reach = (_label_wh(s.label, size)[0] + far) / unit_in
-            free = _free_spot(doc, near, max(s.start - reach, 0.0), s.end + reach, (pref[0], y0s), s.label, unit_in, pitch,
-                              label_boxes, avoid=avoid, size=size,
-                              ok=lambda b, c_=centred: (b[0] >= LABEL_CLEAR - 1e-6 and adjacent(b) and in_group(b)
-                                                        and (over_own(b) if c_ else not over_nbr(b))),
-                              max_dx=_label_wh(s.label, size)[0] / 2 + (x1s - x0s) / 2 + far)
-            if free is not None:
-                bx = free[2]
-                tx, ty = min(max(free[0], x0s), x1s), min(max(free[1], y0s), y1s)      # the span's nearest point
-                ins = min(0.1, (bx[2] - bx[0]) / 2)     # the label's nearest point to it (well inside its width: text widths vary)
-                sx, sy = min(max(tx, bx[0] + ins), bx[2] - ins), min(max(ty, bx[1]), bx[3])
-                leader = (sx, sy, tx, ty)
+        grp_rows = [k for k in range(g_lo, g_hi + 1) if doc.lanes[k].cells]
+        tries = ([(LEADER_REACH, True, near, True), (2 * LEADER_REACH, True, near, True)] if touching else []) + \
+            [(LEADER_REACH, False, near, True), (2 * LEADER_REACH, False, near, True)]
+
+        def leader_search(tries, n_=1, sides=True):
+            free, leader = None, None
+            for far, centred, rows_, need_adj in tries:
+                if free is not None:
+                    break
+                reach = (_label_wh(s.label, size)[0] + far) / unit_in
+                free = _free_spot(doc, rows_, max(s.start - reach, 0.0), s.end + reach, (pref[0], y0s), s.label, unit_in, pitch,
+                                  label_boxes, avoid=avoid, size=size, lines=n_,
+                                  ok=lambda b, c_=centred, a_=need_adj: (b[0] >= LABEL_CLEAR - 1e-6 and (adjacent(b) or not a_)
+                                                                         and in_group(b) and (over_own(b) if c_ else not (sides and over_nbr(b)))),
+                                  max_dx=_label_wh(s.label, size)[0] / 2 + (x1s - x0s) / 2 + far)
+                if free is not None:
+                    bx = free[2]
+                    tx, ty = min(max(free[0], x0s), x1s), min(max(free[1], y0s), y1s)      # the span's nearest point
+                    ins = min(0.1, (bx[2] - bx[0]) / 2)     # the label's nearest point to it (well inside its width: text widths vary)
+                    sx, sy = min(max(tx, bx[0] + ins), bx[2] - ins), min(max(ty, bx[1]), bx[3])
+                    leader = (sx, sy, tx, ty)
+            return free, leader
+        if free is None:
+            free, leader = leader_search(tries)
         if free is None and stage == 0:
             return None
         if free is None and hi == len(doc.lanes) - 1 and homeless:
@@ -1058,6 +1066,19 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             if clear_of(box_) and not avoid(box_) and (foot_rows or probe is not None):   # probing: as if the room were kept
                 free, at = (xc_, y1s + MARGIN + h_ / 2, box_), "below"
                 state["foot"] = 1
+        if free is None:
+            # then (0.6.11): the nearest free spot on ANY row of the span's own lane group, farther and farther along time, joined
+            # by a leader (a crowded group may hold no free side next to the span; centred on the span the label would lie over its
+            # traces and run past its ends). Never on another group's row (D027 accepts a leadered label anywhere in its group).
+            # (a span touching another: on its own side first, then anywhere in the group: a leadered label beats one lying over
+            # the traces)
+            for sides_, n_ in ((True, 1), (True, 2), (False, 1), (False, 2)):     # one line, else two (a long label)
+                if sides_ is False and not touching:
+                    break
+                free, leader = leader_search([(f_ * LEADER_REACH, False, grp_rows, False) for f_ in (1, 2, 4, 8, 64)], n_, sides_)
+                if free is not None:
+                    lines_n = n_
+                    break
         if free is None:                  # nowhere free: centred on the span over its traces (D014 warns), clear of the other labels
             state["fell"] += 1
             steps = [j * 0.02 for j in range(int(SPAN_ADJ / 0.02) + 1)]

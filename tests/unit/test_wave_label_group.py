@@ -5,7 +5,11 @@ own row and the group's lanes holding no free flat stretch, had its label drawn 
 by a leader): the reader took it for an event of the other group. D027 accepted it, "the lane row right above" being checked without
 regard to groups; it now also warns a span label on a row of another group. Two spans on one lane, the first ending where the next
 starts, in one colour, drew as one block, their two labels pointing into it (the leaders crossing): touching spans of one colour now
-get a thin outline in a darker shade of their fill (the preview draws it too), and each label is centred over its own span."""
+get a thin outline in a darker shade of their fill (the preview draws it too), and each label is centred over its own span.
+
+0.6.11: kept inside its group, a label on a crowded group (no free side next to its span) fell back to "centred on the span" over its
+traces (D014; past the span over an edge: D011 / D021). It now takes the nearest free spot on any row of its own group, joined by a
+leader; D027 accepts a leadered label lanes away on its own group's rows (unleadered, or on another group's row, it still warns)."""
 import pytest
 
 from visiowork import __main__ as cli
@@ -25,6 +29,17 @@ GROUPS = {"signal": [["src", {"name": "clk_a", "wave": "p.........", "period": 1
                       {"name": "bus_b", "end": 100, "runs": [[0, "=1"], [20, "=2"], [40, "=3"]]}]],
           "visiowork": {"unit_ns": 1, "window_ns": [0, 100], "spans": [
               {"lanes": ["dst/tog_b"], "start": 33, "end": 45, "label": "glitch on b", "color": "#ffd966"}]}}
+
+# a crowded group: next to the span only a clock, two lanes toggling every 3 ns and a bus; its one flat lane is three rows down
+CROWDED = {"signal": [["src", {"name": "clk_a", "wave": "p.........", "period": 10},
+                       {"name": "flag_a", "runs": [[0, "1"]], "end": 100}],
+                      ["dst", {"name": "clk_b", "wave": "p.........", "period": 10},
+                       {"name": "tog_b", "end": 100, "runs": [[t, "1" if (t // 3) % 2 else "0"] for t in range(0, 100, 3)]},
+                       {"name": "tog_c", "end": 100, "runs": [[t, "0" if (t // 3) % 2 else "1"] for t in range(1, 100, 3)]},
+                       {"name": "bus_d", "end": 100, "runs": [[0, "=1"], [20, "=2"], [40, "=3"], [60, "=4"]]},
+                       {"name": "quiet_b", "end": 100, "runs": [[0, "0"]]}]],
+           "visiowork": {"unit_ns": 1, "window_ns": [0, 100], "spans": [
+               {"lanes": ["dst/tog_b"], "start": 40, "end": 52, "label": "crowded group event", "color": "#ffd966"}]}}
 
 # two spans on one lane, the first ending where the second starts, one colour; a third, apart, keeps the plain look
 TOUCH = {"signal": [["src", {"name": "clk_a", "wave": "p.........", "period": 10},
@@ -50,6 +65,11 @@ def _build(tmp_path_factory, obj, name, unit_in):
 @pytest.fixture(scope="module")
 def groups_doc(tmp_path_factory):
     return _build(tmp_path_factory, GROUPS, "groups", "0.065")
+
+
+@pytest.fixture(scope="module")
+def crowded_doc(tmp_path_factory):
+    return _build(tmp_path_factory, CROWDED, "crowded", "0.065")
 
 
 @pytest.fixture(scope="module")
@@ -124,3 +144,27 @@ def test_each_touching_span_label_points_at_its_own_span(touch_doc):
     assert xc["first beat"] <= a[2] + 1e-3, (xc, a)           # not over / past "second beat"
     assert xc["second beat"] >= b[0] - 1e-3, (xc, b)          # not over / past "first beat"
     assert any(rect[k][0] - 1e-3 <= xc[k] <= rect[k][2] + 1e-3 for k in ("first beat", "second beat")), xc
+
+
+def test_a_crowded_groups_label_takes_a_free_row_of_its_group_with_a_leader(crowded_doc):
+    rows = _rows(crowded_doc)
+    s = next(iter(_spans(crowded_doc).values()))
+    bx = _labels(pv.scene(crowded_doc, 1), "txt_span")[0]["box"]
+    assert s.data.get("Leader") == "1", s.data
+    for path, row in rows.items():
+        if path.startswith("src/"):
+            assert _overlap(bx, row) <= 0.005, (path, bx, row)
+    assert _overlap(bx, rows["dst/quiet_b"]) > 0, (bx, rows["dst/quiet_b"])         # the group's one free row
+    d = vread.read(crowded_doc)
+    assert [v.message for v in C.d014(d, crowded_doc) if "span label" in v.message] == []
+    assert [v.message for v in C.d011(d, crowded_doc) if v.severity == "error"] == []
+    assert [v.message for v in C.d021(d, crowded_doc) if v.severity == "error"] == []
+    assert C.d027(d, crowded_doc) == []
+
+
+def test_d027_still_warns_a_far_label_without_a_leader(crowded_doc):
+    d = vread.read(crowded_doc)
+    s = next(x for x in d.pages[0].shapes.values() if x.master == "WaveSpan")
+    s.data["Leader"] = ""
+    vs = C.d027(d, crowded_doc)
+    assert [v.severity for v in vs] == ["warn"] and "lane(s) away" in vs[0].message, [v.message for v in vs]
