@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 
 from visiowork.wave import struct as st
+from visiowork.model import is_leader
 
 from visiowork.ops import Ops
 
@@ -36,7 +37,7 @@ def _annotations(p):
     ends: dict = {}
     for c in p.connects:
         ends.setdefault(c.connector_id, {})[c.end] = c
-    return [(s, ends.get(s.id, {})) for s in p.shapes.values() if s.master in ("WaveEdge", "WaveSpan")]
+    return [(s, ends.get(s.id, {})) for s in p.shapes.values() if s.master in ("WaveEdge", "WaveSpan") and not is_leader(s)]
 
 
 def w003(doc, ctx: LintCtx):

@@ -13,7 +13,7 @@ recalculates on open (RecalcDocument), but the file as stored is what other view
 
 Resolved names: the shape's cells (local, else its master shape's: nested sub-shapes through MasterShape), `Sheet.N!X` of any shape
 of the page, `LISTSHEETREF()!X` (the list container holding the shape), `ThePage!X`; functions: Visio's string / logic / maths set
-used by the stencil, ID(), LISTORDER(), SHAPETEXT(), PNT / PAR / PNTX / PNTY (connector ends); SETF / DEPENDSON / DOCMD are side
+used by the stencil, ID(), LISTORDER(), SHAPETEXT(), TEXTWIDTH (visiowork.textw's estimate plus the margins), PNT / PAR / PNTX / PNTY (connector ends); SETF / DEPENDSON / DOCMD are side
 effects and evaluate to 0 (the state they settle is written by the generator itself). A formula that cannot be evaluated keeps its
 stored value (`Stats.skipped` counts them)."""
 from __future__ import annotations
@@ -86,6 +86,9 @@ def _funcs(ctx) -> dict:
         "SETF": zero, "GETREF": zero, "DEPENDSON": zero, "DOCMD": zero, "OPENTEXTWIN": zero, "RUNADDON": zero, "CALLTHIS": zero,
         "SETATREF": zero, "SETATREFEXPR": zero, "SETATREFEVAL": zero, "USE": lambda s: _s(s), "STRSAMEEX": lambda a, b, *_: float(_s(a) == _s(b)),
         "ID": lambda: float(ctx.cur_id()), "LISTORDER": lambda: float(ctx.list_order()), "SHAPETEXT": lambda *_: ctx.cur_text(),
+        # TEXTWIDTH(TheText): the width the shape's text needs, its left / right margins included (Visio's Dynamic connector sizes its
+        # text block TxtWidth = MAX(TEXTWIDTH(TheText), ...) and does not wrap), at visiowork.textw's estimate of Arial
+        "TEXTWIDTH": lambda *_: ctx.text_width(),
         "PNT": lambda x, y: (float(x), float(y)),
         "PAGEPNT": lambda sid, x, y: ctx.to_page(str(int(float(sid))), float(x), float(y)),
         # the stencil uses LOCTOLOC(PNT(x, y), Width, ThePage!PageWidth): a point of this shape on the page
@@ -160,6 +163,18 @@ class _Eval:
             m = self.P.master_of.get(self.cur_id())
             t = m.find(V + "Text") if m is not None else None
         return "".join(t.itertext()) if t is not None else ""
+
+    def text_width(self) -> float:
+        from visiowork.textw import text_w
+        sid = self.cur_id()
+
+        def get(name, default):
+            try:
+                return float(self.cell(sid, name))
+            except (EvalError, ValueError, TypeError):
+                return default
+        size = get("Char.Size", 8 / 72) * 72
+        return text_w(self.cur_text(), size) + get("LeftMargin", 0.0) + get("RightMargin", 0.0)
 
     def list_order(self) -> float:
         lo = self.P.list_of.get(self.cur_id())

@@ -1,6 +1,15 @@
 # Changelog
 
 
+## [0.6.12] - 2026-12-17
+
+### Fixed
+- **A label no longer wraps in Visio, not even inside a word** (`wave import`). A span label shape (Role `WaveSpanLabel`) and an arrow label's text block (`WaveEdge` `TxtWidth`) were as wide as visiowork's own estimate of the text (0.55 em a character + 0.08 in): narrower than Arial's real widths for capitals and wide letters, and than the shape's own 4 pt + 4 pt margins, so Visio broke a label over two lines (split inside a single word) while `check` and the preview, using the same estimate, saw one line. The label shape's `Width` and an arrow label's `TxtWidth` are now the formula `GUARD(TEXTWIDTH(TheText)+0.02 in)` (Visio sizes them to the text it composes; TEXTWIDTH counts the margins), with 4 pt margins written on the arrow label. The estimate that places labels, sizes the stored values (the vsdx writer evaluates TEXTWIDTH with it) and drives the preview and `check` is now Arial's advance widths times 1.15, never below the old one (`visiowork.textw`); a group tag counts Arial Bold. A label placed on two lines carries an explicit line break instead of relying on a narrow box; readers (`wave readback`, `check`, `wave_label`) read it as one line.
+- **A span label's leader is glued: it follows the label** (`wave import`). The leader joining a label placed away from its span was a Text shape drawing a line as its own geometry: moving the label left the line behind. It is now a 1-D line (the `WaveEdge` master: no arrowheads, no text, 0.5 pt grey; Shape Data `Role` = `WaveLeader`) glued at its begin to a connection point `ld` of the label shape and at its end to a connection point of the span's waveform cell (`PAR(PNT(...))` glue formulas + Connect rows, as arrows and spans glue), so moving the label, or the diagram, keeps it attached. Label placement is unchanged. Arrow rules (D010, D013, D020), the lint wave rules and `wave readback` skip leaders; the preview and D021 read a leader from its drawn ends, a page built before 0.6.12 (Text-shape leader, ends in Shape Data `X0`..`Y1`) still reads.
+
+### Migration
+- Re-import (`wave import`) waveform pages: pages built before keep fixed-width labels (that may wrap in Visio) and unglued leaders until re-imported.
+
 ## [0.6.11] - 2026-12-17
 
 ### Added
