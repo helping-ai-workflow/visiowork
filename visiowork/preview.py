@@ -395,7 +395,11 @@ def scene(src, page: int = 1) -> Scene:
             from visiowork.wave.build import span_rgb
             fill = "#" + "".join(f"{v:02x}" for v in span_rgb(_g(s, "Color")))
             lab = wave_label(s, pg)
-            sc.add(k="rect", x0=x0, y0=rn[2], x1=x1, y1=rb[3], stroke=None, fill=fill, tag="span", label=lab)
+            stroke, sw = None, 0.75
+            if _num(s.style.get("LinePattern"), 0) != 0:   # outlined (0.6.10: a span touching one of its colour), the fill's darker shade
+                stroke = "#" + "".join(f"{int(v * 0.7):02x}" for v in span_rgb(_g(s, "Color")))
+                sw = _num(s.style.get("LineWeight"), 0.5 / 72) * 72
+            sc.add(k="rect", x0=x0, y0=rn[2], x1=x1, y1=rb[3], stroke=stroke, fill=fill, w=sw, tag="span", label=lab)
             # its label: the label shape in front of the page (0.6.8; drawn here, with its span, as before), else the span's own text
             ls = span_label_shape(pg, s)
             ls = ls if ls is not None and (ls.text or "").strip() else None
