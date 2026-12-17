@@ -27,7 +27,8 @@ class Lane:
     lead: Optional[str] = None  # level over [t_start, phase) when phase > 0
     color: Optional[str] = None  # "#rrggbb" line + name colour (None = black)
     weight: Optional[float] = None  # line weight in pt (None = the theme's normal weight)
-    role: Optional[str] = None  # clock | reset | input | output | cdc | sync | data (explicit; picks the default look, see style.py)
+    role: Optional[str] = None  # clock | reset | input | output | cdc | sync | data | request (explicit; picks the default look, see style.py;
+    #                              stored on the drawn lane as Shape Data Role; W014: a page with spans whose request lanes stay idle)
     runs: bool = False  # a run lane: one cell per run of a value, each with its own duration (Cell.dur): exact times, any spacing
     marks: dict = field(default_factory=dict)  # node letter -> exact time (base units) on this lane: an arrow end anywhere inside a cell
     alias: bool = False  # the name differs from the last segment of src on purpose (W006 does not report it)

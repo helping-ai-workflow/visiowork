@@ -22,6 +22,13 @@ def _int(v, default=0):
     return int(f) if f.is_integer() else f
 
 
+def _lane_role(v):
+    """A lane's Shape Data Role (stored only when the source set one): a known role, else None (a hand-typed unknown role is ignored)."""
+    from .style import ROLES
+    r = str(v or "").strip().lower()
+    return r if r in ROLES else None
+
+
 def _json_list(v) -> list:
     try:
         x = json.loads(v) if v else []
@@ -115,7 +122,7 @@ def to_wavedoc(page: Page, diagram: Optional[int] = None) -> WaveDoc:
                     group=_json_list(d.get("Group")), src=d.get("Src") or None,
                     async_=str(d.get("Async", "")).strip().lower() in ("1", "true"), lead=lead,
                     color=norm_color(d.get("Color")), weight=_weight(d.get("Weight")),
-                    alias=str(d.get("Alias", "")).strip().lower() in ("1", "1.0", "true"))
+                    alias=str(d.get("Alias", "")).strip().lower() in ("1", "1.0", "true"), role=_lane_role(d.get("Role")))
         lane.cells = _cells(blocks)
         lane.runs = str(d.get("Runs", "")).strip() == "1"   # a run lane: every cell keeps its own duration
         for c, b in zip(lane.cells, blocks):

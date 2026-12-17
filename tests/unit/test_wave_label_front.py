@@ -120,7 +120,7 @@ def test_label_shape_is_text_only_in_the_span_label_look(doc):
         assert v.get("FillPattern") == "0" and v.get("LinePattern") == "0", v
         for k in ("Character/0/Font", "Character/0/Size", "VerticalAlign"):
             assert v.get(k) == sv.get(k), (k, v.get(k), sv.get(k))
-        assert v.get("TextBkgnd") == "#ffffff"           # the span's: THEMEGUARD(THEMEVAL("BackgroundColor")+1), white
+        assert v.get("TextBkgnd") == "0"                 # no text background (0.6.11; white before)
         assert v.get("Character/0/Color") in ("#000000", "0")
         assert v.get("Paragraph/0/HorzAlign") == "1"
         for k in ("LeftMargin", "RightMargin", "TopMargin", "BottomMargin"):

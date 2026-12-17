@@ -27,7 +27,7 @@ from typing import Optional
 from .color import norm_color, theme
 from .model import Lane, Span, WaveDoc, lane_path, span_lane_index, cell_spans
 
-ROLES = ("clock", "reset", "input", "output", "cdc", "sync", "data")
+ROLES = ("clock", "reset", "input", "output", "cdc", "sync", "data", "request")   # request: the cause a page explains (W014; no colour)
 _CLOCK_CELLS = set("pnPN")
 
 

@@ -1,4 +1,4 @@
-"""Waveform lint rules W003-W013 (list-based structure: lanes / cells are found by their User cells and a diagram's lanes by its live
+"""Waveform lint rules W003-W014 (list-based structure: lanes / cells are found by their User cells and a diagram's lanes by its live
 registry; edges are derived live, so there is no Entry to check; 400-block limit, Src names, diagram lane lengths,
 slot / value agreement, soft-deleted lanes the tool has not swept yet)."""
 from __future__ import annotations
@@ -258,4 +258,40 @@ def w012(doc, ctx: LintCtx):
             if _g(lane, "Runs") == "1":
                 out.append(_v(f"lane {_lane_name(p, lane)!r} is a run lane (exact times): not cycle-editable in Visio; edit its `runs` and "
                               "re-import", [lane.id], p.index))
+    return out
+
+
+_LEVEL = {"l": "0", "L": "0", "h": "1", "H": "1", "P": "p", "N": "n"}
+
+
+def _active(p, lane) -> bool:
+    """The lane shows an edge inside the drawn window: a clock cell, a change of value (or data label) between two cells, or a lead
+    whose level differs from the first cell's."""
+    from visiowork.wave.readback import block_value
+    vals = []
+    for b in _blocks(p, lane):
+        v, lab = block_value(b)
+        v = _LEVEL.get(v, v)
+        if v in ("p", "n"):
+            return True
+        vals.append((v, lab if v == "=" else ""))
+    lead = _g(lane, "Lead")
+    if vals and _num_of(lane, "Phase", 0.0) > 0 and len(lead) == 1 and _LEVEL.get(lead, lead) != vals[0][0]:
+        return True
+    return any(a != b for a, b in zip(vals, vals[1:]))
+
+
+def w014(doc, ctx: LintCtx):
+    """A page that explains an event shows its cause: a page with spans (the effect being explained) whose request lanes (Shape Data
+    Role = request, WaveDrom `"role": "request"`) all stay idle in the drawn window shows the effect but not the request that caused
+    it (a window cut too late, or the wrong page)."""
+    out = []
+    for p in doc.pages:
+        if not any(s.master == "WaveSpan" for s in p.shapes.values()):
+            continue
+        req = [ln for ln in _lanes(p) if _g(ln, "Role").lower() == "request"]
+        if req and not any(_active(p, ln) for ln in req):
+            names = ", ".join(repr(_lane_name(p, ln)) for ln in req)
+            out.append(_v(f"the page shows effects but no request: request lane(s) {names} have no edge in the drawn window (widen the "
+                          "window to the request, or mark the lane that is the cause)", [ln.id for ln in req], p.index))
     return out

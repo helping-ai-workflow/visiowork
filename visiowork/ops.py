@@ -4,6 +4,10 @@ from __future__ import annotations
 import json
 import re
 
+# No text background (0.6.11, "no text block has a background"): written on every drawn shape that shows text the plugin generates and that
+# would otherwise get one (a 1-D shape inherits the Connector style's page-background box; the span label had a white one).
+NO_TEXT_BKGND = {"TextBkgnd": "0"}
+
 # kind -> (required fields, optional fields, fields that name a shape (int id or earlier ref),
 #          produces a ref?)
 _SPEC = {
