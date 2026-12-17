@@ -72,7 +72,8 @@ from bisect import bisect_right
 from typing import Optional
 
 from visiowork.lint.common import _v
-from visiowork.model import wave_label
+from visiowork.model import is_leader, wave_label
+from visiowork.textw import line_w
 from visiowork.vsdx.package import STENCIL_MIN_WIDTH
 from visiowork.lint.runner import LintCtx, Report
 
@@ -375,7 +376,7 @@ _TEXT_TAGS = ("txt_inst", "txt_textbox", "txt_port", "txt_module", "txt_region",
 def _text_box(t: dict) -> tuple:
     lines = str(t.get("s", "")).split("\n")
     size = float(t.get("size", 8)) / 72.0
-    w = max(len(x) for x in lines) * size * 0.55
+    w = max(line_w(x, size * 72) for x in lines)
     h = size * 1.2 * len(lines)
     x, y = t["x"], t["y"]
     a = t.get("anchor", "start")
@@ -632,7 +633,7 @@ def d010(doc) -> list:
     for p in doc.pages:
         for c in p.connects:
             s = p.shapes.get(c.connector_id)
-            if s is None or s.master != "WaveEdge":
+            if s is None or s.master != "WaveEdge" or is_leader(s):
                 continue
             if (c.to_cp or "").lower() in _CORNERS:
                 out.append(_v(f"arrow {wave_label(s, p) or s.id!r}: its {c.end} end is glued to a cell corner ({c.to_cp}), on the boundary "
@@ -912,8 +913,8 @@ def d021(doc, src) -> list:
         if sc is None:
             continue
         paths = {i.get("sid"): i["pts"] for i in sc.items if i.get("k") == "poly" and i.get("tag") == "edge" and i.get("sid") is not None}
-        leaders = [(_f(x.data.get("X0"), 0), _f(x.data.get("Y0"), 0), _f(x.data.get("X1"), 0), _f(x.data.get("Y1"), 0))
-                   for x in p.shapes.values() if x.data.get("Role") == "WaveLeader"]
+        # every leader as drawn (0.6.12: a 1-D line glued to the label and the span; before, a Text shape, its ends in Shape Data)
+        leaders = [(*i["pts"][0], *i["pts"][-1]) for i in sc.items if i.get("k") == "poly" and i.get("tag") == "leader"]
         spans = {x.id: _span_rect(x) for x in p.shapes.values() if x.master == "WaveSpan"}
         lane_rows = [y for ys in _lane_paths(p).values() for y in ys]
         edges = [(a, b) for i in sc.items if i.get("k") == "poly" and i.get("tag") in ("cell", "bus", "lead")
@@ -1235,7 +1236,7 @@ def d020(doc) -> list:
         times = None
         for c in p.connects:
             s = p.shapes.get(c.connector_id)
-            if s is None or s.master != "WaveEdge" or not s.verts:
+            if s is None or s.master != "WaveEdge" or is_leader(s) or not s.verts:
                 continue
             want = s.data.get("T0" if c.end == "begin" else "T1")
             if want in (None, ""):
@@ -1429,7 +1430,7 @@ def d013(doc) -> list:
             ends.setdefault(c.connector_id, {})[c.end] = c
         for s in p.shapes.values():
             e = ends.get(s.id, {})
-            if s.master != "WaveEdge" or "begin" not in e or "end" not in e or e["begin"].to_id == e["end"].to_id:
+            if s.master != "WaveEdge" or is_leader(s) or "begin" not in e or "end" not in e or e["begin"].to_id == e["end"].to_id:
                 continue
             b, t = p.shapes.get(e["begin"].to_id), p.shapes.get(e["end"].to_id)
             if b is not None and t is not None and t.bbox()[0] < b.bbox()[0] - 1e-6:

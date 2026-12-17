@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -157,6 +158,19 @@ class Document:
 
 
 SPAN_LABEL_ROLE = "WaveSpanLabel"     # Shape Data Role of a span's label shape (0.6.8): a text-only Text shape in front of the page
+LEADER_ROLE = "WaveLeader"            # Shape Data Role of a span label's leader: a 1-D line (WaveEdge master, no arrow, no text) glued to
+#                                       the label shape and the span's cell (0.6.12); before, a Text shape drawing the line, its ends in
+#                                       Shape Data X0 / Y0 / X1 / Y1
+
+
+def is_leader(s) -> bool:
+    """A span label's leader line (either kind): not an arrow, not a label."""
+    return s is not None and (s.data or {}).get("Role") == LEADER_ROLE
+
+
+def one_line(text: str) -> str:
+    """A label as written in the source: a label shape drawn on two lines (0.6.12: an explicit line break) reads as one line."""
+    return re.sub(r"\s*[\r\n\v\u2028\u2029]+\s*", " ", text or "").strip()
 
 
 def span_label_shape(page, s):
@@ -185,10 +199,10 @@ def wave_label(s, page=None) -> str:
     the master's field). A label shape deleted or emptied by hand falls back the same way."""
     t = span_label_shape(page, s)
     if t is not None and (t.text or "").strip():
-        return t.text.strip()
+        return one_line(t.text)
     t = (s.text or "").strip()
     if t:
-        return t
+        return one_line(t)
     for k, v in s.data.items():
         if k.lower() == "label":
             return (v or "").strip()

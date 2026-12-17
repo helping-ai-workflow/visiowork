@@ -21,7 +21,8 @@ import math
 import re
 from html import escape
 
-from visiowork.model import span_label_shape, wave_label
+from visiowork.model import is_leader, span_label_shape, wave_label
+from visiowork.textw import line_w, text_w
 from visiowork.wave.struct import frame_box
 from visiowork.vsdx.effective import load
 from visiowork.vsdx.read import _values, read
@@ -427,7 +428,7 @@ def scene(src, page: int = 1) -> Scene:
             continue
         if _g(s, "Role").lower() == "region" or s.id in used_labels:
             continue
-        if _g(s, "Role") == "WaveLeader":                 # a span label's leader line (its ends in Shape Data)
+        if is_leader(s):                                  # a span label's leader of a page built before 0.6.12 (its ends in Shape Data)
             q = [_num(_g(s, k), math.nan) for k in ("X0", "Y0", "X1", "Y1")]
             if not any(math.isnan(v) for v in q):
                 sc.add(k="poly", pts=[(q[0], q[1]), (q[2], q[3])], stroke="#5a5a5a", w=0.5, tag="leader", sid=s.id)
@@ -453,6 +454,12 @@ def scene(src, page: int = 1) -> Scene:
     for ln in lanes:
         _lane(sc, ln)
     for s in shapes.values():
+        if master(s) == "WaveEdge" and is_leader(s):     # a span label's leader (0.6.12: a 1-D line glued to the label and the span)
+            v = P.vals(s.id)
+            q = [_num(v.get(k), math.nan) for k in ("BeginX", "BeginY", "EndX", "EndY")]
+            if not any(math.isnan(x) for x in q):
+                sc.add(k="poly", pts=[(q[0], q[1]), (q[2], q[3])], stroke="#5a5a5a", w=0.5, tag="leader", sid=s.id)
+            continue
         if master(s) == "WaveEdge":
             e = ends.get(s.id, {})
             b, n = e.get("begin"), e.get("end")
@@ -508,8 +515,8 @@ def label_layout(P: "_Page", s, text: str):
     X = px + dx * math.cos(a) - dy * math.sin(a)
     Y = py + dx * math.sin(a) + dy * math.cos(a)
     size = _num(v.get("Character/0/Size"), 8 / 72)
-    lines = wrap_lines(text, size * 72, tw)
-    w = max(len(x) for x in lines) * size * 0.55
+    lines = wrap_lines(text, size * 72, tw, _num(v.get("LeftMargin"), 4 / 72) + _num(v.get("RightMargin"), 4 / 72))
+    w = max(text_w(x, size * 72) for x in lines)
     h = size * 1.2 * len(lines)
     return (X - w / 2, Y - h / 2, X + w / 2, Y + h / 2), lines, size * 72
 
@@ -521,28 +528,32 @@ def text_layout(P: "_Page", s, text: str):
     x0, y0, x1, y1 = s.bbox()
     tw = x1 - x0
     size = _num(v.get("Character/0/Size"), 8 / 72)
-    lines = wrap_lines(text, size * 72, tw)
-    w = max(len(x) for x in lines) * size * 0.55
+    lines = wrap_lines(text, size * 72, tw, _num(v.get("LeftMargin"), 4 / 72) + _num(v.get("RightMargin"), 4 / 72))
+    w = max(text_w(x, size * 72) for x in lines)
     h = size * 1.2 * len(lines)
     X, Y = (x0 + x1) / 2, (y0 + y1) / 2
     return (X - w / 2, Y - h / 2, X + w / 2, Y + h / 2), lines, size * 72
 
 
-def wrap_lines(text: str, size_pt: float, width: float) -> list:
-    """The lines a text block `width` inches wide shows `text` in at `size_pt` (about 0.55 em a character, 0.08 in of margins): one line
-    when it fits, else words wrapped greedily (a label stored as two lines inside its span)."""
-    em = size_pt / 72 * 0.55
-    if not width or len(text) * em + 0.08 <= width + 0.01 or " " not in text:
-        return [text]
-    room = max(1, int((width - 0.08 + 0.01) / em))
-    out, cur = [], ""
-    for word in text.split(" "):
-        if cur and len(cur) + 1 + len(word) > room:
-            out.append(cur)
-            cur = word
-        else:
-            cur = f"{cur} {word}" if cur else word
-    return out + [cur]
+def wrap_lines(text: str, size_pt: float, width: float, pad: float = 2 * 4 / 72) -> list:
+    """The lines a text block `width` inches wide (`pad`: its left + right margins) shows `text` in at `size_pt` (visiowork.textw's
+    estimate): every explicit line break (0.6.12: a label drawn on two lines), and in each line words wrapped greedily when it does not
+    fit (a label of a page built before 0.6.12, whose block was narrower than its text)."""
+    out = []
+    for para in re.split(r"\r\n|\r|\n|\v|\u2028", text):
+        if not width or line_w(para, size_pt) + pad <= width + 0.01 or " " not in para:
+            out.append(para)
+            continue
+        cur = ""
+        for word in para.split(" "):
+            nxt = f"{cur} {word}" if cur else word
+            if cur and line_w(nxt, size_pt) + pad > width + 0.01:
+                out.append(cur)
+                cur = word
+            else:
+                cur = nxt
+        out.append(cur)
+    return out
 
 
 def label_box(P: "_Page", s, text: str):

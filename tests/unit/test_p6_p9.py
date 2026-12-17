@@ -62,7 +62,8 @@ def test_p7_long_label_shrinks_then_stays_on_one_line():
     ops = build.page_ops(d, 1, (1.0, 7.0), 0.5).ops
     by = {o["data"]["Label"]: o for o in ops if o["kind"] == "drop" and o["master"].endswith("WaveSpan")}
     rst = by["rst"]["cells"]                     # fits a flat stretch of its lane: placed there, as wide as itself, at 9 pt (R3-6)
-    assert rst["Char.Size"] == "9 pt" and rst["TxtWidth"] == f"{build._num(round(build._label_wh('rst')[0], 4))} in"
+    #                                            (0.6.12: its text block as wide as its text plus its 4 pt margins: build.shape_w)
+    assert rst["Char.Size"] == "9 pt" and rst["TxtWidth"] == f"{build._num(round(build.shape_w(build._label_wh('rst')[0]), 4))} in"
     cells = by["a very long reset window label"]["cells"]       # round 6: one size per page (9 pt), in its own lane past its span
     assert cells["Char.Size"] == "9 pt" and "MAX(" not in cells["TxtWidth"]
 

@@ -17,8 +17,9 @@ import math
 import re
 from typing import Optional
 
-from visiowork.model import SPAN_LABEL_ROLE, Page
+from visiowork.model import LEADER_ROLE, SPAN_LABEL_ROLE, Page
 from visiowork.ops import NO_TEXT_BKGND, Ops
+from visiowork.textw import text_w as _tw
 
 from .color import theme
 from . import struct as st
@@ -172,10 +173,32 @@ def _wrap2(label: str) -> list:
     return [label[:i], label[i + 1:]]
 
 
+LABEL_PAD = 0.08                  # inches a label's box (where it is placed, clear of lines and labels) keeps around its text
+LABEL_SLACK = 0.02                # inches a label shape keeps over its text and its 4 pt margins
+# the label shape's width (0.6.12): Visio sizes it to the text it composes, by its own font metrics, so it never wraps (TEXTWIDTH
+# counts the left / right margins: the Dynamic connector's TxtWidth is MAX(TEXTWIDTH(TheText), 5*Char.Size) and its text does not
+# wrap); it was the builder's estimate, narrower than the text plus the margins: Visio broke the label, even inside a word
+FIT_W = f"GUARD(TEXTWIDTH(TheText)+{LABEL_SLACK} in)"
+
+
 def _label_wh(label: str, size: Optional[float] = None, lines: int = 1) -> tuple:
+    """(width, height) in inches of a label's box at `size` pt on `lines` lines (two: split at the space nearest its middle): its
+    widest line at Arial's widths with a safety margin (visiowork.textw), plus LABEL_PAD. The shape drawing it is as wide as Visio
+    composes the text (FIT_W), its invisible margins reaching past the box."""
     size = label_font() if size is None else size
     parts = _wrap2(label) if lines == 2 else [label]
-    return max(len(x) for x in parts) * size / 72 * 0.55 + 0.08, size / 72 * 1.2 * len(parts)
+    return max(_tw(x, size) for x in parts) + LABEL_PAD, size / 72 * 1.2 * len(parts)
+
+
+def shape_w(box_w: float) -> float:
+    """The width of the shape drawing a label whose box is `box_w` wide: its text, its 4 pt + 4 pt margins and LABEL_SLACK (what FIT_W
+    makes it in Visio, at the estimate)."""
+    return box_w - LABEL_PAD + 2 * 4 / 72 + LABEL_SLACK
+
+
+def label_text(label: str, lines: int = 1) -> str:
+    """The text a label shape shows: on two lines an explicit line break (never a wrap driven by the shape's width)."""
+    return "\n".join(_wrap2(label)) if lines == 2 else label
 
 
 def _seg_box(p0, p1, box) -> bool:
@@ -251,12 +274,15 @@ def _free_spot(doc: WaveDoc, lanes: list, t_lo: float, t_hi: float, pref: tuple,
     return None if best is None else best[1:]
 
 
-def _pin_cells(xp: str, yp: str, c: str, sn: str, w: float, h: float, size: Optional[float] = None) -> dict:
-    """Text block cells putting the label's centre at page point (xp, yp), in a 1-D shape's rotated frame (c / sn its COS / SIN). A
-    text block narrower than the label in one line wraps it (a span label on two lines inside its span)."""
-    return {"TxtPinX": f"({xp}-PinX)*{c}+({yp}-PinY)*{sn}+LocPinX", "TxtPinY": f"-({xp}-PinX)*{sn}+({yp}-PinY)*{c}+LocPinY",
-            "TxtWidth": f"{_num(round(w, 4))} in", "TxtHeight": f"{_num(round(h + 0.01, 4))} in", "VerticalAlign": "1",
-            "Char.Size": f"{_num(round(label_font() if size is None else size, 2))} pt"}
+def _pin_cells(xp: str, yp: str, c: str, sn: str, w: float, h: float, size: Optional[float] = None, fit: bool = False) -> dict:
+    """Text block cells putting the label's centre at page point (xp, yp), in a 1-D shape's rotated frame (c / sn its COS / SIN).
+    `fit` (an arrow's label, 0.6.12): the block is as wide as the text Visio composes (FIT_W, 4 pt margins), so it never wraps."""
+    out = {"TxtPinX": f"({xp}-PinX)*{c}+({yp}-PinY)*{sn}+LocPinX", "TxtPinY": f"-({xp}-PinX)*{sn}+({yp}-PinY)*{c}+LocPinY",
+           "TxtWidth": f"{_num(round(shape_w(w), 4))} in", "TxtHeight": f"{_num(round(h + 0.01, 4))} in", "VerticalAlign": "1",
+           "Char.Size": f"{_num(round(label_font() if size is None else size, 2))} pt"}
+    if fit:
+        out.update({"TxtWidth": FIT_W, "LeftMargin": "4 pt", "RightMargin": "4 pt"})
+    return out
 
 
 SPAN_OVERHANG = 0.1               # inches a span label may run past either end of its span (D021 allows 0.15 over a changing row)
@@ -279,19 +305,22 @@ def span_size(doc: WaveDoc, unit_in: float) -> float:
     return f
 
 
-def _leader(o: Ops, page: int, stencil: str, p0: tuple, p1: tuple):
-    """A short leader line from a span label (p0, page inches) to its span (p1): a Text shape (Role WaveLeader) drawing the line as its
-    own geometry."""
-    (x0, y0), (x1, y1) = p0, p1
-    w, h = max(abs(x1 - x0), 0.01), max(abs(y1 - y0), 0.01)
-    ref = o.add("drop", master=_m("Text", stencil), page=page, x=(x0 + x1) / 2, y=(y0 + y1) / 2, w=w, h=h,
-                data={"Role": "WaveLeader", "X0": _num(round(x0, 4)), "Y0": _num(round(y0, 4)), "X1": _num(round(x1, 4)),
-                      "Y1": _num(round(y1, 4))},
-                cells={"LinePattern": "1", "LineColor": "RGB(90,90,90)", "LineWeight": "0.5 pt", "FillPattern": "0"})
-    lx0, lx1 = (0.0, w) if x1 >= x0 else (w, 0.0)
-    ly0, ly1 = (0.0, h) if y1 >= y0 else (h, 0.0)
-    o.add("geometry", shape=ref, rows=[["M", round(lx0, 6), round(ly0, 6)], ["L", round(lx1, 6), round(ly1, 6)]])
+LEADER_CP = "ld"                  # the connection point of a span label shape its leader starts at
+
+
+def _leader(o: Ops, page: int, stencil: str, label: str, at: tuple, cell: str, cp: str, p0: tuple = (0.0, 0.0)):
+    """A leader line from a span label to its span (0.6.12): a 1-D line (the WaveEdge master: no arrowheads, no text, thin grey; Shape
+    Data Role WaveLeader) glued at its begin to a connection point of the label shape (`at` = its fractions of the label's width /
+    height) and at its end to the span's cell's connection point `cp`, so moving the label (or the diagram) keeps it attached. It
+    used to be a Text shape drawing the line as its geometry, left behind when the label moved."""
+    o.add("cp_add", shape=label, name=LEADER_CP, fx=at[0], fy=at[1])
+    ref = o.add("drop", master=_m("WaveEdge", stencil), page=page, x=p0[0], y=p0[1],
+                data={"Role": LEADER_ROLE, "Label": "", "Arrow": ""},
+                cells={"LinePattern": "1", "LineColor": "RGB(90,90,90)", "LineWeight": "0.5 pt", "BeginArrow": "0", "EndArrow": "0",
+                       **NO_TEXT_BKGND})
     o.add("set_text", shape=ref, text="")
+    o.add("glue", connector=ref, end="begin", shape=label, cp=LEADER_CP)
+    o.add("glue", connector=ref, end="end", shape=cell, cp=cp)
     return ref
 
 
@@ -364,7 +393,7 @@ def _edge_label_near(pts: list, label: str, placed: list, blocked) -> tuple:
         xc, yc = tries[0]
         pick = (xc, yc, (xc - w / 2, yc - h / 2, xc + w / 2, yc + h / 2))
     xc, yc, box = pick
-    return _pin_cells(f"(BeginX{_sg(xc - xa)})", f"(BeginY{_sg(-(yc - ya))})", "COS(Angle)", "SIN(Angle)", w, h), box
+    return _pin_cells(f"(BeginX{_sg(xc - xa)})", f"(BeginY{_sg(-(yc - ya))})", "COS(Angle)", "SIN(Angle)", w, h, fit=True), box
 
 
 def _edge_label_free(doc: WaveDoc, pts: list, label: str, unit_in: float, pitch: float, placed: list, blocked):
@@ -391,7 +420,7 @@ def _edge_label_free(doc: WaveDoc, pts: list, label: str, unit_in: float, pitch:
         return None
     xc, yc, box = spot
     w, h = _label_wh(label)
-    return _pin_cells(f"(BeginX{_sg(xc - xa)})", f"(BeginY{_sg(-(yc - ya))})", "COS(Angle)", "SIN(Angle)", w, h), box
+    return _pin_cells(f"(BeginX{_sg(xc - xa)})", f"(BeginY{_sg(-(yc - ya))})", "COS(Angle)", "SIN(Angle)", w, h, fit=True), box
 
 
 GROUP_FONT = 9.0                  # group tags (bold), times the text scale
@@ -400,8 +429,8 @@ NAME_FONT = 10.0                  # lane names (theme wave.name_size), right-ali
 NAME_MARGIN = 0.1
 
 
-def _text_w(text: str, size: float, k: float = 0.55) -> float:
-    return len(text) * size / 72 * k
+def _text_w(text: str, size: float, k: float = 0.55, bold: bool = False) -> float:
+    return _tw(text, size, k, bold)
 
 
 def name_font() -> float:
@@ -436,7 +465,7 @@ def _group_tags(doc: WaveDoc, name_col: float, top_header: bool = True) -> list:
             rows = 0
             while i + rows < n and doc.lanes[i + rows].group[:depth + 1] == lane.group[:depth + 1]:
                 rows += 1
-            out.append([i, rows, depth, lane.group[depth], 0.0, _text_w(lane.group[depth], size, 0.6) + 0.06])
+            out.append([i, rows, depth, lane.group[depth], 0.0, _text_w(lane.group[depth], size, 0.6, bold=True) + 0.06])
         prev = list(lane.group)
     for t in sorted(out, key=lambda t: -t[2]):          # deepest first: an outer tag clears the inner ones
         i, rows, depth = t[0], t[1], t[2]
@@ -878,6 +907,22 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             o.add("cp_add", shape=ref, name=name, fx=round(f, 6), fy=0.5)
         return ref, name
 
+    def leader_end(idx: list, tx: float, ty: float) -> tuple:
+        """(cell ref, connection point) of a leader's span end at (tx, ty) (inches from the time origin, depth below the diagram top):
+        on the span's lane row holding ty (the nearest with cells), at that time and height of the cell."""
+        rows_ = [k for k in idx if doc.lanes[k].cells]
+        k = min(rows_, key=lambda k: (0 if k * pitch - 1e-9 <= ty <= (k + 1) * pitch + 1e-9 else 1, abs((k + 0.5) * pitch - ty)))
+        fy = round(min(max(1 - (ty - k * pitch) / pitch, 0.0), 1.0), 6)
+        t = tx / unit_in
+        lane = doc.lanes[k]
+        ci, fx = _cell_at(lane, t, t >= lane_end(lane) - 1e-9)
+        ref = cell_ref(k, ci)
+        name = _cp_name("ld", t) + "_" + _num(round(fy * 1000))
+        if (k, ci, name) not in node_cps:
+            node_cps[(k, ci, name)] = True
+            o.add("cp_add", shape=ref, name=name, fx=round(fx, 6), fy=fy)
+        return ref, name
+
     nodes: dict = {}                  # node -> (lane, cell, time, a `marks` node?)
     for li, lane in enumerate(doc.lanes):
         sp = cell_spans(lane)
@@ -1110,7 +1155,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         w_l, h_l = _label_wh(s.label, size, lines_n)
         kw = {"cells": _pin_cells(f"(BeginX{_sg(xc - t_b * unit_in)})", f"(BeginY{_sg(-(yc - lo * pitch))})", "User.C", "User.Sn",
                                   w_l, h_l, size)}
-        return kw, ({"Leader": "1"} if leader else {"LabelAt": at} if at else {}), leader, (xc, yc, w_l, h_l, size)
+        return kw, ({"Leader": "1"} if leader else {"LabelAt": at} if at else {}), leader, (xc, yc, w_l, h_l, size, lines_n)
 
     def place(first: bool):
         """Every span's label, stage by stage; `first`: the spans with no spot of their own (stage 0) pick before the others."""
@@ -1227,7 +1272,15 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             # still say where the label is drawn. The label is a text-only shape in front of the page (span_label_text), linked by
             # LabelKey, so a click on it selects it and a double-click edits it
             o.add("set_text", shape=sp, text="")
-            label_q.append((ox + name_col + lab_at[0], oy - lab_at[1], lab_at[2], lab_at[3], lab_at[4], s.label, data["LabelKey"]))
+            lead = None
+            if leader is not None:
+                # the leader's ends: a point of the label's box (relative, so it follows the label) and a point of the span's cell
+                xc_, yc_, w_, h_ = lab_at[0], lab_at[1], lab_at[2], lab_at[3] + 0.01
+                fx = (leader[0] - (xc_ - w_ / 2)) / w_
+                fy = 1 - (leader[1] - (yc_ - h_ / 2)) / h_
+                lead = (round(min(max(fx, 0.0), 1.0), 6), round(min(max(fy, 0.0), 1.0), 6), *leader_end(idx, leader[2], leader[3]))
+            label_q.append((ox + name_col + lab_at[0], oy - lab_at[1], lab_at[2], lab_at[3], lab_at[4], label_text(s.label, lab_at[5]),
+                            data["LabelKey"], lead))
         elif s.label:
             o.add("set_text", shape=sp, text=s.label)
         b0, b1 = cell_ref(min(idx), k0), cell_ref(max(idx), k1)
@@ -1241,8 +1294,6 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         o.add("glue", connector=sp, end="begin", shape=b0, cp=cp0)
         o.add("glue", connector=sp, end="end", shape=b1, cp=cp1)
         o.add("send_to_back", shape=sp)
-        if leader is not None:
-            _leader(o, page, stencil, (ox + name_col + leader[0], oy - leader[1]), (ox + name_col + leader[2], oy - leader[3]))
     rh = 0.0
     if ruler and n and doc.unit_ns:
         rh = _ruler(o, doc, page, (ox + name_col, oy - n * pitch - foot - MARGIN), unit_in, stencil)
@@ -1278,14 +1329,17 @@ def span_label_text(o: Ops, page: int, stencil: str, front: list) -> None:
     """Draw the span labels collected by wave_ops, each a text-only Text shape (Role WaveSpanLabel, LabelKey = its span's), centred
     where the span's text block puts it, in the span label look (WaveSpan master: Arial, black, centred, 4 pt margins), no text
     background (0.6.11), no fill and no line: Visio hits it only on its text, so it hides no cell from a click. Called last, so the labels
-    are in front of every shape of the page."""
-    for x, y, w, h, size, label, key in front:
-        ref = o.add("drop", master=_m("Text", stencil), page=page, x=x, y=y, w=round(w, 4), h=round(h + 0.01, 4),
+    are in front of every shape of the page. Its width is the text Visio composes (FIT_W, 0.6.12), a two-line label an explicit line
+    break; a label placed away from its span gets its glued leader (_leader) right after it."""
+    for x, y, w, h, size, label, key, lead in front:
+        ref = o.add("drop", master=_m("Text", stencil), page=page, x=x, y=y, w=round(shape_w(w), 4), h=round(h + 0.01, 4),
                     data={"Role": SPAN_LABEL_ROLE, "LabelKey": key},
                     cells={"Char.Size": f"{_num(round(size, 2))} pt", "Char.Font": _span_font(), "Char.Color": "RGB(0,0,0)",
                            "Char.Style": "0", "Para.HorzAlign": "1", "VerticalAlign": "1", "LeftMargin": "4 pt", "RightMargin": "4 pt",
-                           "TopMargin": "4 pt", "BottomMargin": "4 pt", **NO_TEXT_BKGND})
+                           "TopMargin": "4 pt", "BottomMargin": "4 pt", "Width": FIT_W, **NO_TEXT_BKGND})
         o.add("set_text", shape=ref, text=label)
+        if lead is not None:
+            _leader(o, page, stencil, ref, lead[:2], lead[2], lead[3], (x, y))
 
 
 # ---------------------------------------------------------------- the time ruler

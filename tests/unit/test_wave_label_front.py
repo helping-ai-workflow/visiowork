@@ -16,7 +16,7 @@ from visiowork import __main__ as cli
 from visiowork import check
 from visiowork import com
 from visiowork import preview as pv
-from visiowork.model import Page, Shape, wave_label
+from visiowork.model import Page, Shape, is_leader, wave_label
 from visiowork.vsdx.read import read
 from visiowork.wave import readback
 
@@ -106,9 +106,10 @@ def test_span_label_is_its_own_shape_in_front_of_everything(doc):
         assert t.text.strip() == s.data["Label"] and t.master == "Text"
     front = {t.id for t in labels}
     first = min(order.index(i) for i in front)
-    behind = [pg.shapes[i] for i in order[first:] if i not in front]
+    # a leader (0.6.12: a 1-D line glued to its label, dropped after it) only touches the label's edge: it takes no click off the text
+    behind = [pg.shapes[i] for i in order[first:] if i not in front and not is_leader(pg.shapes[i])]
     assert not behind, f"shapes drawn in front of a span label: {[(s.id, s.master) for s in behind]}"
-    others = [s for s in pg.shapes.values() if s.id not in front]
+    others = [s for s in pg.shapes.values() if s.id not in front and not is_leader(s)]
     assert any(s.master == "WaveBlock" for s in others) and max(order.index(s.id) for s in others) < first
 
 
@@ -125,7 +126,8 @@ def test_label_shape_is_text_only_in_the_span_label_look(doc):
         assert v.get("Paragraph/0/HorzAlign") == "1"
         for k in ("LeftMargin", "RightMargin", "TopMargin", "BottomMargin"):
             assert abs(float(v[k]) - 4 / 72) < 1e-6, (k, v[k])
-        assert abs(float(v["Width"]) - float(sv["TxtWidth"])) < 1e-6 and abs(float(v["Height"]) - float(sv["TxtHeight"])) < 1e-6
+        # 0.6.12: as wide as Visio composes its text (TEXTWIDTH, its margins included): at least the box the span's text cells keep
+        assert abs(float(v["Width"]) - float(sv["TxtWidth"])) < 1e-3 and abs(float(v["Height"]) - float(sv["TxtHeight"])) < 1e-6
 
 
 def test_preview_draws_the_label_where_the_span_text_was(doc):

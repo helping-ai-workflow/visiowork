@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Optional
 
-from visiowork.model import Page, Shape, wave_label
+from visiowork.model import Page, Shape, is_leader, wave_label
 
 from . import struct as st
 from .color import norm_color, theme
@@ -145,7 +145,7 @@ def to_wavedoc(page: Page, diagram: Optional[int] = None) -> WaveDoc:
     for sid in sorted(page.shapes):
         s = page.shapes[sid]
         g = glue.get(sid, {})
-        if s.master == "WaveEdge" and "begin" in g and g["begin"].to_id in owner:
+        if s.master == "WaveEdge" and not is_leader(s) and "begin" in g and g["begin"].to_id in owner:
             src = _mark(doc, owner, g["begin"].to_id, s.data.get("N0"), s.data.get("T0")) or _node(doc, owner, g["begin"].to_id)
             dst = ""
             if "end" in g and g["end"].to_id in owner:
