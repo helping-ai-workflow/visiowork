@@ -106,6 +106,8 @@ SPAN_TXT_PINY = "(-((BeginX+EndX)*0.5-PinX)*User.Sn+((BeginY+EndY)*0.5-PinY)*Use
 SPAN_TXT_PINX = "((BeginX+EndX)*0.5-PinX)*User.C+({y}-PinY)*User.Sn+LocPinX"
 SPAN_TXT_PINY_AT = "-((BeginX+EndX)*0.5-PinX)*User.Sn+({y}-PinY)*User.C+LocPinY"
 SPAN_TXT_H = 0.14
+SPAN_EDGE_CELLS = {"LinePattern": "1", "LineWeight": "0.5 pt"}   # a span touching one of its colour: outlined (LineColor: the master's
+#                                 darker shade of its fill), so the two read as two blocks
 SPAN_TRANS = 0.5                  # every span's fill is this translucent (stored on the span itself, not only on its master)
 
 
@@ -921,7 +923,9 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         rows (Shape Data LabelAt), over flat stretches. Stage 3: the nearest free spot on or reaching the lane row right above / below
         the span's rows, joined to the span by a short leader line (Leader = 1); else, for a span on the last lane over bus / clock lanes
         only, centred right below that lane (in the room kept under the lanes: `foot_rows`); else centred on the span in its rows (D014
-        may warn). Stage 0 runs stages 2 and 3's neighbour searches first for a span whose rows hold no flat trace over its time (it has
+        may warn). Every stage keeps the label off the rows of another lane group (D027). A span touching another on a shared row
+        (one ends where the other starts) first looks for a stage-3 spot centred over its own time range, and never takes one centred
+        over or past the span it touches; it may overhang that span by SPAN_OVERHANG. Stage 0 runs stages 2 and 3's neighbour searches first for a span whose rows hold no flat trace over its time (it has
         no spot of its own, so it picks before the others take its neighbours' free sides). None when the stage finds no spot (every
         span gets its own rows before any other label takes a neighbour's row or a leader). `leader`: (x0, depth0, x1, depth1) of the
         leader line, or None."""
@@ -943,10 +947,32 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         size = span_pt
         pref = (xm, (y0s + y1s) / 2)
         covers = front.get(id(s), [])
+        # the rows of the span's own lane group(s): the label never goes on a row of another group (a group tag names every run of
+        # lanes; a label on the row of the group above reads as an event of that group: D027). Past the first / last lane is free.
+        grps = {tuple(doc.lanes[k].group) for k in rows}
+        g_lo, g_hi = lo, hi
+        while g_lo > 0 and tuple(doc.lanes[g_lo - 1].group) in grps:
+            g_lo -= 1
+        while g_hi + 1 < len(doc.lanes) and tuple(doc.lanes[g_hi + 1].group) in grps:
+            g_hi += 1
+        gy0 = g_lo * pitch if g_lo > 0 else -1e9
+        gy1 = (g_hi + 1) * pitch if g_hi + 1 < len(doc.lanes) else 1e9
+
+        def in_group(box):
+            return box[1] >= gy0 - 1e-6 and box[3] <= gy1 + 1e-6
+        # a span touching another on a shared row (one ends where the other starts): its label centred over its own time range, so the
+        # two labels (and their leaders) never swap sides
+        nbrs = [(o_.start * unit_in, o_.end * unit_in) for o_, j_ in zip(doc.spans, span_idx)
+                if o_ is not s and j_ and min(j_) <= hi and max(j_) >= lo and (abs(o_.end - s.start) < 1e-9 or abs(o_.start - s.end) < 1e-9)]
+        touching = bool(nbrs)
+
+        def overhang(box, r):             # a span touching s at one end, the label no more than SPAN_OVERHANG over it (as over a free row)
+            return (abs(r[0] - x1s) < 1e-6 and box[2] - r[0] <= SPAN_OVERHANG + 1e-6) or \
+                (abs(r[2] - x0s) < 1e-6 and r[2] - box[0] <= SPAN_OVERHANG + 1e-6)
 
         def avoid(box):
             return blocked(box) or any(box[0] < r[2] - 0.005 and r[0] < box[2] - 0.005 and box[1] < r[3] - 0.005 and r[1] < box[3] - 0.005
-                                       for r in covers)
+                                       and not overhang(box, r) for r in covers)
 
         def within(box):                  # over the span's time range (a small overhang), right of the lane-name column
             return box[0] >= max(x0s - SPAN_OVERHANG, LABEL_CLEAR) - 1e-6 and box[2] <= x1s + SPAN_OVERHANG + 1e-6
@@ -972,7 +998,7 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                     w_, h_ = _label_wh(s.label, size, n_)
 
                     def ok(box, side=side, w_=w_):
-                        if abs((box[0] + box[2]) / 2 - xm) > SPAN_CENTRE + 1e-6 or box[0] < LABEL_CLEAR - 1e-6:
+                        if abs((box[0] + box[2]) / 2 - xm) > SPAN_CENTRE + 1e-6 or box[0] < LABEL_CLEAR - 1e-6 or not in_group(box):
                             return False
                         return y0s - SPAN_ADJ <= box[3] <= y0s + 1e-6 if side == "above" else y1s - 1e-6 <= box[1] <= y1s + SPAN_ADJ
                     half = (w_ / 2 + LABEL_CLEAR + SPAN_CENTRE) / unit_in
@@ -995,12 +1021,22 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
         # (never farther: the label would read as a note on a lane the span does not cover, its leader crossing the lanes between). The
         # free side of a flat trace reaches 0.2 of a lane into the next lane's row, so the lanes two away are searched too.
         near = [k for k in range(lo - 2, hi + 3) if 0 <= k < len(doc.lanes)]
-        for far in (LEADER_REACH, 2 * LEADER_REACH):
+        def over_own(box):
+            return x0s - 1e-6 <= (box[0] + box[2]) / 2 <= x1s + 1e-6
+
+        def over_nbr(box):                # centred over (or past) a span touching s: it would read as that span's label, its leader
+            xc_ = (box[0] + box[2]) / 2   # crossing that span's
+            return any((xc_ < x0s - 1e-6) if b_ <= x0s + 1e-6 else (xc_ > x1s + 1e-6) for a_, b_ in nbrs)
+        tries = ([(LEADER_REACH, True), (2 * LEADER_REACH, True)] if touching else []) + \
+            [(LEADER_REACH, False), (2 * LEADER_REACH, False)]
+        for far, centred in tries:
             if free is not None:
                 break
             reach = (_label_wh(s.label, size)[0] + far) / unit_in
             free = _free_spot(doc, near, max(s.start - reach, 0.0), s.end + reach, (pref[0], y0s), s.label, unit_in, pitch,
-                              label_boxes, avoid=avoid, size=size, ok=lambda b: b[0] >= LABEL_CLEAR - 1e-6 and adjacent(b),
+                              label_boxes, avoid=avoid, size=size,
+                              ok=lambda b, c_=centred: (b[0] >= LABEL_CLEAR - 1e-6 and adjacent(b) and in_group(b)
+                                                        and (over_own(b) if c_ else not over_nbr(b))),
                               max_dx=_label_wh(s.label, size)[0] / 2 + (x1s - x0s) / 2 + far)
             if free is not None:
                 bx = free[2]
@@ -1031,10 +1067,11 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
                 xc_ = max(xm, LABEL_CLEAR + w_ / 2)
                 ys = [(y0s + y1s) / 2] + [y for k in rows for y in ((k + 0.5) * pitch, k * pitch + h_ / 2, (k + 1) * pitch - h_ / 2)]
                 cands += [(xc_, y, "", n_, w_, h_) for y in dict.fromkeys(ys) if y0s - 1e-6 <= y - h_ / 2 and y + h_ / 2 <= y1s + 1e-6]
-                if lo > 0:            # ... or centred right above / below the span's rows, where a neighbour lane is
-                    cands += [(xc_, y0s - h_ / 2 - d, "above", n_, w_, h_) for d in steps]
+                # ... or centred right above / below the span's rows, where a neighbour lane of its own group is
+                if lo > 0:
+                    cands += [(xc_, y0s - h_ / 2 - d, "above", n_, w_, h_) for d in steps if y0s - h_ - d >= gy0 - 1e-6]
                 if hi + 1 < len(doc.lanes):
-                    cands += [(xc_, y1s + h_ / 2 + d, "below", n_, w_, h_) for d in steps]
+                    cands += [(xc_, y1s + h_ / 2 + d, "below", n_, w_, h_) for d in steps if y1s + h_ + d <= gy1 + 1e-6]
             if not cands:
                 w_, h_ = _label_wh(s.label, size)
                 cands = [(max(xm, LABEL_CLEAR + w_ / 2), (y0s + y1s) / 2, "", 1, w_, h_)]
@@ -1131,6 +1168,10 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             else:
                 off = None if gap is None else -(gap - pts[0][1])
             o.add("geometry", shape=er, rows=_elbow_rows(route, off))
+    def touches_same(s, idx):
+        """Span s shares an end with another span of its colour on a row they both cover: drawn as one block without an outline."""
+        return any(o_ is not s and j_ and min(j_) <= max(idx) and max(j_) >= min(idx) and span_rgb(o_.color) == span_rgb(s.color) and
+                   (abs(o_.end - s.start) < 1e-9 or abs(o_.start - s.end) < 1e-9) for o_, j_ in zip(doc.spans, span_idx))
     # spans: the widest first in z (each send_to_back puts the span under everything, so the largest is sent last: a small span is
     # never hidden under a larger one)
     for s, idx in reversed(order):
@@ -1152,6 +1193,8 @@ def wave_ops(doc: WaveDoc, page: int, origin: tuple, unit_in: float, *, name_col
             data.update(Start=_num(s.start), End=_num(s.end))
         kw, extra, leader, lab_at = span_labels.get(id(s), ({}, {}, None, None))
         kw = {**kw, "cells": {**kw.get("cells", {}), "FillForegndTrans": _num(SPAN_TRANS)}}   # the traces show through, whatever covers them
+        if touches_same(s, idx):          # one ends where another of its colour starts: a thin outline (the master's darker shade)
+            kw["cells"].update(SPAN_EDGE_CELLS)
         data.update(extra)
         if s.label and lab_at is not None:
             data["LabelKey"] = _label_key(page, ox + name_col + lab_at[0], oy - lab_at[1], s)

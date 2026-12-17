@@ -52,7 +52,8 @@ and reports every defect that must not reach the user. Each rule here comes from
   D026 span rows (error): a span whose stored box does not cover exactly the rows of its lanes (Shape Data Lanes), or a reset span
        widened over more than one clock-domain group.
   D027 span label lane (warn): a span label that is neither on its span's rows nor reaching the lane row right above / below them
-       (leader-joined labels included): it reads as a note on a lane the span does not cover.
+       (leader-joined labels included): it reads as a note on a lane the span does not cover; or one drawn on a row of another lane
+       group than its span's (more than 0.02 in into it): it reads as an event of that group.
   D009 causality (error): in a span that marks a reset (it covers a reset lane), no other lane (clocks aside) changes after the span
        starts but before the reset lane's edge in it (a response drawn before its cause).
 
@@ -978,7 +979,8 @@ def d027(doc, src) -> list:
     """A span label away from its span's lanes (warn): its box neither overlaps the span's own rows nor reaches the lane row right
     above or below them. A leader does not excuse it: a label two or three lanes up reads as a note on a lane the span does not cover,
     and its leader crosses the lanes between. The adjacent row is one lane pitch (the span's box height over its lane count, Shape
-    Data Lanes; else the page's smallest lane row)."""
+    Data Lanes; else the page's smallest lane row). Also a label next to its rows but more than GROUP_ROW_TOL into a row of another
+    lane group (its tag names another group: the label reads as an event of it)."""
     from visiowork.wave import struct as st
     out = []
     for p in doc.pages:
@@ -1012,7 +1014,41 @@ def d027(doc, src) -> list:
                        "not cover; put it inside the span or on the lane right above / below it", [t["sid"]], p.index)
                 v.severity = "warn"
                 out.append(v)
+                continue
+            # next to its rows, but on a row of another lane group (0.6.10): the group tag left of that row names another group, and
+            # the label reads as an event of it
+            try:
+                own = {tuple(x.split("/")[:-1]) for x in json.loads(s.data.get("Lanes") or "[]")}
+            except ValueError:
+                own = set()
+            if not own:
+                continue
+            for d in st.diagrams(p):
+                ls = [(ln.bbox(), _lane_group(ln)) for ln in st.live_lanes(p, d)]
+                if not any(g in own and b[1] - 1e-3 <= (r[1] + r[3]) / 2 <= b[3] + 1e-3 for b, g in ls):
+                    continue                                # not the diagram the span sits in
+                hit = [(b, g) for b, g in ls if g not in own and min(bx[3], b[3]) - max(bx[1], b[1]) > GROUP_ROW_TOL
+                       and min(bx[2], b[2]) - max(bx[0], b[0]) > 0.01]
+                if hit:
+                    b, g = hit[0]
+                    v = _v(f"span label {t.get('label') or t['s']!r} is drawn on a row of lane group {'/'.join(g) or '(top level)'!r} "
+                           f"({bx[1]:.2f}..{bx[3]:.2f} in, that row {b[1]:.2f}..{b[3]:.2f} in), not of its span's group "
+                           f"{', '.join(repr('/'.join(x) or '(top level)') for x in sorted(own))}: it reads as an event of the other "
+                           "group; keep it on its own group's rows", [t["sid"]], p.index)
+                    v.severity = "warn"
+                    out.append(v)
+                break
     return out
+
+
+GROUP_ROW_TOL = 0.02               # D027: inches a span label may reach into a row of another lane group (a border touch)
+
+
+def _lane_group(ln) -> tuple:
+    try:
+        return tuple(json.loads(ln.data.get("Group") or "[]"))
+    except ValueError:
+        return ()
 
 
 def d025(doc, src) -> list:

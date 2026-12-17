@@ -1,6 +1,16 @@
 # Changelog
 
 
+## [0.6.10] - 2026-12-17
+
+### Fixed
+- **A span label stays on its own lane group's rows** (`wave import`). On a diagram with lane groups (a group tag left of each run of lanes), a narrow span on a group's second lane whose own rows held no free spot for its label (the lane above is the group's clock, the lane below a bus) took the free side of the previous group's last lane, joined by a leader: the reader took the label for an event of the other group. Every placement stage now keeps a span label off the rows of any lane group its span does not cover: right above / below its rows only where that row belongs to its own group, the leader search only inside the group, the last-resort spots above / below only inside it (else centred on the span in its rows). Diagrams without groups place labels as before.
+- **D027 also warns a span label on another group's row**: a label within a lane of its span (the old test) that reaches more than 0.02 in into a row of a lane group the span does not cover. Same rule id: it is the same fault D027 reports (a label that reads as a note on a lane the span does not cover), seen through the group tags.
+- **Two spans that touch read as two** (`wave import`, preview). Two spans on one row, the first ending where the second starts, in one colour, drew as one block, their two labels pointing into it (the leaders could cross). Such spans now get a thin outline (0.5 pt) in the master's darker shade of their fill (Visio and the preview), so the shared boundary shows; spans that touch nothing keep the plain look. A touching span's label is first sought centred over its own span (it may overhang the span it touches by the usual 0.1 in), and never centred over or past the span it touches: each label sits over, or on the outer side of, its own span.
+
+### Migration
+- Re-import (`wave import`) waveform pages to get the moved labels and the outlined spans. Pages built before read and preview as before; `visiowork check` may now warn (D027) on their labels that sit on another group's row.
+
 ## [0.6.9] - 2026-12-16
 
 ### Fixed
