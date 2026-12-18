@@ -9,7 +9,8 @@
 - **`show_control: true`** (large only): the control layer is visible and printed on a large page, for a figure whose sideband / control wires are part of the point (default unchanged: a large page shows the data layer only).
 
 ### Changed
-- **A container that holds only containers sizes each column / row to its own children** (large layout). One wide child no longer widens its narrow siblings, and every level above them. A container holding any block keeps one uniform pitch (its block grid, what `BkGrid` stores and the edit commands use).
+- **A container that holds a container sizes each column / row to its own children** (large layout). One wide child no longer widens its narrow siblings (blocks beside it included), nor every level above them. Such a container's `BkGrid` lists its tracks after the pitch (`x0,y,px,py|col offsets|row offsets`, `/`-separated, relative to its lower-left corner; past the last track the pitch continues), so `block add / move / align / relayout` land on the drawn columns and rows; a container of blocks only keeps one uniform pitch, as before.
+- **The legend steps aside instead of blocking an edit** (`block add` / `move` growing a container into it): it moves right, past the boxes level with it, and the page widens. Growth into any other box is still refused.
 
 ### Migration
 - None: existing pages and specs build and audit as before (`bands_dir` defaults to `rows`, `show_control` to false). Rebuild a large page to get the tighter column sizes.

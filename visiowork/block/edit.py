@@ -132,9 +132,12 @@ class Edit:
             w, h, gap = (GRAND_W, GRAND_H, GGAP) if self._depth(gid) else (BLOCK_W, BLOCK_H, GAP)
             base = 0
         px0, py0, pw, ph = self.rect(gs)
+        cols = rows = None
         try:
-            rx, ry, px, py = (float(v) for v in _g(gs, "BkGrid").split(","))
+            rx, ry, px, py, cols, rows = B.parse_grid(_g(gs, "BkGrid"))
             x0, yb = px0 + rx, py0 + ry            # relative to the holder's lower-left corner: it follows the holder when the user drags it
+            if cols:
+                cols, rows = [px0 + v for v in cols], [py0 + v for v in rows]
         except ValueError:
             x0, px, py = px0 + MARGIN, w + gap, h + gap
             yb = py0 + ph - TITLE - MARGIN - h / 2
@@ -152,15 +155,33 @@ class Edit:
                     yb = statistics.median(max(groups, key=lambda g: (len(g), -abs(statistics.median(g) - (py0 + ph / 2)))))
             self._note(f"{_g(gs, 'BkId')} has no BkGrid (older document): inferred row {base} at y={yb:.2f} in, column 0 at x={x0:.2f} in, "
                        f"pitch {px:.2f} x {py:.2f} in (build rule: row 1 is the main row if present, else the lowest row)")
+        if cols:        # sized per track (a container child): the listed tracks, then the pitch past the last one
+            def cx(c, cols=cols, px=px):
+                return cols[c] if c < len(cols) else cols[-1] + (c - len(cols) + 1) * px
+
+            def cy(r, rows=rows, py=py):
+                return rows[r] if r < len(rows) else rows[-1] - (r - len(rows) + 1) * py
+        else:
+            def cx(c, x0=x0, px=px):
+                return x0 + c * px
+
+            def cy(r, yb=yb, base=base, py=py):
+                return yb - (r - base) * py
         return {"id": gid, "rect": (px0, py0, pw, ph), "w": w, "h": h, "px": px, "py": py, "x0": x0, "base": base,
-                "cy": lambda r, yb=yb, base=base, py=py: yb - (r - base) * py, "shape": gs}
+                "cx": cx, "cy": cy, "ntracks": (len(rows), len(cols)) if cols else None, "shape": gs}
 
     def cell_rect(self, grid: dict, cell) -> tuple:
         r, c = cell
-        return (grid["x0"] + c * grid["px"], grid["cy"](r) - grid["h"] / 2, grid["w"], grid["h"])
+        return (grid["cx"](c), grid["cy"](r) - grid["h"] / 2, grid["w"], grid["h"])
 
     def nearest(self, grid: dict, rect) -> tuple:
         cy = rect[1] + rect[3] / 2
+        if grid["ntracks"]:
+            nr, nc = grid["ntracks"]
+            far = 1 + int(max(grid["rect"][2] / grid["px"], grid["rect"][3] / grid["py"]))
+            r = min(range(nr + far), key=lambda k: abs(grid["cy"](k) - cy))
+            c = min(range(nc + far), key=lambda k: abs(grid["cx"](k) - rect[0]))
+            return (r, c)
         return (max(0, grid["base"] + round((grid["cy"](grid["base"]) - cy) / grid["py"])), max(0, round((rect[0] - grid["x0"]) / grid["px"])))
 
     def members(self, grid: dict) -> list:
@@ -178,7 +199,7 @@ class Edit:
         except ValueError:
             return near
         x, y, w, h = self.rect(s)
-        ex, ey = grid["x0"] + c * grid["px"] + w / 2, grid["cy"](r)
+        ex, ey = grid["cx"](c) + w / 2, grid["cy"](r)
         if abs(x + w / 2 - ex) > grid["px"] / 2 or abs(y + h / 2 - ey) > grid["py"] / 2:
             return near                                   # hand-moved far from its stored cell: BkCell is stale, trust the position
         return (r, c)
@@ -242,6 +263,9 @@ class Edit:
             r = self.rect(os_)
             if _inside(r, old) or _inside(old, r) or r == old or not _overlap(new, r):
                 continue
+            if k == "legend":
+                self._legend_aside(new)          # the legend is the builder's: it steps aside instead of blocking the growth
+                continue
             raise SpecError(f"{_g(s, 'BkKind')} {_g(s, 'BkId')!r} would grow into {bid!r}: make room first (move it) or use --at X,Y")
         top = y1
         if title is not None:
@@ -256,8 +280,9 @@ class Edit:
         self._fit_page(x1 + PAGE_M, top + (0.1 if title is not None else PAGE_M))
         if (x0 < fx or y0 < fy) and _g(s, "BkGrid"):            # the lower-left corner moved: keep the grid where it is on the page
             try:
-                rx, ry, gpx, gpy = (float(v) for v in _g(s, "BkGrid").split(","))
-                text = B.grid_text(rx + fx - x0, ry + fy - y0, gpx, gpy)
+                rx, ry, gpx, gpy, cols, rows = B.parse_grid(_g(s, "BkGrid"))
+                dx, dy = fx - x0, fy - y0
+                text = B.grid_text(rx + dx, ry + dy, gpx, gpy, cols and [v + dx for v in cols], rows and [v + dy for v in rows])
                 self.o.add("set_data", shape=sid, data={"BkGrid": text})
                 s.data["BkGrid"] = text
             except ValueError:
@@ -338,6 +363,28 @@ class Edit:
                     self.o.add("move", shape=lid, x=round(lx + lw / 2, 4), y=round(ly + lh / 2, 4), w=round(lw, 4), h=round(lh, 4))
                     lb.pin, lb.size, lb.loc = (lx + lw / 2, ly + lh / 2), (lw, lh), None
         self._fit_page(right + PAGE_M, y1 + PAGE_M)
+
+    def _legend_aside(self, rect) -> None:
+        """Move the legend (all its pieces) right, past `rect` and every box it would land on, keeping its height; the page widens."""
+        parts = [(sid, s) for sid, s in self.sh.items() if not s.one_d and _g(s, "BkKind") == "legend"]
+        frame = next((self.rect(s) for _, s in parts if _g(s, "BkId") == "legend"), None)
+        if frame is None:
+            return
+        lx, ly, lw, lh = frame
+        right = rect[0] + rect[2]
+        for _, os_ in self.sh.items():
+            if not os_.one_d and _g(os_, "BkKind") in BOXES + HOLDERS + ("band",):
+                r = self.rect(os_)
+                if r[1] < ly + lh and ly < r[1] + r[3]:
+                    right = max(right, r[0] + r[2])
+        dx = right + 0.3 - lx
+        if dx <= 0:
+            return
+        for sid, ps in parts:
+            x, y, w, h = self.rect(ps)
+            self.o.add("move", shape=sid, x=round(x + dx + w / 2, 4), y=round(y + h / 2, 4))
+            ps.pin, ps.loc = (x + dx + w / 2, y + h / 2), None
+        self._fit_page(lx + dx + lw + PAGE_M, ly + lh + PAGE_M)
 
     # ---------------------------------------------------------------- shadow page (for the legend)
     def _sh_add(self, kind, bid, role=None, one_d=False, **data) -> int:
@@ -704,7 +751,7 @@ class Edit:
             if by == "row":
                 rect = (x, grid["cy"](n) - h / 2, w, h)
             else:
-                rect = (grid["x0"] + n * grid["px"], y, w, h)
+                rect = (grid["cx"](n), y, w, h)
             r0, c0 = self.cell_of(grid, s)
             cell = (n, c0) if by == "row" else (r0, n)
             if abs(rect[0] - x) > 1e-4 or abs(rect[1] - y) > 1e-4:

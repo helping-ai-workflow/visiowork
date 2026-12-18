@@ -58,10 +58,33 @@ def dec_text(t: str) -> str:
     return t.replace("\\n", "\n")
 
 
-def grid_text(x0: float, y_base: float, px: float, py: float) -> str:
+def _num(v: float) -> str:
+    return f"{v:.4f}".rstrip("0").rstrip(".")
+
+
+def grid_text(x0: float, y_base: float, px: float, py: float, cols=None, rows=None) -> str:
     """BkGrid (on a frame / container), RELATIVE to the holder's lower-left corner: x offset of column 0's left edge, y offset of the base
-    row's centre (small: row 1, large: row 0), column / row pitch; inches. Relative so dragging the holder with its blocks keeps the grid."""
-    return ",".join(f"{v:.4f}".rstrip("0").rstrip(".") for v in (x0, y_base, px, py))
+    row's centre (small: row 1, large: row 0), column / row pitch; inches. Relative so dragging the holder with its blocks keeps the grid.
+    A container sized per track (it holds a container, 0.7.0) adds `|` the x offset of every column's left edge `/`-separated `|` the y
+    offset of a block's centre in every row (row 0 first); past the last listed track the pitch continues."""
+    text = ",".join(_num(v) for v in (x0, y_base, px, py))
+    if cols and rows:
+        text += "|" + "/".join(_num(v) for v in cols) + "|" + "/".join(_num(v) for v in rows)
+    return text
+
+
+def parse_grid(text: str):
+    """BkGrid -> (x0, y_base, px, py, cols or None, rows or None); ValueError when it does not parse."""
+    head, *tracks = text.split("|")
+    x0, yb, px, py = (float(v) for v in head.split(","))
+    if not tracks:
+        return x0, yb, px, py, None, None
+    if len(tracks) != 2:
+        raise ValueError(f"BkGrid {text!r}")
+    cols, rows = ([float(v) for v in t.split("/")] for t in tracks)
+    if not cols or not rows:
+        raise ValueError(f"BkGrid {text!r}")
+    return x0, yb, px, py, cols, rows
 
 
 def check_page_empty(doc, page: int, scope: str = "") -> None:
@@ -194,9 +217,11 @@ def _structure(b: _B, sp: BlockSpec) -> None:
     for c in sorted(sp.containers, key=depth):       # parents before children (z-order), at every level
         cx, cy, cw, ch = b.rect[c.id]
         w, h, gap = (GRAND_W, GRAND_H, GGAP) if c.parent else (BLOCK_W, BLOCK_H, GAP)
+        cols, rows = b.lay.tracks.get(c.id, (None, None))
+        rows = [ch - t - h / 2 for t in rows] if rows else None          # row top (from the container top) -> block centre (from its bottom)
         b.ref[c.id] = b.box(c.id, "container", b.rect[c.id], c.name,
                             _box_cells(FILL["frame"], OUTLINE, halign="0", valign="0", size="10 pt", margin=0.1), "frame",
-                            {"BkGrid": grid_text(MARGIN, ch - TITLE - MARGIN - h / 2, *b.lay.pitch.get(c.id, (w + gap, h + gap)))})
+                            {"BkGrid": grid_text(MARGIN, ch - TITLE - MARGIN - h / 2, *b.lay.pitch.get(c.id, (w + gap, h + gap)), cols, rows)})
 
 
 def _domains(b: _B, sp: BlockSpec) -> None:

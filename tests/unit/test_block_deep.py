@@ -182,3 +182,62 @@ def test_show_control_makes_the_control_layer_visible_on_large():
 def test_show_control_validation():
     with pytest.raises(S.SpecError, match="show_control"):
         sp("kind: small\nblocks: [{id: a, cell: [1, 0], role: datapath}]\n", show_control=True)
+
+
+# ---------------------------------------------------------------- a container holding containers AND blocks
+MIXED = """
+kind: large
+title: chip_top
+containers:
+  - {id: hub, name: hub, cell: [0, 0]}
+  - {id: wide, name: wide, parent: hub, cell: [0, 0]}
+  - {id: narrow, name: narrow, parent: hub, cell: [0, 1]}
+blocks:
+  - {id: w1, name: w1, role: datapath, parent: wide, cell: [0, 0]}
+  - {id: w2, name: w2, role: datapath, parent: wide, cell: [0, 1]}
+  - {id: w3, name: w3, role: datapath, parent: wide, cell: [0, 2]}
+  - {id: w4, name: w4, role: datapath, parent: wide, cell: [1, 0]}
+  - {id: n1, name: n1, role: datapath, parent: narrow, cell: [0, 0]}
+  - {id: regs, name: regs, role: control, parent: hub, cell: [0, 2]}
+  - {id: stat, name: stat, role: control, parent: hub, cell: [1, 0]}
+  - {id: intr, name: intr, role: control, parent: hub, cell: [2, 2]}
+edges:
+  - {from: w3, to: n1, label: data, bus: true}
+"""
+
+
+def test_mixed_holder_sizes_each_column_and_row_to_its_own_children():
+    r = L.place(sp(MIXED)).rect
+    hub, wide, narrow, regs, stat, intr = (r[i] for i in ("hub", "wide", "narrow", "regs", "stat", "intr"))
+    assert narrow[0] - (wide[0] + wide[2]) == pytest.approx(L.GAP)           # column 1 starts right after the wide column
+    assert regs[0] - (narrow[0] + narrow[2]) == pytest.approx(L.GAP)         # the block column is not as wide as `wide`
+    assert regs[2:] == (L.BLOCK_W, L.BLOCK_H)
+    assert wide[1] - (stat[1] + stat[3]) == pytest.approx(L.GAP)             # row 1 starts right under row 0 (as tall as `wide`)
+    assert stat[1] - (intr[1] + intr[3]) == pytest.approx(L.GAP)             # row 1 is only a block tall, not as tall as `wide`
+    for k in ("wide", "narrow", "regs", "stat", "intr"):
+        assert inside(hub, r[k])
+
+
+def test_mixed_holder_edit_grid_reads_the_drawn_cells_and_relayout_is_noop():
+    v = drawn(sp(MIXED))
+    assert errors(v) == []
+    pg = v.doc.pages[0]
+    e = E.Edit(pg)
+    grid = e._grid("hub")
+    got = {s.data["BkId"]: e.cell_of(grid, s) for _, s in e.members(grid)}
+    assert got == {"regs": (0, 2), "stat": (1, 0), "intr": (2, 2)}
+    for _, s in e.members(grid):                         # BkCell ignored: the position alone maps to the same cell
+        assert e.nearest(grid, e.rect(s)) == got[s.data["BkId"]]
+    ops = E.Edit(pg).relayout(1, parent="hub")                   # stat already sits in column 0
+    assert [o for o in ops.ops if o["kind"] == "move"] == []
+    with pytest.raises(S.SpecError, match="spot is taken"):     # packing regs to column 0 would land on the `wide` container
+        E.Edit(pg).relayout(0, parent="hub")
+
+
+def test_mixed_holder_add_lands_on_the_drawn_column():
+    v = drawn(sp(MIXED))
+    pg = v.doc.pages[0]
+    v.apply(E.Edit(pg).add("dbg", "dbg", cell=(1, 2), parent="hub", role="control"), 1)
+    pg = v.doc.pages[0]
+    assert by_id(pg, "dbg").bbox()[0] == pytest.approx(by_id(pg, "regs").bbox()[0])
+    assert errors(v) == []

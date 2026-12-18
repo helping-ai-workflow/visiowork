@@ -26,7 +26,9 @@ class Layout:
     rect: dict = field(default_factory=dict)     # id -> (x, y, w, h)
     page: tuple = (0.0, 0.0)
     legend_rect: tuple = (0.0, 0.0, LEGEND_W, LEGEND_H)
-    pitch: dict = field(default_factory=dict)    # container id -> (column pitch, row pitch) incl. gap (uniform per container)
+    pitch: dict = field(default_factory=dict)    # container id -> (column pitch, row pitch) incl. gap (column / row 0's)
+    tracks: dict = field(default_factory=dict)   # container id -> (column left offsets, row top offsets from the top), inches,
+                                                 # relative to the container; only for a container with a container child (sized per track)
 
 
 def place(sp: BlockSpec) -> Layout:
@@ -109,14 +111,14 @@ def _large(sp: BlockSpec) -> Layout:
             items.append((cell, i, w, h))
         nr = max([c[0] for c, *_ in items] + [-1]) + 1
         nc = max([c[1] for c, *_ in items] + [-1]) + 1
-        if any(i not in cmap for _, i, _, _ in items) or not items:
-            # holds a block: one uniform pitch (what BkGrid stores, the block grid the edit commands use): every column as wide as the
-            # widest child, every row as tall as the tallest
+        if not any(i in cmap for _, i, _, _ in items):
+            # blocks only: one uniform pitch (BkGrid's pitch, the block grid the edit commands use): every column as wide as the widest
+            # child, every row as tall as the tallest
             cw = [max([w for _, _, w, _h in items] + [0])] * nc
             rh = [max([h for _, _, _w, h in items] + [0])] * nr
         else:
-            # holds containers only (no block grid to keep): each column / row as wide / tall as its own children, so one wide child
-            # does not widen its narrow siblings on every level above it
+            # a container child: each column / row as wide / tall as its own children, so one wide child does not widen its narrow
+            # siblings on every level above it (BkGrid then lists the tracks, so the edit commands still find the cells)
             cw = [max([w for (_r, c), _, w, _h in items if c == k] + [0]) for k in range(nc)]
             rh = [max([h for (r, _c), _, _w, h in items if r == k] + [0]) for k in range(nr)]
         w = 2 * MARGIN + sum(cw) + gap * max(nc - 1, 0)
@@ -172,9 +174,13 @@ def _large(sp: BlockSpec) -> Layout:
 
 
 def _pitch(sp, lay, size) -> Layout:
+    cmap = {c.id for c in sp.containers}
     for c in sp.containers:
-        _, _, cw, rh, _, gap = size(c.id)
+        _, _, cw, rh, items, gap = size(c.id)
         lay.pitch[c.id] = ((cw[0] if cw else BLOCK_W) + gap, (rh[0] if rh else BLOCK_H) + gap)
+        if any(i in cmap for _, i, _, _ in items):
+            lay.tracks[c.id] = ([round(MARGIN + sum(cw[:k]) + gap * k, 4) for k in range(len(cw))],
+                                [round(TITLE + MARGIN + sum(rh[:k]) + gap * k, 4) for k in range(len(rh))])
     return lay
 
 
