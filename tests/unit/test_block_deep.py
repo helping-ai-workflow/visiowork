@@ -241,3 +241,15 @@ def test_mixed_holder_add_lands_on_the_drawn_column():
     pg = v.doc.pages[0]
     assert by_id(pg, "dbg").bbox()[0] == pytest.approx(by_id(pg, "regs").bbox()[0])
     assert errors(v) == []
+
+
+# ---------------------------------------------------------------- container link
+def test_a_container_links_to_its_own_page():
+    s = sp(DEEP.replace("{id: lvl1, name: lvl1, parent: lvl0, cell: [0, 0]}",
+                        "{id: lvl1, name: lvl1, parent: lvl0, cell: [0, 0], link: lvl1_page}"))
+    assert next(c for c in s.containers if c.id == "lvl1").link == "lvl1_page"
+    ops = B.block_ops(s, link_pages={"lvl1_page"}).ops
+    lvl1 = next(o for o in ops if o["kind"] == "drop" and o["data"].get("BkId") == "lvl1")
+    assert lvl1["data"]["BkLink"] == "lvl1_page"
+    assert any(o["kind"] == "hyperlink" and o["page_name"] == "lvl1_page" for o in ops)
+    assert not any(o["kind"] == "hyperlink" for o in B.block_ops(s, link_pages=set()).ops)   # missing page: data only

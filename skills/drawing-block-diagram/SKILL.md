@@ -18,7 +18,7 @@ Prerequisite: `using-visiowork` (golden rules, lifecycle).
 
 ## 2. Decide the figure
 - **small** = one module's inside (page name = module slug); **large** = RTL hierarchy and partition (APR) relationships.
-- A small page holds ≤ 12 sub-blocks and ≤ 25 edges; more → give the busiest sub-block its own small page and link to it (`link:` = that page's name), which also covers anything deeper than 5 container levels in a large page.
+- A small page holds ≤ 12 sub-blocks and ≤ 25 edges; more → give the busiest sub-block its own small page and link to it (`link:` = that page's name), which also covers anything deeper than 5 container levels in a large page. On a large page a container takes `link:` too (the page that draws its inside).
 - Block label = id (`HWP_n` when the doc has one), name on exactly 1 line, optional note ≤ 24 chars. Edge label = signal / bus name ≤ 20 chars (meaning goes into the doc text).
 - Roles (fixed palette, never recolour): `datapath`, `control` (FSM), `safety`, outside boxes `neighbour` / `service`. `shared: true` = generic utility (thin dashed outline); `gated: "EN=1"` = parameter-gated (dashed + tag); exclusive variants stack vertically.
 - Small layout: the main data path is one horizontal row (row 1) left → right, upstream neighbour outside left, downstream outside right; off-path blocks in row 0 / 2. clk/rst outside top-left (`side: topleft`); Status registers / INTR / SAFETY / debug outside right below the downstream neighbour (`side: service`), each with ONE edge to the frame, never one per sub-block.

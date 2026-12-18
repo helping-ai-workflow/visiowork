@@ -8,7 +8,7 @@ bands?:     large only: [{id, name}] partition bands (R15): horizontal, top to b
 bands_dir?: large only: rows (default) | columns
 show_control?: large only: true = the control layer is visible and printed (default: data only, R16), for a figure whose
             sideband / control wires are part of the point
-containers?: large only: [{id, name, parent?: container id, band?: band id, cell?: [row, col]}]
+containers?: large only: [{id, name, parent?: container id, band?: band id, cell?: [row, col], link?}]
             depth-0 containers sit on a band (band required when bands exist; cell = [row, col] on the band, row
             normally 0); a container with `parent` is a child box of that container (R14, at most
             MAX_CONTAINER_LEVELS levels); its band must match the parent's (a module box never spans two bands). A container
@@ -90,6 +90,7 @@ class Container:
     parent: Optional[str] = None
     band: Optional[str] = None
     cell: tuple = (0, 0)
+    link: str = ""
 
 
 @dataclass
@@ -164,7 +165,7 @@ def from_dict(d: dict) -> BlockSpec:
         cid = str(_req(c, "id", "container"))
         sp.containers.append(Container(
             cid, str(c.get("name") or cid), c.get("parent"), c.get("band"),
-            _cell(c.get("cell", [0, 0]), f"container {cid}")))
+            _cell(c.get("cell", [0, 0]), f"container {cid}"), str(c.get("link") or "")))
     for b in _seq(d, "blocks"):
         _map(b, "block")
         bid = str(_req(b, "id", "block"))

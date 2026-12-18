@@ -7,10 +7,14 @@
 - **A large block diagram nests up to 5 container levels** (`block build`, R14 / B009). A hierarchy such as chip > subsystem > layer > module > unit fits on one page: a container may sit in a container down to `MAX_CONTAINER_LEVELS` = 5 levels, a block in the innermost one (B009 now reports only past 5). A block below depth 0 keeps the grandchild size (1.4 x 0.6 in); containers are drawn parents behind children at every level.
 - **Partitions side by side: `bands_dir: columns`** (large only). Bands are vertical strips left to right in declared order, every band as tall as the tallest, the band name in a strip along its top; the band shape carries Shape Data `BkBandDir`. `block add` / `move` that grows a container keeps its column band around it (the band widens sideways, refused when it would run into the next band; every band takes the same new height; the label strip stays on top). Default `rows` is unchanged.
 - **`show_control: true`** (large only): the control layer is visible and printed on a large page, for a figure whose sideband / control wires are part of the point (default unchanged: a large page shows the data layer only).
+- **A container takes `link:`** (large): the container box gets `BkLink` and a hyperlink to the page that draws its inside, as a block does; B010 checks it the same way.
 
 ### Changed
 - **A container that holds a container sizes each column / row to its own children** (large layout). One wide child no longer widens its narrow siblings (blocks beside it included), nor every level above them. Such a container's `BkGrid` lists its tracks after the pitch (`x0,y,px,py|col offsets|row offsets`, `/`-separated, relative to its lower-left corner; past the last track the pitch continues), so `block add / move / align / relayout` land on the drawn columns and rows; a container of blocks only keeps one uniform pitch, as before.
 - **The legend steps aside instead of blocking an edit** (`block add` / `move` growing a container into it): it moves right, past the boxes level with it, and the page widens. Growth into any other box is still refused.
+
+### Fixed
+- **An unrouted connector reads with no route** (`--via vsdx` read): a dynamic connector Visio never routed has no Geometry of its own, and used to read back the Dynamic connector master's cached placeholder bend as its route, so the route rules (B005 and kin) judged a path that does not exist. It now reads with empty `verts`, reported as unchecked (B014), as the reader always documented.
 
 ### Migration
 - None: existing pages and specs build and audit as before (`bands_dir` defaults to `rows`, `show_control` to false). Rebuild a large page to get the tighter column sizes.

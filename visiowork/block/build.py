@@ -221,7 +221,10 @@ def _structure(b: _B, sp: BlockSpec) -> None:
         rows = [ch - t - h / 2 for t in rows] if rows else None          # row top (from the container top) -> block centre (from its bottom)
         b.ref[c.id] = b.box(c.id, "container", b.rect[c.id], c.name,
                             _box_cells(FILL["frame"], OUTLINE, halign="0", valign="0", size="10 pt", margin=0.1), "frame",
-                            {"BkGrid": grid_text(MARGIN, ch - TITLE - MARGIN - h / 2, *b.lay.pitch.get(c.id, (w + gap, h + gap)), cols, rows)})
+                            {"BkGrid": grid_text(MARGIN, ch - TITLE - MARGIN - h / 2, *b.lay.pitch.get(c.id, (w + gap, h + gap)), cols, rows),
+                             **({"BkLink": c.link} if c.link else {})})
+        if c.link and (b.link_pages is None or c.link in b.link_pages):
+            b.o.add("hyperlink", shape=b.ref[c.id], page_name=c.link)
 
 
 def _domains(b: _B, sp: BlockSpec) -> None:
