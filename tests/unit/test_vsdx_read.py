@@ -74,3 +74,17 @@ def test_generated_block_reads_like_the_reference(tmp_path):
             assert a.pin == pytest.approx(b.pin, abs=1e-3) and a.size == pytest.approx(b.size, abs=1e-3), sid
     assert {k: v.members for k, v in rp.containers.items()} == {k: v.members for k, v in gp.containers.items()}
     assert _audit(gen, "block").status == "PASS"
+
+
+def test_an_unrouted_connector_reads_with_no_route(tmp_path):
+    """A generated dynamic connector has no Geometry of its own until Visio routes it: it reads with empty `verts` (the route
+    rules then report it unchecked), not the master's placeholder bend, which would be judged as a real route."""
+    from visiowork.vsdx.interp import generate_from_ops_json
+    out = tmp_path / "g.vsdx"
+    generate_from_ops_json(str(FIX / "block_small" / "ops.json")).save(out)
+    ref, gen = read(str(FIX / "block_small" / "ref.vsdx")), read(str(out))
+    gen_wires = [s for s in gen.pages[0].shapes.values() if s.one_d and s.dynamic]
+    ref_wires = [s for s in ref.pages[0].shapes.values() if s.one_d and s.dynamic]
+    assert gen_wires and ref_wires
+    assert all(s.verts == [] for s in gen_wires), [s.verts for s in gen_wires][:2]
+    assert all(len(s.verts) >= 2 for s in ref_wires)

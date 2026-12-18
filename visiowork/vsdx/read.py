@@ -185,8 +185,10 @@ def _page(pkg: Package, index: int, page_el, root) -> Page:
                    _hidden(vals, text, s.get("Type") or "Shape"), style,
                    (round(_num(vals.get("LocPinX")), 6), round(_num(vals.get("LocPinY")), 6)))
         if one_d:
-            sh.verts = _verts(vals)
             sh.dynamic = any(k == "ConFixedCode" for k in vals) or (mid is not None and pkg.masters[mid][0] == "Dynamic connector")
+            # a dynamic connector Visio never routed has no Geometry of its own: the master's cached bend is a placeholder
+            unrouted = sh.dynamic and not any(k.startswith("Geometry") for k in raw_cells(s))
+            sh.verts = [] if unrouted else _verts(vals)
             if rich:
                 sh.line = {k: v for k, v in (("weight_pt", round(_num(vals.get("LineWeight")) * 72, 4)),
                                               ("pattern", int(_num(vals.get("LinePattern")))),

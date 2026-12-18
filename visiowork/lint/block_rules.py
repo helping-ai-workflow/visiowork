@@ -12,6 +12,7 @@ import re
 from .runner import LintCtx
 from .common import _v
 from .schem_rules import _g, _split, ORTHO_TOL
+from visiowork.block.spec import MAX_CONTAINER_LEVELS
 from visiowork.model import Document
 
 PALETTE = {"datapath": "#f39e87", "control": "#ece6db", "safety": "#e1eee8", "neighbour": "#f9cec3",
@@ -22,7 +23,8 @@ ROLED = ("block", "outside", "frame", "container")          # kinds that must de
 STRUCT = ("block", "outside", "frame", "container", "band")  # kinds whose BkId must be unique
 LAYERS = ("data", "control", "review")
 MAX_LINES, MAX_NOTE, MAX_LABEL = 3, 24, 20
-MAX_BLOCKS, MAX_EDGES, MAX_CHILD_CONTAINER_DEPTH = 12, 25, 1
+MAX_BLOCKS, MAX_EDGES = 12, 25
+MAX_CHILD_CONTAINER_DEPTH = MAX_CONTAINER_LEVELS - 1     # containers enclosing a container (a block may sit one level deeper)
 SERVICE_ROLE = "service"
 INSIDE_TOL = 0.02
 
@@ -340,8 +342,8 @@ def b009(doc, ctx: LintCtx):
             depth = sum(1 for cid, cb in conts.items() if cid != sid and _inside(s.bbox(), cb))
             limit = MAX_CHILD_CONTAINER_DEPTH if _kind(s) == "container" else MAX_CHILD_CONTAINER_DEPTH + 1
             if depth > limit:
-                out.append(_v(f"{_kind(s)} {sid} ({_g(s, 'BkId')}) is nested {depth} containers deep: at most 2 drawn levels "
-                              f"(link deeper levels to their own page)", [sid], p.index))
+                out.append(_v(f"{_kind(s)} {sid} ({_g(s, 'BkId')}) is nested {depth} containers deep: at most "
+                              f"{MAX_CONTAINER_LEVELS} container levels (link deeper levels to their own page)", [sid], p.index))
     return out
 
 

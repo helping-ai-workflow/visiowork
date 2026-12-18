@@ -16,7 +16,7 @@
 - {id: B008, severity: error, check: "visiowork.lint.block_rules:b008", applies: block, auto_fixable: false,
    message: "small：子方塊 ≤ 12、edge ≤ 25（超過就把子方塊拆成自己的頁）"}
 - {id: B009, severity: error, check: "visiowork.lint.block_rules:b009", applies: block, auto_fixable: false,
-   message: "large：巢狀最多畫 2 層（更深的用頁面超連結）"}
+   message: "large：container 巢狀最多畫 5 層（更深的用頁面超連結）"}
 - {id: B010, severity: warn, check: "visiowork.lint.block_rules:b010", applies: block, auto_fixable: false,
    message: "BkLink 指到的頁面不存在，或頁面已存在但超連結沒畫上（block set --id X --link PAGE 補上）"}
 - {id: B011, severity: error, check: "visiowork.lint.block_rules:b011", applies: block, auto_fixable: false,
