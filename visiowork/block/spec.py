@@ -3,15 +3,21 @@
 kind:       small (one module's inside) | large (hierarchy / partition)
 title?:     page heading
 frame?:     small only: {id, name} the module frame (default id "frame", name = title)
-bands?:     large only: [{id, name}] horizontal partition bands, top to bottom (R15)
+bands?:     large only: [{id, name}] partition bands (R15): horizontal, top to bottom (default), or vertical columns, left
+            to right, with `bands_dir: columns`
+bands_dir?: large only: rows (default) | columns
+show_control?: large only: true = the control layer is visible and printed (default: data only, R16), for a figure whose
+            sideband / control wires are part of the point
 containers?: large only: [{id, name, parent?: container id, band?: band id, cell?: [row, col]}]
             depth-0 containers sit on a band (band required when bands exist; cell = [row, col] on the band, row
-            normally 0); a container with `parent` is a child box of that container (R14, max 2 levels drawn);
-            its band must match the parent's (a module box never spans two bands).
+            normally 0); a container with `parent` is a child box of that container (R14, at most
+            MAX_CONTAINER_LEVELS levels); its band must match the parent's (a module box never spans two bands). A container
+            that holds only containers sizes each column / row to its own children; one that holds a block keeps one uniform
+            pitch (its block grid).
 blocks:     [{id, name, note?, role, cell: [row, col], shared?, gated?, link?, parent?: container id}]
             small: cell is on the frame grid, row 1 = main data row, row 0 above, row 2 below.
             large: cell is local to the parent container; a block directly in a depth-0 container is a child box
-            (2.1 x 1.25 in), a block in a depth-1 container is a grandchild (1.4 x 0.6 in).
+            (2.1 x 1.25 in), a block in a deeper container is a grandchild (1.4 x 0.6 in).
             role: datapath|control|safety (outside boxes: neighbour|service); shared = dashed thin outline; gated = condition
             text such as "EN=1" (dashed outline + tag); link = target page name.
             label (R2, <= 3 lines in total) = id line (always drawn) + name (exactly 1 line) + optional note
@@ -42,6 +48,8 @@ LAYERS = ("data", "control", "review")
 MAX_NOTE = 24
 MAX_LABEL = 20
 MAX_LINES = 3
+MAX_CONTAINER_LEVELS = 5       # R14: container levels drawn on one large page (deeper: link a page)
+BANDS_DIRS = ("rows", "columns")
 
 
 @dataclass
@@ -101,6 +109,9 @@ class BlockSpec:
     outside: list = field(default_factory=list)
     edges: list = field(default_factory=list)
     domains: list = field(default_factory=list)
+    bands_dir: str = "rows"
+    show_control: bool = False
+    _given: tuple = ()            # large-only keys present in the source (validate refuses them on a small diagram)
 
 
 def _cell(v, what):
@@ -136,6 +147,9 @@ def from_dict(d: dict) -> BlockSpec:
         raise SpecError("block spec must be a mapping")
     kind = d.get("kind")
     sp = BlockSpec(kind=kind, title=str(d.get("title") or ""))
+    sp.bands_dir = str(d.get("bands_dir") or "rows")
+    sp.show_control = d.get("show_control", False)
+    sp._given = tuple(k for k in ("bands_dir", "show_control") if k in d)
     frame = d.get("frame")
     if frame is not None:
         _map(frame, "frame")
@@ -198,9 +212,15 @@ def validate(sp: BlockSpec) -> BlockSpec:
             raise SpecError("small diagram cannot have containers / bands")
         if any(b.parent for b in sp.blocks):
             raise SpecError("small diagram blocks cannot have a parent")
+        for k in sp._given:
+            raise SpecError(f"'{k}' is large only (a small diagram has no bands and always shows its control layer)")
     else:
         if sp.outside or sp.frame:
             raise SpecError("large diagram cannot have outside boxes / frame")
+    if sp.bands_dir not in BANDS_DIRS:
+        raise SpecError(f"bands_dir must be rows|columns, got {sp.bands_dir!r}")
+    if not isinstance(sp.show_control, bool):
+        raise SpecError(f"show_control must be true|false, got {sp.show_control!r}")
     seen_cells = {}
     for b in sp.blocks:
         if b.role not in BLOCK_ROLES:
@@ -232,8 +252,9 @@ def validate(sp: BlockSpec) -> BlockSpec:
         while p.parent is not None:
             p = cmap[p.parent]
             depth += 1
-            if depth > 1:
-                raise SpecError(f"container {c.id}: nesting deeper than 2 levels (R14)")
+            if depth >= MAX_CONTAINER_LEVELS:
+                raise SpecError(f"container {c.id}: nesting deeper than {MAX_CONTAINER_LEVELS} levels (R14): "
+                                "link the deeper levels to their own page")
         if c.band is not None and c.band not in band_ids:
             raise SpecError(f"container {c.id}: unknown band {c.band!r}")
         if c.parent is None:

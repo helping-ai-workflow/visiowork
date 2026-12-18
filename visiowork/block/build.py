@@ -13,7 +13,7 @@ from __future__ import annotations
 from visiowork.ops import NO_TEXT_BKGND, Ops
 from visiowork.schem.build import theme
 
-from .layout import BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, MARGIN, TITLE, Layout, place
+from .layout import BAND_LABEL_H, BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, MARGIN, TITLE, Layout, place
 from .spec import BlockSpec, SpecError
 
 STENCIL = "visiowork.vssx"
@@ -121,7 +121,7 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
         b.rect[k] = (x + b.dx, y + b.dy, w, h)
     if not scope:      # the page is this diagram's alone: fit it (PNG export crops to the page)
         o.add("set_page_size", page=page, width=round(lay.page[0] + b.dx, 4), height=round(lay.page[1] + b.dy, 4))
-    vis = VISIBLE[sp.kind]
+    vis = visible_layers(sp)
     for name in LAYERS:
         if name in layers:
             continue
@@ -152,11 +152,25 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
     return o
 
 
+def visible_layers(sp: BlockSpec) -> tuple:
+    """R16: the layers shown / printed. A large page shows data only, unless the spec says `show_control: true`."""
+    return ("data", "control") if sp.kind == "large" and sp.show_control else VISIBLE[sp.kind]
+
+
+def band_label_rect(rect, bands_dir: str) -> tuple:
+    """rows: a 0.9 in strip on the band's left; columns: a BAND_LABEL_H strip along the band's top."""
+    x, y, w, h = rect
+    if bands_dir == "columns":
+        return (x + 0.05, y + h - BAND_LABEL_H, w - 0.1, BAND_LABEL_H)
+    return (x + 0.05, y, 0.9, h)
+
+
 def _bands(b: _B, sp: BlockSpec) -> None:
     for band in sp.bands:
         x, y, w, h = b.rect[band.id]
-        b.box(band.id, "band", (x, y, w, h), "", _box_cells(BAND_FILL, BAND_LINE, 1, 0.5))
-        b.box(band.id + ".label", "note", (x + 0.05, y, 0.9, h), band.name, _box_cells(halign="0", size="9 pt"))
+        b.box(band.id, "band", (x, y, w, h), "", _box_cells(BAND_FILL, BAND_LINE, 1, 0.5), extra={"BkBandDir": sp.bands_dir})
+        cells = _box_cells(halign="1" if sp.bands_dir == "columns" else "0", size="9 pt")
+        b.box(band.id + ".label", "note", band_label_rect((x, y, w, h), sp.bands_dir), band.name, cells)
 
 
 def _structure(b: _B, sp: BlockSpec) -> None:
@@ -170,7 +184,14 @@ def _structure(b: _B, sp: BlockSpec) -> None:
         b.ref[fid] = b.box(fid, "frame", b.rect[fid], sp.frame["name"],
                            _box_cells(FILL["frame"], OUTLINE, halign="0", valign="0", size="10 pt", margin=0.1), "frame",
                            {"BkGrid": grid_text(MARGIN, ymain - fy, BLOCK_W + GAP, BLOCK_H + GAP)})
-    for c in sorted(sp.containers, key=lambda c: c.parent is not None):       # parents before children (z-order)
+    par = {c.id: c.parent for c in sp.containers}
+
+    def depth(c):
+        n, p = 0, c.parent
+        while p:
+            n, p = n + 1, par[p]
+        return n
+    for c in sorted(sp.containers, key=depth):       # parents before children (z-order), at every level
         cx, cy, cw, ch = b.rect[c.id]
         w, h, gap = (GRAND_W, GRAND_H, GGAP) if c.parent else (BLOCK_W, BLOCK_H, GAP)
         b.ref[c.id] = b.box(c.id, "container", b.rect[c.id], c.name,

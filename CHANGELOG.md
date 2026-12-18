@@ -1,6 +1,19 @@
 # Changelog
 
 
+## [0.7.0] - 2026-12-18
+
+### Added
+- **A large block diagram nests up to 5 container levels** (`block build`, R14 / B009). A hierarchy such as chip > subsystem > layer > module > unit fits on one page: a container may sit in a container down to `MAX_CONTAINER_LEVELS` = 5 levels, a block in the innermost one (B009 now reports only past 5). A block below depth 0 keeps the grandchild size (1.4 x 0.6 in); containers are drawn parents behind children at every level.
+- **Partitions side by side: `bands_dir: columns`** (large only). Bands are vertical strips left to right in declared order, every band as tall as the tallest, the band name in a strip along its top; the band shape carries Shape Data `BkBandDir`. `block add` / `move` that grows a container keeps its column band around it (the band widens sideways, refused when it would run into the next band; every band takes the same new height; the label strip stays on top). Default `rows` is unchanged.
+- **`show_control: true`** (large only): the control layer is visible and printed on a large page, for a figure whose sideband / control wires are part of the point (default unchanged: a large page shows the data layer only).
+
+### Changed
+- **A container that holds only containers sizes each column / row to its own children** (large layout). One wide child no longer widens its narrow siblings, and every level above them. A container holding any block keeps one uniform pitch (its block grid, what `BkGrid` stores and the edit commands use).
+
+### Migration
+- None: existing pages and specs build and audit as before (`bands_dir` defaults to `rows`, `show_control` to false). Rebuild a large page to get the tighter column sizes.
+
 ## [0.6.12] - 2026-12-17
 
 ### Fixed

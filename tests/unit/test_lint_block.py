@@ -211,14 +211,15 @@ def test_small_limits():
 
 
 def test_large_nesting_depth():
+    from visiowork.block.spec import MAX_CONTAINER_LEVELS as N
     p = P("large")
-    p.box("container", "c0", 10, 10, 16, 16, role="frame")
-    p.box("container", "c1", 10, 10, 12, 12, role="frame")
-    p.box("block", "ok", 10, 10, 4, 4, role="datapath")             # grandchild: allowed
+    for i in range(N):                                              # N nested container levels
+        p.box("container", f"c{i}", 20, 20, 30 - 2 * i, 30 - 2 * i, role="frame")
+    p.box("block", "ok", 20, 20, 2, 2, role="datapath")             # a block in the innermost one: allowed
     assert not ids(lint(p.doc()), "B009")
-    c2 = p.box("container", "c2", 10, 10, 8, 8, role="frame")        # 3rd container level
+    extra = p.box("container", f"c{N}", 20, 20, 30 - 2 * N, 30 - 2 * N, role="frame")    # one level too many
     vs = ids(lint(p.doc()), "B009")
-    assert c2 in [i for v in vs for i in v.shape_ids]          # c2 and the block now inside it (3 containers deep)
+    assert extra in [i for v in vs for i in v.shape_ids]       # the extra container and the block now inside it
 
 
 def test_missing_link_warns():

@@ -18,11 +18,11 @@ Prerequisite: `using-visiowork` (golden rules, lifecycle).
 
 ## 2. Decide the figure
 - **small** = one module's inside (page name = module slug); **large** = RTL hierarchy and partition (APR) relationships.
-- A small page holds ≤ 12 sub-blocks and ≤ 25 edges; more → give the busiest sub-block its own small page and link to it (`link:` = that page's name), which also covers anything deeper than 2 levels in a large page.
+- A small page holds ≤ 12 sub-blocks and ≤ 25 edges; more → give the busiest sub-block its own small page and link to it (`link:` = that page's name), which also covers anything deeper than 5 container levels in a large page.
 - Block label = id (`HWP_n` when the doc has one), name on exactly 1 line, optional note ≤ 24 chars. Edge label = signal / bus name ≤ 20 chars (meaning goes into the doc text).
 - Roles (fixed palette, never recolour): `datapath`, `control` (FSM), `safety`, outside boxes `neighbour` / `service`. `shared: true` = generic utility (thin dashed outline); `gated: "EN=1"` = parameter-gated (dashed + tag); exclusive variants stack vertically.
 - Small layout: the main data path is one horizontal row (row 1) left → right, upstream neighbour outside left, downstream outside right; off-path blocks in row 0 / 2. clk/rst outside top-left (`side: topleft`); Status registers / INTR / SAFETY / debug outside right below the downstream neighbour (`side: service`), each with ONE edge to the frame, never one per sub-block.
-- Large layout: containers nested (at most 2 levels drawn), partition = horizontal `bands` with module boxes on their band (a box never spans two bands), cells local to the parent; TX on top left → right, RX below right → left. Large pages show the data layer only (control and review layers are hidden, so a control edge is not in the PNG).
+- Large layout: containers nested (at most 5 levels drawn), partition = `bands` with module boxes on their band (a box never spans two bands): horizontal, top to bottom, or `bands_dir: columns` for partitions side by side, left to right; cells local to the parent; TX on top left → right, RX below right → left. A container holding only containers sizes each column to its own child. Large pages show the data layer only (control and review layers are hidden, so a control edge is not in the PNG) unless the spec says `show_control: true`, for a figure whose sideband / control wires are part of the point.
 - Bus = `bus: true` (thick); control signals `kind: control` (grey dashed); every edge exactly one layer (`layer:` only to put an edge on `review`). More than one clock domain → `domains:`.
 
 ## 3. Draft and build

@@ -16,7 +16,7 @@ from visiowork.model import Page, Shape
 from visiowork.ops import NO_TEXT_BKGND, Ops
 
 from . import build as B
-from .layout import (BAND_PAD, BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, LEGEND_H, LEGEND_W, MARGIN, OUT_GAP, OUT_H, OUT_W, PAGE_M, TITLE)
+from .layout import (BAND_LABEL_H, BAND_PAD, BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, LEGEND_H, LEGEND_W, MARGIN, OUT_GAP, OUT_H, OUT_W, PAGE_M, TITLE)
 from .spec import (BLOCK_ROLES, FLOWS, LAYERS, MAX_LABEL, MAX_LINES, MAX_NOTE, OUTSIDE_ROLES, SIDES, Block, BlockSpec, Outside, SpecError)
 
 BOXES = ("block", "outside")
@@ -281,6 +281,8 @@ class Edit:
         if not mine:
             return
         mid, mb = mine[0]
+        if _g(mb, "BkBandDir") == "columns":
+            return self._grow_band_column(rect, bands, mid, mb)
         bx, by_, bw, bh = self.rect(mb)
         y0, y1 = min(by_, rect[1] - BAND_PAD), max(by_ + bh, rect[1] + rect[3] + BAND_PAD)
         x1 = max(bx + bw, rect[0] + rect[2] + BAND_PAD)
@@ -305,6 +307,37 @@ class Edit:
                     self.o.add("move", shape=lid, x=round(lx + lw / 2, 4), y=round((ny0 + ny1) / 2, 4), w=lw, h=round(ny1 - ny0, 4))
                     lb.pin, lb.size, lb.loc = (lx + lw / 2, (ny0 + ny1) / 2), (lw, ny1 - ny0), None
         self._fit_page(x1 + PAGE_M, y1 + PAGE_M)
+
+    def _grow_band_column(self, rect, bands, mid, mb) -> None:
+        """bands_dir: columns. The band widens sideways to enclose the container (refused when it would run into another band) and
+        every band takes the same new top / bottom; each band's label strip stays on the band's top (R15)."""
+        bx, by_, bw, bh = self.rect(mb)
+        x0, x1 = min(bx, rect[0] - BAND_PAD), max(bx + bw, rect[0] + rect[2] + BAND_PAD)
+        y0 = min(by_, rect[1] - BAND_PAD)
+        y1 = max(by_ + bh, rect[1] + rect[3] + BAND_PAD + BAND_LABEL_H)
+        for oid, ob in bands:
+            if oid != mid:
+                r = self.rect(ob)
+                if x0 < r[0] + r[2] - EPS and r[0] < x1 - EPS:
+                    raise SpecError(f"band {_g(mb, 'BkId')!r} would grow into band {_g(ob, 'BkId')!r}: make room first or use --at X,Y")
+                y0, y1 = min(y0, r[1]), max(y1, r[1] + r[3])
+        if y0 < 0 or x0 < 0:
+            raise SpecError("no room on the page for the band: use --at X,Y inside the page")
+        right = x1
+        for oid, ob in bands:
+            r = self.rect(ob)
+            nx0, nx1 = (x0, x1) if oid == mid else (r[0], r[0] + r[2])
+            right = max(right, nx1)
+            if (nx0, nx1, y0, y1) == (r[0], r[0] + r[2], r[1], r[1] + r[3]):
+                continue
+            self.o.add("move", shape=oid, x=round((nx0 + nx1) / 2, 4), y=round((y0 + y1) / 2, 4), w=round(nx1 - nx0, 4), h=round(y1 - y0, 4))
+            ob.pin, ob.size, ob.loc = ((nx0 + nx1) / 2, (y0 + y1) / 2), (nx1 - nx0, y1 - y0), None
+            for lid, lb in self.sh.items():
+                if _g(lb, "BkKind") == "note" and _g(lb, "BkId") == _g(ob, "BkId") + ".label":
+                    lx, ly, lw, lh = B.band_label_rect((nx0, y0, nx1 - nx0, y1 - y0), "columns")
+                    self.o.add("move", shape=lid, x=round(lx + lw / 2, 4), y=round(ly + lh / 2, 4), w=round(lw, 4), h=round(lh, 4))
+                    lb.pin, lb.size, lb.loc = (lx + lw / 2, ly + lh / 2), (lw, lh), None
+        self._fit_page(right + PAGE_M, y1 + PAGE_M)
 
     # ---------------------------------------------------------------- shadow page (for the legend)
     def _sh_add(self, kind, bid, role=None, one_d=False, **data) -> int:
