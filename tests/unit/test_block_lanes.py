@@ -232,6 +232,7 @@ def test_every_edge_gets_an_orthogonal_route_through_no_block():
             assert not any(R._seg_hits(a, b, (x + 0.02, y + 0.02, w - 0.04, h - 0.04)) for a, b in zip(pts, pts[1:])), bid
     conns = [o for o in ops if o["kind"] == "connect"]
     assert all(o["cells"]["ConFixedCode"] == "2" and o["from_cp"] and o["to_cp"] for o in conns)
+    assert all("Rounding" not in o["cells"] for o in conns)          # rounding is for boxes: an edge keeps square corners
 
 
 def test_a_data_path_in_one_lane_row_is_one_straight_line():
@@ -333,7 +334,7 @@ def test_block_keys_are_checked():
         S.validate(S.from_dict(d))
     with pytest.raises(S.SpecError, match="routes: fixed needs layout: lanes"):
         sp(GRID, routes="fixed")
-    with pytest.raises(S.SpecError, match="'layout' is large only"):
+    with pytest.raises(S.SpecError, match="'layout: lanes' is large only"):
         sp(SMALL, layout="lanes")
     with pytest.raises(S.SpecError, match="lane / rowspan need layout: lanes"):
         d = yaml.safe_load(GRID)
@@ -345,3 +346,41 @@ def test_edit_commands_refuse_a_styled_page():
     v = drawn(sp(LANES))
     with pytest.raises(S.SpecError, match="layout: lanes"):
         E.Edit(v.doc.pages[0])
+
+
+# ---------------------------------------------------------------- frameless group, one edge singled out, legend samples
+def test_a_frameless_container_arranges_blocks_without_a_box():
+    d = yaml.safe_load(LANES)
+    d["containers"].append({"id": "row", "name": "row", "parent": "pipe_core", "cell": [0, 0], "frameless": True})
+    d["blocks"] += [{"id": "s1", "name": "alarm_hub", "role": "control", "parent": "row", "lane": "svc", "cell": [0, 0]},
+                    {"id": "s2", "name": "check_unit", "role": "control", "parent": "row", "lane": "svc", "cell": [0, 1]}]
+    s = S.from_dict(d)
+    S.validate(s)
+    v = drawn(s)
+    pg = v.doc.pages[0]
+    assert errors(v) == []
+    assert not any(x.data.get("BkId") == "row" for x in pg.shapes.values())
+    a, b = by_id(pg, "s1"), by_id(pg, "s2")
+    assert a.pin[1] == b.pin[1] and a.pin[0] < b.pin[0]
+
+
+def test_one_edge_in_its_own_colour_and_weight():
+    d = yaml.safe_load(LANES)
+    d["edges"][0].update({"color": "#ee0000", "weight": 3})
+    s = S.from_dict(d)
+    S.validate(s)
+    c = [o for o in B.block_ops(s, link_pages=set()).ops if o["kind"] == "connect"][0]
+    assert c["line_color"] == "#ee0000" and c["line_weight_pt"] == 3
+    d["edges"][0]["color"] = "red"
+    with pytest.raises(S.SpecError, match="color must be"):
+        S.validate(S.from_dict(d))
+
+
+def test_a_legend_line_sample_is_one_line_not_a_flat_box():
+    """A flat box's top and bottom edges lie on each other: a dashed sample read as a solid line."""
+    ops = B.block_ops(sp(SMALL), link_pages=set()).ops
+    samples = {i: o for i, o in enumerate(ops) if o["kind"] == "drop" and str(o["data"].get("BkId", "")).endswith(".sample")}
+    assert samples
+    geo = [o for o in ops if o["kind"] == "geometry"]
+    assert len(geo) == len(samples)
+    assert all(g["rows"] == [["M", "Width*0", "Height*0.5"], ["L", "Width*1", "Height*0.5"]] for g in geo)

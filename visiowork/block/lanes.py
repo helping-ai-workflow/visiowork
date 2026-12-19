@@ -37,6 +37,11 @@ def block_text(sp: BlockSpec, blk) -> str:
     return "\n".join([*([blk.id] if sp.show_id else []), *blk.name.split("\n"), *([blk.note] if blk.note else [])])
 
 
+def outside_text(sp: BlockSpec, ob) -> str:
+    """An outside box shows its id line only with `show_id: true`: its id is a handle, its name is what the reader knows it by."""
+    return f"{ob.id}\n{ob.name}" if sp.show_id is True else ob.name
+
+
 def font_pt(sp: BlockSpec) -> float:
     return float(sp.style.get("font_size") or FONT_PT)
 
@@ -86,7 +91,7 @@ def place_lanes(sp: BlockSpec) -> Layout:
     def stacks(c):
         for ch in kids.get(c.id, []):
             stacks(ch)
-        top_stack[c.id] = TITLE_H + max((top_stack[ch.id] for ch in kids.get(c.id, []) if span[ch.id][0] == span[c.id][0]), default=0.0)
+        top_stack[c.id] = (0.0 if c.frameless else TITLE_H) + max((top_stack[ch.id] for ch in kids.get(c.id, []) if span[ch.id][0] == span[c.id][0]), default=0.0)
         bot_stack[c.id] = FOOT_H + max((bot_stack[ch.id] for ch in kids.get(c.id, []) if span[ch.id][1] == span[c.id][1]), default=0.0)
     for c in kids.get(None, []):
         stacks(c)
