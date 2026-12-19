@@ -18,7 +18,7 @@ from visiowork.model import Document
 PALETTE = {"datapath": "#f39e87", "control": "#ece6db", "safety": "#e1eee8", "neighbour": "#f9cec3",
            "service": "#c8b593", "frame": "#dacdb7"}
 ROLES = tuple(PALETTE)
-KINDS = ("block", "outside", "frame", "container", "band", "legend", "note")
+KINDS = ("block", "outside", "frame", "container", "band", "lane", "legend", "note")
 ROLED = ("block", "outside", "frame", "container")          # kinds that must declare a role
 STRUCT = ("block", "outside", "frame", "container", "band")  # kinds whose BkId must be unique
 LAYERS = ("data", "control", "review")
@@ -255,7 +255,13 @@ def _used(p) -> set:
             continue
         k = _kind(s)
         if k in ROLED and _g(s, "BkRole") in ROLES:
-            keys.add("frame" if k in ("frame", "container") else _g(s, "BkRole"))
+            if _g(s, "BkClass"):                       # a style class: the legend lists the class, not the role
+                keys.add("class." + _g(s, "BkClass"))
+            elif k in ("frame", "container"):
+                if not _g(s, "BkFill"):                # a fill by nesting depth (style.container_fills) has no legend row
+                    keys.add("frame")
+            else:
+                keys.add(_g(s, "BkRole"))
         if k == "block":
             if _g(s, "BkShared") == "1":
                 keys.add("shared")
@@ -373,10 +379,11 @@ def b011(doc, ctx: LintCtx):
             got = _rgb(s.style.get("FillForegnd"))
             if got is None:
                 continue
-            want = _rgb(PALETTE[_g(s, "BkRole")])
+            own = _g(s, "BkFill")                      # the fill the page's style gave it (a class, a nesting depth)
+            want = _rgb(own or PALETTE[_g(s, "BkRole")])
             if got != want:
-                out.append(_v(f"{_kind(s)} {sid} ({_g(s, 'BkId')}): fill {s.style.get('FillForegnd')} is not the {_g(s, 'BkRole')} role colour "
-                              f"{PALETTE[_g(s, 'BkRole')]}", [sid], p.index))
+                what = "its style colour " + own if own else f"the {_g(s, 'BkRole')} role colour {PALETTE[_g(s, 'BkRole')]}"
+                out.append(_v(f"{_kind(s)} {sid} ({_g(s, 'BkId')}): fill {s.style.get('FillForegnd')} is not {what}", [sid], p.index))
     return out
 
 
