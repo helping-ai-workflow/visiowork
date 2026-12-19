@@ -1,5 +1,5 @@
 """The routers behind `routes: fixed`: `maze` (ports chosen edge by edge), `ports` (every edge its own port, spread along the
-side, in an order that makes no crossing) and `elk` (the same, the order taken from elkjs when Node and elkjs are there)."""
+side, in an order that makes no crossing; the default)."""
 import os
 import subprocess
 import sys
@@ -8,7 +8,6 @@ import pytest
 import yaml
 
 from visiowork.block import build as B
-from visiowork.block import elk as K
 from visiowork.block import layout as L
 from visiowork.block import ports as P
 from visiowork.block import route as R
@@ -87,10 +86,8 @@ def big() -> str:
 
 
 SPECS = {"flow": FLOW, "lanes": LANES, "long": LONG, "big": big()}
-ALL = ["maze", "ports", pytest.param("elk", marks=pytest.mark.skipif(not K.available(), reason="Node.js / elkjs not installed"))]
-needs_elk = pytest.mark.skipif(not K.available(), reason="Node.js / elkjs not installed (npm install in the plugin directory)")
-ENGINES = ["ports", pytest.param("elk", marks=needs_elk)]
-NO_NODE = os.path.join(os.sep, "nonexistent", "node")
+ALL = ["maze", "ports"]
+ENGINES = ["ports"]
 
 
 def sp(text, **upd):
@@ -419,13 +416,12 @@ def test_ports_are_spread_evenly_and_a_facing_pair_shares_one_height():
     assert ends[1] - ends[0] >= 0.1 - 1e-9
 
 
-def test_an_order_from_outside_is_followed():
-    blocks = {"a": (1.0, 1.0, 1.0, 1.0), "b": (4.0, 2.5, 1.0, 0.6), "c": (4.0, -0.5, 1.0, 0.6)}
-    edges = [(0, "a", "b", True), (1, "a", "c", True)]
-    plain = P.assign(blocks, edges)
-    assert plain[(0, "a")][1] > plain[(1, "a")][1]                           # the edge that goes up leaves above the other
-    turned = P.assign(blocks, edges, rank={(0, "a"): 0.0, (1, "a"): 1.0})    # a rank (ascending along the side) overrides it
-    assert turned[(0, "a")][1] < turned[(1, "a")][1]
+def test_an_edge_that_goes_up_leaves_above_one_that_goes_down():
+    blocks = {"a": (1.0, 1.0, 1.0, 1.0), "b": (4.0, 2.5, 1.0, 0.6), "c": (4.0, -0.5 + 1.0, 1.0, 0.6)}
+    cells = P.assign(blocks, [(0, "a", "b", True), (1, "a", "c", True)])
+    assert cells[(0, "a")][1] > cells[(1, "a")][1]
+    cells = P.assign(blocks, [(0, "a", "c", True), (1, "a", "b", True)])       # whatever the order they are declared in
+    assert cells[(0, "a")][1] < cells[(1, "a")][1]
 
 
 def test_a_port_is_not_put_under_a_text_that_lies_in_front_of_the_side():
@@ -465,60 +461,30 @@ def test_router_key_is_checked():
     assert sp(LANES).router == "" and sp(FLOW, router="maze").router == "maze"
 
 
-def test_without_node_the_maze_router_draws_the_page(monkeypatch):
-    monkeypatch.setenv("VISIOWORK_NODE", NO_NODE)
-    assert not K.available()
+def test_ports_is_the_default_and_maze_is_there_by_name():
     s = sp(LANES)
-    assert B.route_engine(s) == "maze"
-    auto = B.block_ops(s, link_pages=set())
-    assert auto.router == "maze"
-    assert auto.ops == B.block_ops(s, link_pages=set(), router="maze").ops
-    assert B.block_ops(sp(LANES, router="ports"), link_pages=set()).router == "ports"       # needs no Node
-    with pytest.raises(S.SpecError, match="Node"):                                          # asked for by name: say what is missing
-        B.block_ops(sp(LANES, router="elk"), link_pages=set())
-
-
-def test_a_failing_elk_run_falls_back(monkeypatch):
-    def boom(*a, **k):
-        raise K.ElkError("no result")
-    monkeypatch.setattr(K, "available", lambda: True)
-    monkeypatch.setattr(K, "rank", boom)
-    assert B.block_ops(sp(LANES), link_pages=set()).router == "maze"
-    with pytest.raises(S.SpecError, match="no result"):
-        B.block_ops(sp(LANES), link_pages=set(), router="elk")
-
-
-def test_the_command_line_wins_over_the_spec():
+    assert B.route_engine(s) == "ports" and B.block_ops(s, link_pages=set()).router == "ports"
     s = sp(LANES, router="maze")
-    assert B.block_ops(s, link_pages=set(), router="ports").router == "ports"
     assert B.block_ops(s, link_pages=set()).router == "maze"
+    assert B.block_ops(s, link_pages=set(), router="ports").router == "ports"               # the command line wins over the spec
     assert B.block_ops(sp(LANES), link_pages=set(), routed=False).router == ""              # Visio routes: no router at all
+    for gone in ("auto", "elk"):                                                            # nothing depends on what is installed
+        with pytest.raises(S.SpecError, match="router must be ports"):
+            sp(LANES, router=gone)
+        with pytest.raises(S.SpecError, match="router must be ports"):
+            B.block_ops(sp(LANES), link_pages=set(), router=gone)
 
 
-@needs_elk
-def test_with_node_and_elkjs_the_elk_router_is_the_default():
+def test_the_page_does_not_depend_on_the_machine(monkeypatch):
+    """No program outside Python is looked for or run: the same ops with an empty PATH."""
     s = sp(LANES)
-    assert B.route_engine(s) == "elk" and B.block_ops(s, link_pages=set()).router == "elk"
-
-
-@needs_elk
-def test_elk_keeps_the_rows_and_names_a_side_and_a_rank_for_every_end():
-    blocks = {"a": (1.0, 1.0, 1.0, 1.0), "b": (4.0, 2.5, 1.0, 0.6), "c": (4.0, -0.5 + 1.0, 1.0, 0.6)}
-    rank = K.rank(blocks, [(0, "a", "b"), (1, "a", "c"), (2, "c", "a")])
-    assert set(rank) == {(k, n) for k, a, z in ((0, "a", "b"), (1, "a", "c"), (2, "c", "a")) for n in (a, z)}
-    assert rank[(0, "a")] > rank[(1, "a")]                                    # ascending = up the side: b is above c
-
-
-@needs_elk
-@pytest.mark.parametrize("name", list(SPECS))
-def test_elk_keeps_every_row_but_not_the_columns(name):
-    """Why only ELK's port order is used: with our positions as its input it still moves the boxes sideways."""
-    s = sp(SPECS[name])
-    lay = L.place(s)
-    blocks = {x.id: lay.rect[x.id] for x in list(s.blocks) + list(s.outside)}
-    edges = [(i, e.src, e.dst) for i, e in enumerate(s.edges) if e.src in blocks and e.dst in blocks]
-    m = K.moved(blocks, edges)
-    assert m["dx"] > 0.3 and (m["dy"] < 0.01 or name == "big")           # the big page: rows move too (0.3 in)
+    want = B.block_ops(s, link_pages=set()).ops
+    monkeypatch.setenv("PATH", "")
+    assert B.block_ops(s, link_pages=set()).ops == want
+    import visiowork.block as pkg
+    import pathlib
+    src = "".join(p.read_text() for p in pathlib.Path(pkg.__file__).parent.glob("*.py"))
+    assert "subprocess" not in src and not list(pathlib.Path(pkg.__file__).parent.glob("*.js"))
 
 
 # ---------------------------------------------------------------- the written file
@@ -535,12 +501,3 @@ def test_every_router_writes_a_page_that_passes_check(tmp_path, name, router):
     assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
     assert "check: PASS" in r.stdout and f"router: {router}" in r.stdout
     assert "check: PASS" in cli("check", "--doc", str(doc)).stdout
-
-
-def test_the_command_line_falls_back_without_node(tmp_path):
-    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
-    spec.write_text(LANES)
-    r = cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1", env={"VISIOWORK_NODE": NO_NODE})
-    assert r.returncode == 0 and "check: PASS" in r.stdout and "router: maze" in r.stdout
-    r = cli("block", "build", "--doc", str(tmp_path / "e.vsdx"), "--spec", str(spec), "--page", "1", "--router", "elk", env={"VISIOWORK_NODE": NO_NODE})
-    assert r.returncode == 2 and "Node" in r.stderr

@@ -14,7 +14,6 @@ from visiowork import textw
 from visiowork.ops import NO_TEXT_BKGND, Ops
 from visiowork.schem.build import theme
 
-from . import elk as K
 from . import flow as F
 from . import lanes as L
 from . import ports as P
@@ -74,14 +73,11 @@ def fixed_routes(sp: BlockSpec) -> bool:
 
 
 def route_engine(sp: BlockSpec, router: str = "") -> str:
-    """The router that draws the stored routes: `router` (the command line) before the spec's `router`; auto = elk when Node.js
-    and elkjs are there, else maze. "" when the routes are left to Visio."""
+    """The router that draws the stored routes: `router` (the command line) before the spec's `router`, else ports. "" when the
+    routes are left to Visio. Never chosen by what is installed: one spec builds one page on every machine."""
     if not fixed_routes(sp):
         return ""
-    want = router or sp.router or "auto"
-    if want == "auto":
-        return "elk" if K.available() else "maze"
-    return want
+    return router or sp.router or "ports"
 
 
 def _rgb(h: str) -> str:
@@ -195,10 +191,10 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
     another page is only drawn when it is in this set; the BkLink Shape Data is always written so the B-rule can warn).
     None = draw every link (the target is known to exist).
     `layers`: names of the layers the page already has (a second diagram on the same page): layer_add is skipped for those.
-    `router`: auto | elk | ports | maze for the stored routes (default: the spec's `router`, else auto). The Ops' `router` attribute
+    `router`: ports | maze for the stored routes (default: the spec's `router`, else ports). The Ops' `router` attribute
     names the one that drew them ("" when Visio routes)."""
-    if router and router not in ("auto", "elk", "ports", "maze"):
-        raise SpecError(f"router must be auto|elk|ports|maze, got {router!r}")
+    if router and router not in ("ports", "maze"):
+        raise SpecError(f"router must be ports|maze, got {router!r}")
     lay = place(sp)
     b = _B(sp, page, stencil, scope, offset, link_pages)
     b.lay = lay
@@ -439,8 +435,7 @@ def _routes(b: _B, sp: BlockSpec) -> dict:
             if other in blocks and any(o.id == other for o in sp.outside):
                 framed[i] = F.frame_route(b.rect[fid], b.rect[other], to_frame=e.dst == fid)
     b.engine = route_engine(sp, b.router)
-    out = None
-    if b.engine in ("elk", "ports"):
+    if b.engine == "ports":
         # the frame's own edges are drawn already: their end on the outside box is a port like any other, their track is taken
         pins, lines = [], []
         for i, pts in framed.items():
@@ -449,17 +444,8 @@ def _routes(b: _B, sp: BlockSpec) -> dict:
             box = b.rect[e.dst if e.src == fid else e.src]
             pins.append((e.dst if e.src == fid else e.src, "E" if abs(at[0] - box[0] - box[2]) < 1e-6 else "W", at[1], away[1]))
             lines += list(zip(pts, pts[1:]))
-        rank = None
-        if b.engine == "elk":
-            try:
-                rank = K.rank(blocks, edges)
-            except K.ElkError as err:
-                if (b.router or sp.router or "auto") != "auto":
-                    raise SpecError(str(err)) from None
-                b.engine = "maze"                     # auto: Node / elkjs missing or failing is not an error
-        if b.engine != "maze":
-            out = P.route_ports(page, blocks, edges, texts, rank, pins, lines)
-    if out is None:
+        out = P.route_ports(page, blocks, edges, texts, pins, lines)
+    else:
         out = R.route_all(page, blocks, edges, texts)
     out.update(framed)
     return out
@@ -497,7 +483,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         o.add("layer_assign", shape=c, layer=e.layer)
         if pts:
             o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(spots[i]), label_w=round(lsize[i][0] + 0.1, 4))
-        if pts and b.engine in ("elk", "ports"):
+        if pts and b.engine == "ports":
             _boundary_cps(b, sp, i, pts)
         if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:
             m = b.box(f"cdc.{e.src}.{e.dst}", "note", _cdc_rect(b.rect[e.src], b.rect[e.dst]), "CDC",

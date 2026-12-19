@@ -21,18 +21,14 @@ Windows 桌面版 Visio（透過 COM）＋ WSL。
 開檔時 Shapes 窗格會停駐 `visiowork.vssx`（以檔名引用，從圖檔所在資料夾找；產生器會在旁邊放一份，已有同名檔就不覆蓋）。
 圖檔單獨搬走時，用「其他圖形 ▸ 顯示文件樣板」打開文件 stencil，內容相同。
 
-### 選用：Node.js + elkjs（block diagram 的連線）
+### block diagram 的連線
 
-`layout: lanes` / `layout: flow` 的連線由 plugin 自己算並存進檔案（`routes: fixed`）。算法有三種（spec 的 `router:` 或 `block build --router`）：
+`layout: lanes` / `layout: flow` 的連線由 plugin 自己算並存進檔案（`routes: fixed`），純 Python。算法有兩種（spec 的 `router:` 或 `block build --router`，`build` 會印出用了哪一種）：
 
-- `maze`：每條線各自找路，端點落在邊上任何空位（幾條線可能擠在同一點）。純 Python。
-- `ports`：先替每條線的兩端各配一個自己的 port，同一邊的 port 平均分開（至少 0.1 in）、順序不製造交叉，直通的資料線維持同一高度，再在 port 之間找路。純 Python。
-- `elk`：同 `ports`，但 port 的順序取自 [elkjs](https://github.com/kieler/elkjs)（Eclipse Layout Kernel 的 layered 演算法）。需要 Node.js 與 elkjs。
-- `auto`（預設）：找得到 Node.js 與 elkjs 就用 `elk`，否則用 `maze`，不報錯。
+- `ports`（預設）：先替每條線的兩端各配一個自己的 port，同一邊的 port 平均分開（至少 0.1 in）、順序不製造交叉，直通的資料線維持同一高度，控制線不佔資料線用的左右邊，再在 port 之間找路。
+- `maze`：0.9 的算法，每條線各自找路，端點落在邊上任何空位（幾條線可能擠在同一點）。
 
-elkjs 不隨 repo 附帶（授權 EPL-2.0 OR GPL-3.0-or-later）；要用就在 plugin 根目錄執行一次 `npm install`（讀 `package.json` 的
-`optionalDependencies`，裝進 `node_modules/`，約 8 MB），或把 `VISIOWORK_ELKJS` 指到既有的 elkjs 資料夾（`NODE_PATH` 下的也會找到）；
-`VISIOWORK_NODE` 可指定 node 執行檔。方塊的位置永遠是 plugin 自己排的：ELK 只提供 port 的順序，不移動任何方塊。
+同一份 spec 在任何機器上畫出同一張圖：算法不看機器上裝了什麼。
 
 ## 測試
 
@@ -41,7 +37,6 @@ python3 -m pytest -m "not visio and not visio_ui"   # CI / 任何平台
 python3 -m pytest -m visio         # 需 Windows Visio，release 前本機執行
 ```
 
-elkjs 的測試在找不到 Node.js / elkjs 時自動 skip（CI 只裝 Python）：release 前在 `npm install` 過的機器上跑一次。
 `-m yosys` 測試需本機安裝 yosys；完整 visio 測試套件需要很長的 timeout（約 2 小時）。
 
 ## Testing hygiene

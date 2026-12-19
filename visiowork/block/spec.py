@@ -47,13 +47,11 @@ layout?:    small: grid | flow. flow = the positions come from the wiring, `cell
             col = the slot in its container, shared with child containers) and optionally `rowspan`; its box is as wide as
             its text. Edges get a stored orthogonal route that passes through no block (`routes: fixed`, the default here;
             `routes: visio` leaves routing to Visio).
-router?:    who draws the stored routes (`routes: fixed` only): auto (default) | elk | ports | maze.
+router?:    who draws the stored routes (`routes: fixed` only): ports (default) | maze. `block build --router` overrides it.
             maze  = every edge searches its own way and takes any free spot of a side (several edges can end on one spot);
             ports = every edge end gets its own port first, the ports of a side spread evenly (>= 0.1 in apart) in an order
                     that makes no crossing, a straight hop keeps one height, a control edge ends on the top / bottom of a
-                    block whose left / right carry data, then the search runs between the ports;
-            elk   = ports, with the order of the ports taken from elkjs (needs Node.js and the elkjs package, see README);
-            auto  = elk when Node.js and elkjs are found, else maze. `block build --router` overrides the spec.
+                    block whose left / right carry data, then the search runs between the ports.
 """
 from __future__ import annotations
 
@@ -80,7 +78,7 @@ MAX_CONTAINER_LEVELS = 5       # R14: container levels drawn on one large page (
 BANDS_DIRS = ("rows", "columns")
 LAYOUTS = ("grid", "lanes", "flow")
 ROUTES = ("visio", "fixed")
-ROUTERS = ("auto", "elk", "ports", "maze")
+ROUTERS = ("ports", "maze")
 STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "bus_weight", "arrow", "control_color", "control_pattern",
               "container_fills", "classes")
 LARGE_ONLY = ("bands_dir", "show_control", "layout", "lanes", "routes")
@@ -165,7 +163,7 @@ class BlockSpec:
     layout: str = "grid"
     lanes: list = field(default_factory=list)
     routes: str = ""              # "" = the layout's default (grid: visio, lanes: fixed)
-    router: str = ""              # "" = auto (elk when Node.js + elkjs are found, else maze); only with routes: fixed
+    router: str = ""              # "" = ports; only with routes: fixed
     show_id: bool = True
     style: dict = field(default_factory=dict)
     _nocell: list = field(default_factory=list)      # blocks written without a `cell`
@@ -341,7 +339,7 @@ def validate(sp: BlockSpec) -> BlockSpec:
     if sp.routes == "fixed" and sp.layout == "grid":
         raise SpecError("routes: fixed needs layout: lanes (large) or flow (small)")
     if sp.router and sp.router not in ROUTERS:
-        raise SpecError(f"router must be auto|elk|ports|maze, got {sp.router!r}")
+        raise SpecError(f"router must be ports|maze, got {sp.router!r}")
     if sp.router and (sp.routes or ("fixed" if sp.layout in ("lanes", "flow") else "visio")) != "fixed":
         raise SpecError("router needs routes: fixed (layout: lanes or flow): with routes: visio Visio draws the routes")
     if sp.layout != "flow" and sp._nocell:

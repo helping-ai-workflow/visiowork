@@ -716,10 +716,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--page", type=int, default=1)
     p.add_argument("--offset", default="0,0", metavar="DX,DY", help="shift the whole diagram by DX,DY inches (default 0,0)")
     p.add_argument("--scope", default="", help="write Shape Data Scope=NAME on every shape of this diagram (default: none)")
-    p.add_argument("--router", choices=("auto", "elk", "ports", "maze"), default=None,
-                   help="who draws the stored routes of a lanes / flow page (default: the spec's `router`, else auto = elk when "
-                        "Node.js and elkjs are found, else maze). ports: every edge its own evenly spread port; elk: ports in "
-                        "elkjs's order; maze: the edge-by-edge search")
+    p.add_argument("--router", choices=("ports", "maze"), default=None,
+                   help="who draws the stored routes of a lanes / flow page (default: the spec's `router`, else ports). ports: "
+                        "every edge end on its own port, spread along the block side; maze: the edge-by-edge search of 0.9")
     p.add_argument("--dry-run", action="store_true", help="simulate in memory, no COM")
 
     p = bl.add_parser("style", help="read a reference page's look (rounding, outline, font size, fills by use count, edge look) and print it "

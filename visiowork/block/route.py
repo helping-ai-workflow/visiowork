@@ -6,7 +6,7 @@ container title, a strip label) TEXT. An edge leaves and enters a block at right
 cheapest); a data edge prefers the sides that face its direction of flow (left / right), so a data path stays one horizontal line.
 Block bodies, grown by CLEAR, are never entered.
 
-This is the `maze` router. The `ports` / `elk` routers (ports.py) plan every end first and call `Router.route` with both ports
+This is the `maze` router. The `ports` router (ports.py) plans every end first and calls `Router.route` with both ports
 given; the search between them is the same."""
 from __future__ import annotations
 

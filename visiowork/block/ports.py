@@ -5,7 +5,7 @@ spot. Here the ends are planned first, side by side:
 * the side: two boxes in one column (their x ranges overlap) are joined top to bottom, every other pair left to right, out of the
   side that faces the other box. A control edge keeps off the sides the data path uses: it is one straight piece between two
   boxes level with each other, else it ends on the top / bottom (always so on a box with a data edge on its left / right);
-* the order along a side: a `rank` given from outside (elkjs: `elk.py`) where there is one, else the far end's position (an edge
+* the order along a side: by where each edge goes, the far end's position (an edge
   that goes up leaves above one that goes down);
 * the spot: a straight hop between two facing sides keeps one height on both (the data path stays one line: it goes through the
   middle of the side); the other ends are spread evenly over the room between those and the corners, MINC cells (0.1 in) apart
@@ -64,7 +64,7 @@ class Plan:
     """The ends of every edge on their sides, in order. `pins`: [(box id, side, coordinate along the side in inches, far
     coordinate)] an end that is already drawn there (an edge to the frame itself)."""
 
-    def __init__(self, blocks: dict, edges: list, rank=None, pins=(), texts=()) -> None:
+    def __init__(self, blocks: dict, edges: list, pins=(), texts=()) -> None:
         self.blocks = blocks
         self.texts = list(texts)
         self.edges = {e[0]: e for e in edges}
@@ -75,7 +75,6 @@ class Plan:
         self.order: dict = {}                   # (box id, side) -> [end] ascending along the side; end = (edge key, box id) | ("pin", n)
         self.pin: dict = {}
         self.far: dict = {}                     # end -> where its edge goes, along the side (the far box's centre)
-        self.rank = rank or {}
         groups: dict = {}
         self.data_lr = {b for k, src, dst, *rest in edges if (not rest or rest[0]) and sides(blocks[src], blocks[dst])[0] in "EW"
                         for b in (src, dst)}                  # boxes with a data edge on their left / right side
@@ -94,7 +93,6 @@ class Plan:
                 self.want[k] = self._clear_cell(a, z, vert, lo, hi)
                 self.face[k] = (lo + MINC, hi - MINC)
         self._control_sides(groups)
-        self.rank = {e: r for e, r in self.rank.items() if self.side.get(e, "E") in "EW"}      # a rank orders a left / right side
         for n, (bid, side, at, away) in enumerate(pins):
             end = ("pin", n)
             self.pin[end] = _c(at)
@@ -163,7 +161,6 @@ class Plan:
                         groups.setdefault((bid, to), []).append(e)
                         self.side[e] = to
                         self.far[e] = other[0] + other[2] / 2
-                        self.rank.pop(e, None)
                         self.want.pop(k, None)
                         self.face.pop(k, None)
                         break
@@ -215,11 +212,10 @@ class Plan:
         return self.index.get(end[0], -1) if end[0] != "pin" else -1
 
     def _sorted(self, ends: list) -> list:
-        """The ends of one side, ascending along it: by `rank` where an end has one; the others by where their edge goes, each put
-        before the first ranked end that goes farther. Ends that go to one height keep the straight one in their middle."""
-        rank, far = self.rank, self.far
-        out = sorted((e for e in ends if e in rank), key=lambda e: (rank[e], self._tie(e)))
-        rest = sorted((e for e in ends if e not in rank), key=lambda e: (far[e], self._tie(e)))
+        """The ends of one side, ascending along it: by where their edge goes (the far box's centre), as declared among equals.
+        Ends that go to one height keep the straight one in their middle."""
+        far = self.far
+        rest = sorted(ends, key=lambda e: (far[e], self._tie(e)))
         level: dict = {}
         for e in rest:
             level.setdefault(round(far[e], 4), []).append(e)
@@ -230,14 +226,7 @@ class Plan:
                 others = [e for e in grp if e != mid]
                 grp = others[:len(others) // 2] + [mid] + others[len(others) // 2:]
             rest += grp
-        for e in rest:
-            at = len(out)
-            for i, r in enumerate(out):
-                if r in rank and far[r] > far[e]:
-                    at = i
-                    break
-            out.insert(at, e)
-        return out
+        return rest
 
     def _prio_end(self, end) -> tuple:
         return (0,) if end[0] == "pin" else self._prio(end)
@@ -281,7 +270,6 @@ class Plan:
             groups.setdefault((bid, to), []).append(e)
             self.side[e] = to
             self.far[e] = other[0] + other[2] / 2
-            self.rank.pop(e, None)
             self.want.pop(k, None)
             self.face.pop(k, None)
 
@@ -349,9 +337,9 @@ class Plan:
         return out
 
 
-def assign(blocks: dict, edges: list, rank=None, pins=(), texts=()) -> dict:
+def assign(blocks: dict, edges: list, pins=(), texts=()) -> dict:
     """end (edge key, box id) -> (x, y) in inches of the edge's port on that box. edges: [(key, src id, dst id, is data)]."""
-    return {e: (round(cx * STEP, 4), round(cy * STEP, 4)) for e, (cx, cy, _) in Plan(blocks, edges, dict(rank or {}), pins, texts).cells().items()}
+    return {e: (round(cx * STEP, 4), round(cy * STEP, 4)) for e, (cx, cy, _) in Plan(blocks, edges, pins, texts).cells().items()}
 
 
 def _cross(p: list, q: list) -> int:
@@ -416,11 +404,10 @@ def _clashes(plan: Plan, routes: dict) -> list:
     return found
 
 
-def route_ports(page: tuple, blocks: dict, edges: list, texts=(), rank=None, pins=(), lines=()) -> dict:
-    """edges: [(key, src id, dst id, is data)] -> {key: [page points]}, every end on its own port (see the module docstring).
-    `rank`: {(edge key, box id): number} the order of the ends along their side, ascending with x / y."""
+def route_ports(page: tuple, blocks: dict, edges: list, texts=(), pins=(), lines=()) -> dict:
+    """edges: [(key, src id, dst id, is data)] -> {key: [page points]}, every end on its own port (see the module docstring)."""
     edges = [e for e in edges if e[1] != e[2]]
-    plan = Plan(blocks, edges, dict(rank or {}), pins, texts)
+    plan = Plan(blocks, edges, pins, texts)
     seq = _sequence(blocks, edges, plan)
     routes = _route(page, blocks, seq, texts, plan, lines)
     bad = _clashes(plan, routes)
