@@ -13,7 +13,7 @@ import math
 from visiowork import textw
 
 from .layout import LEGEND_H, LEGEND_W, PAGE_M, Layout, _finish
-from .spec import BlockSpec
+from .spec import BlockSpec, SpecError
 
 ROW_GAP = 0.5        # between block rows of one lane (a routing channel)
 LANE_PAD = 0.3       # above the first / below the last row of a lane (inside the lane's strip)
@@ -120,17 +120,37 @@ def place_lanes(sp: BlockSpec) -> Layout:
                     need = max(need, up(textw.text_w(e.label, float(sp.style.get("label_size") or LABEL_PT)) + 0.35))
         return need
 
+    def slot_map(cid) -> tuple:
+        """Slots of container `cid` (None: the page): {col: [child containers]}, in order. Occupants of one slot (child containers and
+        the container's own blocks) must use different lanes: they sit above one another on one vertical axis."""
+        sl: dict = {}
+        for ch in kids.get(cid, []):
+            sl.setdefault(ch.cell[1], []).append(ch)
+        for b in own.get(cid, []):
+            sl.setdefault(b.cell[1], [])
+        for k, cs in sl.items():
+            used = []
+            for ch in cs:
+                used.append((span[ch.id][0], span[ch.id][1], f"container {ch.id}"))
+            for b in own.get(cid, []):
+                if b.cell[1] == k:
+                    used.append((lane_ix[b.lane], lane_ix[b.lane], None))
+            for i, (a0, a1, an) in enumerate(used):
+                for b0, b1, bn in used[i + 1:]:
+                    if a0 <= b1 and b0 <= a1 and (an or bn):
+                        raise SpecError(f"{an or bn} shares column {k} of {cid or 'the page'} with "
+                                        f"{bn if an and bn else 'a block'} in the same lane")
+        return sorted(sl), sl
+
     def measure(c) -> float:
-        sl = {}
-        for ch in kids.get(c.id, []):
-            sl[ch.cell[1]] = ("c", ch, measure(ch))
-        for b in own.get(c.id, []):
-            k = b.cell[1]
-            sl[k] = ("b", None, max(sl[k][2] if k in sl else 0.0, bw[b.id]))
-        order = sorted(sl)
+        order, sl = slot_map(c.id)
+        sw = {}
+        for k in order:
+            w = max((measure(ch) for ch in sl[k]), default=0.0)
+            sw[k] = max([w] + [bw[b.id] for b in own.get(c.id, []) if b.cell[1] == k])
         gaps = [gap_after(c, a, b) for a, b in zip(order, order[1:])]
-        slots[c.id] = (order, sl, gaps)
-        inner = sum(sl[k][2] for k in order) + sum(gaps)
+        slots[c.id] = (order, sl, sw, gaps)
+        inner = sum(sw.values()) + sum(gaps)
         texts = [c.name] + [str(v) for v in c.lanes.values()]
         need = max(textw.text_w(t, title_pt) for t in texts) + 0.3
         width[c.id] = up(max(inner + 2 * PAD_X, need, 1.6))
@@ -139,21 +159,27 @@ def place_lanes(sp: BlockSpec) -> Layout:
     top: dict = {}
     strips = []
 
-    def put(c, x0: float) -> None:
+    def put(c, x0: float, w_all=None) -> None:
+        """Place container c at x0; `w_all`: the slot's width when it is wider than c (c stretches to it, its slots spread out)."""
         s, e = span[c.id]
         ty = lane_top[s] - top_stack[c.id]
+        order, sl, sw, gaps = slots[c.id]
+        extra = 0.0
+        if w_all is not None and w_all > width[c.id]:
+            extra = (w_all - width[c.id]) / (len(order) + 1) if order else 0.0
+            extra = math.floor(extra / 0.05 + 1e-9) * 0.05
+            width[c.id] = w_all
         top[c.id] = (round(x0, 4), round(ty, 4), width[c.id], round(lane_bot[e] + bot_stack[c.id] - ty, 4))
         for k, label in c.lanes.items():
             i = lane_ix[str(k)]
             sid = f"{c.id}.{k}"
             top[sid] = (round(x0 + 0.1, 4), lane_top[i], round(width[c.id] - 0.2, 4), round(lane_bot[i] - lane_top[i], 4))
             strips.append((sid, c.id, str(k), str(label or "")))
-        order, sl, gaps = slots[c.id]
-        x = x0 + PAD_X
+        x = x0 + PAD_X + extra
         for n, k in enumerate(order):
-            kind, ch, w = sl[k]
-            if kind == "c":
-                put(ch, x)
+            w = sw[k]
+            for ch in sl[k]:
+                put(ch, x, w)
             for b in own.get(c.id, []):
                 if b.cell[1] != k:
                     continue
@@ -161,13 +187,15 @@ def place_lanes(sp: BlockSpec) -> Layout:
                 by = lane_top[i] + LANE_PAD + (STRIP_T if labelled[i] else 0.0) + b.cell[0] * (row_h + ROW_GAP)
                 h = b.rowspan * row_h + (b.rowspan - 1) * ROW_GAP
                 top[b.id] = (round(x + (w - bw[b.id]) / 2, 4), round(by, 4), bw[b.id], round(h, 4))
-            x += w + (gaps[n] if n < len(gaps) else 0.0)
+            x += w + (gaps[n] if n < len(gaps) else 0.0) + extra
 
+    order0, sl0 = slot_map(None)
     x = PAGE_M
-    for c in kids.get(None, []):
-        measure(c)
-        put(c, x)
-        x += width[c.id] + TOP_GAP
+    for k in order0:
+        w = max(measure(ch) for ch in sl0[k])
+        for ch in sl0[k]:
+            put(ch, x, w)
+        x += w + TOP_GAP
     W = up(max(x - TOP_GAP + PAGE_M, LEGEND_W + 2 * PAGE_M))
     n_legend = max(len({b.cls for b in sp.blocks if b.cls} | {c.cls for c in sp.containers if c.cls}), 6)
     lh = up(0.45 + n_legend * 0.17)

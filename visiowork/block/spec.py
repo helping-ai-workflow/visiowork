@@ -28,7 +28,7 @@ edges:      [{from, to, label (1..20 chars), kind?: data|control (default data),
 domains?:   optional clock domains [{id, name, blocks: [block / outside ids]}]; a block is in at most one domain
 show_id?:   false = a block's text is its name (+ note) only, the id stays in Shape Data (default true: id line first)
 style?:     the look, read from a reference drawing with `block style` (every key optional):
-            {rounding: inches, line_color: "#rrggbb", line_weight: pt, font_size: pt, label_size: pt (edge labels), edge_weight: pt, arrow: Visio EndArrow,
+            {rounding: inches, line_color: "#rrggbb", line_weight: pt, font_size: pt, label_size: pt (edge labels), edge_weight: pt (bus_weight: pt, default twice that), arrow: Visio EndArrow,
              control_color: "#rrggbb", control_pattern: Visio LinePattern, container_fills: ["#rrggbb" per nesting depth],
              classes: {name: {fill: "#rrggbb", label?: legend text}}}
             a block / container takes `class: name` (its fill; the legend lists the classes used instead of the roles).
@@ -66,7 +66,7 @@ MAX_CONTAINER_LEVELS = 5       # R14: container levels drawn on one large page (
 BANDS_DIRS = ("rows", "columns")
 LAYOUTS = ("grid", "lanes")
 ROUTES = ("visio", "fixed")
-STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "arrow", "control_color", "control_pattern",
+STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "bus_weight", "arrow", "control_color", "control_pattern",
               "container_fills", "classes")
 LARGE_ONLY = ("bands_dir", "show_control", "layout", "lanes", "routes")
 
@@ -247,7 +247,7 @@ def _validate_style(sp: BlockSpec) -> None:
     for k in st:
         if k not in STYLE_KEYS:
             raise SpecError(f"style: unknown key {k!r} (known: {', '.join(STYLE_KEYS)})")
-    for k in ("rounding", "line_weight", "font_size", "label_size", "edge_weight"):
+    for k in ("rounding", "line_weight", "font_size", "label_size", "edge_weight", "bus_weight"):
         v = st.get(k)
         if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0):
             raise SpecError(f"style.{k} must be a non-negative number, got {v!r}")
@@ -390,9 +390,7 @@ def validate(sp: BlockSpec) -> BlockSpec:
         if lanes_on:
             if c.cell[0] != 0:
                 raise SpecError(f"container {c.id}: in layout: lanes a container is a column, cell = [0, col]")
-            taken = [b.id for b in sp.blocks if b.parent == c.parent and b.cell[1] == c.cell[1]] if c.parent else []
-            if taken:
-                raise SpecError(f"container {c.id} and block {taken[0]} share column {c.cell[1]} of {c.parent}")
+            continue                      # a slot may hold several things in different lanes: the layout checks they do not meet
         key = (c.parent if c.parent else f"band:{c.band}", c.cell)
         if key in seen_cells:
             raise SpecError(f"{seen_cells[key]} and container {c.id} share cell {list(c.cell)}")

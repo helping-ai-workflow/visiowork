@@ -11,8 +11,8 @@ import heapq
 
 STEP = 0.05
 CLEAR = 3            # cells kept free around a block (0.15 in): the stub an edge leaves / enters by
-BEND, CROSS, OVER, NEAR, TEXT = 14, 6, 80, 5, 4
-SIDE, OFF = 40, 1.5  # a data edge on a side that does not face its flow; cells off the middle of the side
+BEND, CROSS, OVER, NEAR, TEXT = 14, 6, 80, 5, 20
+SIDE, CTL_SIDE, OFF = 40, 25, 1.5  # a data edge on a side that does not face its flow; cells off the middle of the side
 DIRS = ((1, 0), (0, 1), (-1, 0), (0, -1))     # E, N, W, S
 
 
@@ -46,7 +46,10 @@ class Router:
             lo, hi = (y0, y1) if horiz else (x0, x1)
             mid = (lo + hi) / 2
             want = (dx == flow_dx) if out else (dx == -flow_dx)          # travel direction on leaving; the side entered is opposite
-            side = 0 if (not data or flow_dx == 0 or (horiz and want)) else SIDE
+            if data:
+                side = 0 if (flow_dx == 0 or (horiz and want)) else SIDE
+            else:               # a control edge keeps off the sides the data path uses: it leaves / enters at the top or bottom
+                side = CTL_SIDE if horiz else 0
             for t in range(lo + 2, hi - 1):
                 px, py = ((x1 if dx > 0 else x0), t) if horiz else (t, (y1 if dy > 0 else y0))
                 cx, cy = px + dx * CLEAR, py + dy * CLEAR
@@ -175,26 +178,36 @@ def route_all(page: tuple, blocks: dict, edges: list, texts=()) -> dict:
     return out
 
 
-def label_spot(pts: list, w: float, h: float, blocks: list, taken: list) -> tuple:
-    """Centre of a w x h label beside the route: above a horizontal piece, right of a vertical one, on the longest piece where the
-    label overlaps no block and no label placed before; else the middle of the longest piece."""
+def _seg_hits(a, b, r) -> bool:
+    """Does the axis-parallel segment a-b enter rect r = (x, y, w, h)?"""
+    x0, y0, x1, y1 = r[0], r[1], r[0] + r[2], r[1] + r[3]
+    return min(a[0], b[0]) < x1 and max(a[0], b[0]) > x0 and min(a[1], b[1]) < y1 and max(a[1], b[1]) > y0
+
+
+def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=()) -> tuple:
+    """Centre of a w x h label beside the route: above / below a horizontal piece, right / left of a vertical one, on the longest
+    piece where the label overlaps no block, no label placed before and no edge (`wires`: every route's pieces); else the spot with
+    the fewest of those."""
     segs = sorted(zip(pts, pts[1:]), key=lambda s: -(abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1])))
 
-    def clash(r):
-        return any(r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3] for b in list(blocks) + taken)
-    cands = []
+    def clashes(r) -> int:
+        n = sum(1 for b in list(blocks) + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
+        return 3 * n + sum(1 for a, b in wires if _seg_hits(a, b, r))
+    best = None
     for (ax, ay), (bx, by) in segs:
-        for f in (0.5, 0.3, 0.7, 0.15, 0.85):
+        length = abs(ax - bx) + abs(ay - by)
+        horiz = abs(ay - by) < 1e-9
+        if length < (w if horiz else h) * 0.6 and best is not None:
+            continue                               # too short a piece to carry the label
+        for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9):
             mx, my = ax + (bx - ax) * f, ay + (by - ay) * f
-            if abs(ay - by) < 1e-9:
-                cands += [(mx, my + h / 2 + 0.04), (mx, my - h / 2 - 0.04)]
-            else:
-                cands += [(mx + w / 2 + 0.06, my), (mx - w / 2 - 0.06, my)]
-    for cx, cy in cands:
-        r = (cx - w / 2, cy - h / 2, w, h)
-        if not clash(r):
-            taken.append(r)
-            return (round(cx, 4), round(cy, 4))
-    cx, cy = cands[0]
-    taken.append((cx - w / 2, cy - h / 2, w, h))
-    return (round(cx, 4), round(cy, 4))
+            for cx, cy in (((mx, my + h / 2 + 0.03), (mx, my - h / 2 - 0.03)) if horiz else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
+                r = (cx - w / 2, cy - h / 2, w, h)
+                n = clashes(r)
+                if n == 0:
+                    taken.append(r)
+                    return (round(cx, 4), round(cy, 4))
+                if best is None or n < best[0]:
+                    best = (n, cx, cy, r)
+    taken.append(best[3])
+    return (round(best[1], 4), round(best[2], 4))

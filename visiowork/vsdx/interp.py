@@ -448,7 +448,7 @@ class Backend:
         _, c = self.shape(op["shape"])
         if not hasattr(self.doc, "fixed_routes"):
             self.doc.fixed_routes = {}
-        self.doc.fixed_routes[c] = ([tuple(p) for p in op["points"]], tuple(op["label_at"]) if op.get("label_at") else None)
+        self.doc.fixed_routes[c] = ([tuple(p) for p in op["points"]], tuple(op["label_at"]) if op.get("label_at") else None, op.get("label_w"))
 
     def apply_line(self, c, op) -> None:
         if "line_weight_pt" in op:

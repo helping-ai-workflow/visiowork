@@ -47,7 +47,7 @@ class Look:
         self.font = f"{_num(float(st['font_size']))} pt" if st.get("font_size") else FONT
         self.label_pt = float(st.get("label_size") or L.LABEL_PT)
         self.thin = float(st.get("edge_weight") or THIN_PT)
-        self.bus = 2 * self.thin if st.get("edge_weight") else BUS_PT
+        self.bus = float(st.get("bus_weight") or (2 * self.thin if st.get("edge_weight") else BUS_PT))
         self.arrow = int(st.get("arrow", ARROW))
         self.ctl_rgb = st.get("control_color") or CONTROL_RGB
         self.ctl_pat = int(st.get("control_pattern", 2))
@@ -254,7 +254,7 @@ def _structure(b: _B, sp: BlockSpec) -> None:
         r0 = min(rows + [main])                  # layout.py: the top row of the frame is r0; row 1 is the main data row
         ymain = fy + fh - TITLE - MARGIN - BLOCK_H / 2 + (r0 - 1) * (BLOCK_H + GAP)
         b.ref[fid] = b.box(fid, "frame", b.rect[fid], sp.frame["name"],
-                           _box_cells(FILL["frame"], OUTLINE, halign="0", valign="0", size="10 pt", margin=0.1), "frame",
+                           _box_cells(FILL["frame"], b.look.outline(), 1, b.look.w(), halign="0", valign="0", size="10 pt", margin=0.1), "frame",
                            {"BkGrid": grid_text(MARGIN, ymain - fy, BLOCK_W + GAP, BLOCK_H + GAP)})
     par = {c.id: c.parent for c in sp.containers}
 
@@ -325,7 +325,8 @@ def _domains(b: _B, sp: BlockSpec) -> None:
 
 
 def _outside(b: _B, ob) -> None:
-    b.ref[ob.id] = b.box(ob.id, "outside", b.rect[ob.id], f"{ob.id}\n{ob.name}", _box_cells(FILL[ob.role], OUTLINE), ob.role,
+    b.ref[ob.id] = b.box(ob.id, "outside", b.rect[ob.id], f"{ob.id}\n{ob.name}" if b.sp.show_id else ob.name,
+                         _box_cells(FILL[ob.role], b.look.outline(), 1, b.look.w(), b.look.font), ob.role,
                          {"BkName": enc_text(ob.name)})
 
 
@@ -388,6 +389,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     fcp = _frame_cps(b, sp)
     routes = _routes(b, sp)
     obstacles = [b.rect[blk.id] for blk in sp.blocks]
+    wires = [seg for pts in routes.values() for seg in zip(pts, pts[1:])]
     labels: list = []
     for i, e in enumerate(sp.edges):
         ctl = e.flow == "control"
@@ -412,7 +414,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         o.add("layer_assign", shape=c, layer=e.layer)
         if pts:
             tw, th = textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1)
-            o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(R.label_spot(pts, tw, th, obstacles, labels)))
+            o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(R.label_spot(pts, tw, th, obstacles, labels, wires)), label_w=round(tw + 0.1, 4))
         if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:
             m = b.box(f"cdc.{e.src}.{e.dst}", "note", _cdc_rect(b.rect[e.src], b.rect[e.dst]), "CDC",
                       {**_box_cells("#ffffff", "#c00000", 1, 0.75, "7 pt", color="#c00000", margin=0.01)}, layer=e.layer)

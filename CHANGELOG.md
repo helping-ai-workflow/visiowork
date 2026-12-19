@@ -1,6 +1,24 @@
 # Changelog
 
 
+## [0.8.0] - 2026-12-19
+
+### Added
+- **`layout: lanes`** (large block diagram): columns are the hierarchy, rows are the lanes. `lanes:` declares global rows, top to bottom; every lane sits at one height across the whole page, so a data path whose blocks are in one lane row is one straight horizontal line through every container it crosses. A container is a column (`cell: [0, col]`) that spans the lanes its blocks use, and draws its own strip of a lane (the lane's fill, a label) with `lanes: {lane: label}`; a block takes `lane:`, `cell: [row, col]` and `rowspan`. The blocks of one slot sit on one vertical axis in every lane; two things may share a slot when they use different lanes. A block is as wide as its text, so no text wraps.
+- **Stored routes: `routes: fixed`** (the default with `layout: lanes`, `--via vsdx`). Every edge between two blocks gets an orthogonal route on a 0.05 in grid that enters no block: a maze search per edge, data edges first and short before long, a bend, a crossing, a shared track and a crossed title each at a cost; a data edge leaves and enters on the sides that face its flow, a control edge at the top or bottom. Each end is glued to its own connection point on the route's end, the route is the connector's Geometry (`ConFixedCode` 2), and the label is placed beside its own wire, off every block, label and other edge. New op `route`. `routes: visio` and `--via com` leave routing to Visio as before.
+- **`style:`**: the look of a page, instead of the plugin's own: `rounding`, `line_color`, `line_weight`, `font_size`, `label_size`, `edge_weight`, `bus_weight`, `arrow`, `control_color`, `control_pattern`, `container_fills` (by nesting depth) and `classes` (`name: {fill, label}`). A block / container takes `class:`; the legend lists the classes used. Shape Data `BkClass` / `BkFill` record the declared fill: B011 checks a shape against it, B006 expects the class in the legend.
+- **`block style --doc REF --page N`**: reads a reference page's look (rounding, outline, font size, edge look, fills by use with example texts) and prints it as a `style:` block. A team's own drawing is the standard for a new page beside it.
+- **`show_id: false`**: a block's text is its name (+ note); the id stays in Shape Data (`BkShowId` 0).
+- Containers take `class:` and `dashed: true`.
+- The preview draws a block edge's arrow head, and its label where a stored route places it.
+
+### Changed
+- The drawing-block-diagram skill: on a large page drawn from design documents, the control wires come from each module's critical-interface section and the integration wiring lists, listed before drafting; a reference drawing of the user's sets the look and the arrangement, and the result is compared with it by numbers.
+- The edit commands refuse a page built with `layout: lanes` or a `style` (they draw the plugin's own look and grid): change the spec and build again.
+
+### Migration
+- None: a spec without the new keys builds as before.
+
 ## [0.7.0] - 2026-12-18
 
 ### Added

@@ -813,6 +813,9 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
             set_cell(r, n, float(v))
         for n, v in (("TxtPinX", lx), ("TxtPinY", ly)):
             set_cell(s, n, float(v), "Inh")
+        if len(fixed) > 2 and fixed[2]:          # wide enough for the label on one line
+            set_cell(s, "TxtWidth", float(fixed[2]), "Inh")
+            set_cell(s, "TxtLocPinX", float(fixed[2]) / 2, "Inh")
     stats.written += 1
 
 
