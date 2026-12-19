@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.10.0] - 2026-12-19
+
+### Added
+- **`router:` for the stored routes** (`routes: fixed`; spec key, and `block build --router`): `auto` (default) | `elk` | `ports` | `maze`. The build prints the router that drew the page.
+  - `ports` (pure Python): every edge end gets its own port before any edge is routed. Two boxes in one column are joined top to bottom, every other pair left to right; the ports of one side follow the order of where their edges go and are spread evenly, at least 0.1 in apart and 0.1 in off the corners; a straight hop between two facing sides keeps one height on both and goes through the middle of the side (or the nearest spot from where it crosses no container title / strip label); a second edge between the same two sides runs straight beside it. A side that cannot hold its ends that way gives the least important one (control before data, the longest first) to the top or bottom side: a box is never resized. A port never sits under a gated block's condition tag. Two edges of one side whose routes cross change places, or are routed in the other order, until none does.
+  - `elk`: `ports`, with the order of the ports of a side taken from elkjs 0.12.2 (ELK layered, interactive strategies fed with our coordinates, layer sweep with `semiInteractive`). Needs Node.js and the elkjs package, which is NOT in the repository: `npm install` in the plugin directory (`optionalDependencies` in `package.json`), or `VISIOWORK_ELKJS`; `VISIOWORK_NODE` names the node binary.
+  - `auto`: `elk` when Node.js and elkjs are found, else `maze`, without a message. A failing elkjs run falls back the same way; `router: elk` asked for by name and not available is an error that says what to install.
+- **A point where a route crosses an outline** (`ports` / `elk`): the frame / container gets a connection point `x<edge>_<n>` on its outline where an edge crosses it. The route's own geometry is unchanged.
+
+### Changed
+- **A long route carries its label at the sink end** (every router): on a route longer than 6 in the whole label lies within 1.5 in of the arrow head, beside a horizontal piece where there is one. A reader at a block sees what arrives there; before, the label sat on the longest piece, which on a long wire is far from both ends. One label per wire: a connector has one text. Shorter routes keep the label on their longest piece. A label is never farther than 0.3 in from its own wire.
+- The box positions are the plugin's own in every router. ELK does not route around boxes that stay put: fed with our positions it keeps every row (y) exactly but moves columns by inches (0.4 to 2.0 in on the test pages) and gives a box wired to another box of its column a column of its own, so its routes and label spots belong to another picture. Only its port order is used.
+
+### Fixed
+- **Edges no longer bunch on one spot of a block side** with `ports` / `elk` (the `maze` router put ends 0.05 in apart and bent the data path around them).
+
+### Migration
+- None for existing specs: without Node.js and elkjs a page is drawn exactly as in 0.9.0 (`maze`), apart from the label of a route longer than 6 in. With them the default becomes `elk`: pin `router: maze` in a spec whose routes must not change, or `router: ports` for the same result on every machine.
+- `package.json` gains `optionalDependencies` (elkjs). Nothing is installed unless `npm install` is run.
+
 
 ## [0.9.0] - 2026-12-19
 

@@ -4,7 +4,10 @@ A maze search (A*) per edge, shortest first: a step costs 1, a bend BEND, crossi
 edge OVER (so two edges share a track only when nothing else is possible), running right beside one NEAR, crossing text (a
 container title, a strip label) TEXT. An edge leaves and enters a block at right angles, anywhere along a side (the middle is
 cheapest); a data edge prefers the sides that face its direction of flow (left / right), so a data path stays one horizontal line.
-Block bodies, grown by CLEAR, are never entered."""
+Block bodies, grown by CLEAR, are never entered.
+
+This is the `maze` router. The `ports` / `elk` routers (ports.py) plan every end first and call `Router.route` with both ports
+given; the search between them is the same."""
 from __future__ import annotations
 
 import heapq
@@ -62,14 +65,24 @@ class Router:
                 res.append((cx, cy, d if out else (d + 2) % 4, cost, (px, py)))
         return res
 
-    def route(self, src: str, dst: str, data: bool = True) -> list:
-        """Page points src -> dst, or [] when no path exists."""
+    def _port(self, port, out: bool) -> list:
+        """The one way out of / into a block through a given port: (perimeter cell x, y, side index into DIRS)."""
+        px, py, s = port
+        dx, dy = DIRS[s]
+        cx, cy = px + dx * CLEAR, py + dy * CLEAR
+        if not (0 <= cx < self.W and 0 <= cy < self.H) or self.hard[cy * self.W + cx]:
+            return []
+        return [(cx, cy, s if out else (s + 2) % 4, 0, (px, py))]
+
+    def route(self, src: str, dst: str, data: bool = True, a_port=None, z_port=None) -> list:
+        """Page points src -> dst, or [] when no path exists. `a_port` / `z_port`: the end is given (perimeter cell x, y, side index
+        into DIRS = the side's outward direction) instead of chosen along the way."""
         a, z = self.blocks[src], self.blocks[dst]
         acx, zcx = (a[0] + a[2]) / 2, (z[0] + z[2]) / 2
         flow = 0 if (a[0] < z[2] and z[0] < a[2]) else (1 if zcx > acx else -1)       # overlapping in x: a vertical hop
-        starts = self._ports(a, flow, data, True)
+        starts = self._port(a_port, True) if a_port else self._ports(a, flow, data, True)
         goals: dict = {}
-        for cx, cy, d, cost, p in self._ports(z, flow, data, False):
+        for cx, cy, d, cost, p in (self._port(z_port, False) if z_port else self._ports(z, flow, data, False)):
             k = (cy * self.W + cx) * 4 + d
             if k not in goals or cost < goals[k][0]:
                 goals[k] = (cost, p)
@@ -184,16 +197,63 @@ def _seg_hits(a, b, r) -> bool:
     return min(a[0], b[0]) < x1 and max(a[0], b[0]) > x0 and min(a[1], b[1]) < y1 and max(a[1], b[1]) > y0
 
 
+LONG = 6.0           # a route longer than this (inches) carries its label at the sink end ...
+HEAD = 1.5           # ... no part of the label farther than this from the arrow head (straight-line distance)
+LABEL_OFF = 0.03     # label <-> its wire (a label is never farther than 0.3 in from its own wire)
+
+
+def route_len(pts: list) -> float:
+    return sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(pts, pts[1:]))
+
+
+def _head_spots(pts: list, w: float, h: float):
+    """Label centres beside the last pieces of a route, walking back from the arrow head, the whole label within HEAD of the head."""
+    hx, hy = pts[-1]
+    back = list(zip(pts, pts[1:]))[::-1]
+    flat = [s for s in back if abs(s[0][1] - s[1][1]) < 1e-9]
+    for (ax, ay), (bx, by) in flat + [s for s in back if s not in flat]:       # text lies along a horizontal piece: those first
+        horiz = abs(ay - by) < 1e-9
+        size = abs(ax - bx) + abs(ay - by)
+        along = w if horiz else h
+        k = 0
+        while True:
+            d = 0.1 + along / 2 + 0.1 * k              # centre <-> the piece's head-side end, along the piece
+            k += 1
+            if d + along / 2 > size + 1e-9:
+                break
+            mx = bx + (ax - bx) / size * d
+            my = by + (ay - by) / size * d
+            spots = (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if horiz
+                     else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my)))
+            for cx, cy in spots:
+                far = ((abs(cx - hx) + w / 2) ** 2 + (abs(cy - hy) + h / 2) ** 2) ** 0.5      # the label's farthest corner
+                if far <= HEAD:
+                    yield cx, cy
+
+
 def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=()) -> tuple:
-    """Centre of a w x h label beside the route: above / below a horizontal piece, right / left of a vertical one, on the longest
-    piece where the label overlaps no block, no label placed before and no edge (`wires`: every route's pieces); else the spot with
-    the fewest of those."""
+    """Centre of a w x h label beside the route: above / below a horizontal piece, right / left of a vertical one, where the label
+    overlaps no block, no label placed before and no edge (`wires`: every route's pieces); else the spot with the fewest of those.
+    A route up to LONG: on its longest piece. A longer one: at the sink end, the whole label within HEAD of the arrow head, so a
+    reader at the block sees what arrives there (one label per wire: a connector has one text, and that text is its BkLabel)."""
     segs = sorted(zip(pts, pts[1:]), key=lambda s: -(abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1])))
 
     def clashes(r) -> int:
         n = sum(1 for b in list(blocks) + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
         return 3 * n + sum(1 for a, b in wires if _seg_hits(a, b, r))
     best = None
+    if route_len(pts) > LONG:
+        for cx, cy in _head_spots(pts, w, h):
+            r = (cx - w / 2, cy - h / 2, w, h)
+            n = clashes(r)
+            if n == 0:
+                taken.append(r)
+                return (round(cx, 4), round(cy, 4))
+            if best is None or n < best[0]:
+                best = (n, cx, cy, r)
+        if best is not None:
+            taken.append(best[3])
+            return (round(best[1], 4), round(best[2], 4))
     for (ax, ay), (bx, by) in segs:
         length = abs(ax - bx) + abs(ay - by)
         horiz = abs(ay - by) < 1e-9
@@ -201,7 +261,7 @@ def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=(
             continue                               # too short a piece to carry the label
         for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9):
             mx, my = ax + (bx - ax) * f, ay + (by - ay) * f
-            for cx, cy in (((mx, my + h / 2 + 0.03), (mx, my - h / 2 - 0.03)) if horiz else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
+            for cx, cy in (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if horiz else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
                 r = (cx - w / 2, cy - h / 2, w, h)
                 n = clashes(r)
                 if n == 0:

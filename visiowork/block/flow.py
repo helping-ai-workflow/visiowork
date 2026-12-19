@@ -9,7 +9,8 @@ What a reader needs from one module's inside, and what this layout does about it
 * a neighbour stands at the height of its peer       -> an outside box is placed level with the blocks it is wired to (inputs on the
   left, outputs on the right), so its wire is one straight piece; boxes wired to the frame only fill the remaining room;
 * no text wraps                                       -> a column is as wide as its widest text, a gap as wide as the labels it carries.
-The wires are then routed by `route.py` (`routes: fixed`). Everything lands on a 0.1 in grid.
+The wires are then routed (`routes: fixed`; `router`: ports.py / elk.py give every end its own port, route.py searches the way).
+Everything lands on a 0.1 in grid.
 """
 from __future__ import annotations
 
