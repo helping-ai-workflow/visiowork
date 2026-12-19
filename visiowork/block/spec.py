@@ -47,6 +47,11 @@ layout?:    small: grid | flow. flow = the positions come from the wiring, `cell
             col = the slot in its container, shared with child containers) and optionally `rowspan`; its box is as wide as
             its text. Edges get a stored orthogonal route that passes through no block (`routes: fixed`, the default here;
             `routes: visio` leaves routing to Visio).
+router?:    who draws the stored routes (`routes: fixed` only): ports (default) | maze. `block build --router` overrides it.
+            maze  = every edge searches its own way and takes any free spot of a side (several edges can end on one spot);
+            ports = every edge end gets its own port first, the ports of a side spread evenly (>= 0.1 in apart) in an order
+                    that makes no crossing, a straight hop keeps one height, a control edge ends on the top / bottom of a
+                    block whose left / right carry data, then the search runs between the ports.
 """
 from __future__ import annotations
 
@@ -73,6 +78,7 @@ MAX_CONTAINER_LEVELS = 5       # R14: container levels drawn on one large page (
 BANDS_DIRS = ("rows", "columns")
 LAYOUTS = ("grid", "lanes", "flow")
 ROUTES = ("visio", "fixed")
+ROUTERS = ("ports", "maze")
 STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "bus_weight", "arrow", "control_color", "control_pattern",
               "container_fills", "classes")
 LARGE_ONLY = ("bands_dir", "show_control", "layout", "lanes", "routes")
@@ -157,6 +163,7 @@ class BlockSpec:
     layout: str = "grid"
     lanes: list = field(default_factory=list)
     routes: str = ""              # "" = the layout's default (grid: visio, lanes: fixed)
+    router: str = ""              # "" = ports; only with routes: fixed
     show_id: bool = True
     style: dict = field(default_factory=dict)
     _nocell: list = field(default_factory=list)      # blocks written without a `cell`
@@ -201,6 +208,7 @@ def from_dict(d: dict) -> BlockSpec:
     sp._given = tuple(k for k in LARGE_ONLY if k in d)
     sp.layout = str(d.get("layout") or "grid")
     sp.routes = str(d.get("routes") or "")
+    sp.router = str(d.get("router") or "")
     sp.show_id = d.get("show_id", True)
     sp._nocell = [str(b.get("id")) for b in _seq(d, "blocks") if isinstance(b, dict) and "cell" not in b]
     sp.style = d.get("style") or {}
@@ -330,6 +338,10 @@ def validate(sp: BlockSpec) -> BlockSpec:
         raise SpecError(f"routes must be visio|fixed, got {sp.routes!r}")
     if sp.routes == "fixed" and sp.layout == "grid":
         raise SpecError("routes: fixed needs layout: lanes (large) or flow (small)")
+    if sp.router and sp.router not in ROUTERS:
+        raise SpecError(f"router must be ports|maze, got {sp.router!r}")
+    if sp.router and (sp.routes or ("fixed" if sp.layout in ("lanes", "flow") else "visio")) != "fixed":
+        raise SpecError("router needs routes: fixed (layout: lanes or flow): with routes: visio Visio draws the routes")
     if sp.layout != "flow" and sp._nocell:
         raise SpecError(f"block {sp._nocell[0]}: missing 'cell' (only layout: flow places blocks by itself)")
     if sp.layout == "flow" and len(sp._nocell) != len(sp.blocks):

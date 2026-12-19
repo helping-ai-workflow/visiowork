@@ -1,6 +1,6 @@
 {
   "name": "visiowork",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Digital IC Visio figures: editable logic schematics and timing waveforms with a maintained stencil and mechanical lint",
   "pi": {
     "skills": ["./skills"]

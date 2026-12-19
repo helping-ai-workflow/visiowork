@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.10.0] - 2026-12-19
+
+### Added
+- **`router:` for the stored routes** (`routes: fixed`; spec key, and `block build --router`): `ports` (default) | `maze`. The build prints the router that drew the page. Pure Python; one spec builds one page on every machine.
+  - `ports`: every edge end gets its own port before any edge is routed. Two boxes in one column are joined top to bottom, every other pair left to right; the ports of one side follow the order of where their edges go and are spread evenly, at least 0.1 in apart and 0.1 in off the corners; a straight hop between two facing sides keeps one height on both and goes through the middle of the side (or the nearest spot from where it crosses no container title / strip label); a second edge between the same two sides runs straight beside it. A side that cannot hold its ends that way gives the least important one (control before data, the longest first) to the top or bottom side: a box is never resized. A port never sits under a gated block's condition tag, nor under a strip label or container title that lies within 0.6 in in front of its side. A control edge keeps off the sides the data path uses: on a box with a data edge on its left / right side it ends on the top or bottom unless both are full; between two boxes level with each other and nothing between them it is one straight piece; else it leaves and enters at the top or bottom, or takes the one-bend way out of the side of a box that has no data edge there. Two edges of one side whose routes cross change places, or are routed in the other order, until none does. The maze search then runs between the given ports.
+  - `maze`: the router of 0.9 (every edge searches its own way and takes any free spot of a side).
+- **A point where a route crosses an outline** (`ports`): the frame / container gets a connection point `x<edge>_<n>` on its outline where an edge crosses it. The route's own geometry is unchanged.
+
+### Changed
+- **`ports` is the default router.** Edges no longer bunch on one spot of a block side (`maze` put ends 0.05 in apart and bent the data path around them).
+- **A long route carries its label at the sink end** (both routers): on a route longer than 6 in the whole label lies within 1.5 in of the arrow head, beside a horizontal piece where there is one. A reader at a block sees what arrives there; before, the label sat on the longest piece, which on a long wire is far from both ends. One label per wire: a connector has one text. Shorter routes keep the label on their longest piece. A label is never farther than 0.3 in from its own wire.
+- **An edge label never lies on a block, a container title, a strip label or another label** (both routers) while its route has a spot clear of them; among the clear spots, one no edge crosses. Before, a block counted like three crossed wires, so in a crowded channel the label could land on a block's own text. A long route whose head has no clear spot takes the nearest clear one further back. Two labels that would still overlap are placed together: of two short edges side by side one label goes left of the pair and one right, or they are staggered along their wires, each beside its own wire.
+- **`check` D011 reports an edge label that lies on a block** (error). No rule saw it before: D004 judges schematic texts, D011 judged label against label only.
+- The title rectangle a route keeps off is as wide as the title is drawn (`style.font_size` above 10 pt made it wider than the rectangle).
+
+### Decision record
+- ELK's layered algorithm (elkjs 0.12.2) was evaluated as the engine for ports, routes and labels. It cannot keep given box positions (fed with ours it moved columns by 0.4 to 12.7 in on the test pages), and its port order gave the same routes as the plugin's own port assignment on every test page, so no dependency was added: the plugin stays pure Python.
+
+### Migration
+- A lanes / flow page is drawn by `ports` from now on, so its routes and label spots differ from 0.9. Set `router: maze` (or `--router maze`) to keep the 0.9 routes; with `maze` only the label of a route longer than 6 in and a label that lay on a block or text move, and on a page with `style.font_size` above 10 pt a route may go round a container title it ran through.
+- Nothing to install.
 
 ## [0.9.1] - 2026-12-19
 

@@ -16,6 +16,7 @@ from visiowork.schem.build import theme
 
 from . import flow as F
 from . import lanes as L
+from . import ports as P
 from . import route as R
 from .layout import BAND_LABEL_H, BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, MARGIN, TITLE, Layout, place
 from .spec import BlockSpec, SpecError
@@ -69,6 +70,14 @@ class Look:
 
 def fixed_routes(sp: BlockSpec) -> bool:
     return (sp.routes or ("fixed" if sp.layout in ("lanes", "flow") else "visio")) == "fixed"
+
+
+def route_engine(sp: BlockSpec, router: str = "") -> str:
+    """The router that draws the stored routes: `router` (the command line) before the spec's `router`, else ports. "" when the
+    routes are left to Visio. Never chosen by what is installed: one spec builds one page on every machine."""
+    if not fixed_routes(sp):
+        return ""
+    return router or sp.router or "ports"
 
 
 def _rgb(h: str) -> str:
@@ -151,6 +160,9 @@ class _B:
         self.lay = None
         self.look = Look(sp)
         self.routed = True           # False: leave every route to Visio (the COM path)
+        self.router = ""             # router asked for on the command line (overrides the spec's)
+        self.engine = ""             # the router that drew the routes
+        self.texts: list = []        # text_rects of the page (set with the routes)
 
     def box(self, bid, kind, rect, text="", cells=None, role=None, extra=None, diagram=True, layer=None) -> str:
         x, y, w, h = rect
@@ -174,15 +186,20 @@ class _B:
 
 
 def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str = "", offset: tuple = (0.0, 0.0),
-              link_pages=None, layers=(), routed: bool = True) -> Ops:
+              link_pages=None, layers=(), routed: bool = True, router: str = "") -> Ops:
     """`link_pages`: names of the pages a block `link` may point to (the hyperlink op fails on a missing page, so a link to
     another page is only drawn when it is in this set; the BkLink Shape Data is always written so the B-rule can warn).
     None = draw every link (the target is known to exist).
-    `layers`: names of the layers the page already has (a second diagram on the same page): layer_add is skipped for those."""
+    `layers`: names of the layers the page already has (a second diagram on the same page): layer_add is skipped for those.
+    `router`: ports | maze for the stored routes (default: the spec's `router`, else ports). The Ops' `router` attribute
+    names the one that drew them ("" when Visio routes)."""
+    if router and router not in ("ports", "maze"):
+        raise SpecError(f"router must be ports|maze, got {router!r}")
     lay = place(sp)
     b = _B(sp, page, stencil, scope, offset, link_pages)
     b.lay = lay
     b.routed = routed
+    b.router = router
     o = b.o
     for k, (x, y, w, h) in lay.rect.items():
         b.rect[k] = (x + b.dx, y + b.dy, w, h)
@@ -222,6 +239,7 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
         W = lay.page[0]
         b.box("title", "note", (b.dx + W / 2 - 3.0, b.dy + lay.page[1] - 0.45, 6.0, 0.35), sp.title,
               _box_cells(size="14 pt"))
+    o.router = b.engine
     return o
 
 
@@ -378,37 +396,58 @@ def _block(b: _B, blk) -> None:
         b.o.add("hyperlink", shape=r, page_name=blk.link)
 
 
+def text_rects(sp: BlockSpec, rect: dict, strips=()) -> list:
+    """Where the page's own texts lie outside the blocks (x, y, w, h): container / frame titles, strip labels, a gated block's
+    condition tag. A route is better not drawn through one; an edge label is never put on one."""
+    texts = []
+    for c in sp.containers:
+        if c.frameless:
+            continue
+        x, y, w, h = rect[c.id]
+        texts.append((x, y + h - L.TITLE_H, min(w, textw.text_w(c.name, max(L.TITLE_PT, L.font_pt(sp))) + 0.2), L.TITLE_H))
+    for sid, _, _, label in strips:
+        if label:
+            x, y, w, h = rect[sid]
+            texts.append((x, y + h - 0.3, min(w, textw.text_w(label, 9) + 0.2), 0.3))
+    for blk in sp.blocks:
+        if blk.gated:
+            texts.append(gate_rect(sp, blk, rect[blk.id]))
+    if sp.frame:
+        x, y, w, h = rect[sp.frame["id"]]
+        texts.append((x, y + h - TITLE, min(w, textw.text_w(sp.frame["name"], 10) + 0.2), TITLE))
+    return texts
+
+
 def _routes(b: _B, sp: BlockSpec) -> dict:
     """`routes: fixed`: {edge index: page points}. Between two boxes (blocks, outside boxes): a maze route through no box. Between an
     outside box and the frame's own edge: one piece at the box's height (a Z when the frame does not reach it)."""
     if not (b.routed and fixed_routes(sp)):
         return {}
     blocks = {x.id: b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)}
-    texts = []
-    for c in sp.containers:                           # titles and strip labels: better not crossed
-        if c.frameless:
-            continue
-        x, y, w, h = b.rect[c.id]
-        texts.append((x, y + h - L.TITLE_H, min(w, textw.text_w(c.name, L.TITLE_PT) + 0.2), L.TITLE_H))
-    for sid, _, _, label in b.lay.strips:
-        if label:
-            x, y, w, h = b.rect[sid]
-            texts.append((x, y + h - 0.3, min(w, textw.text_w(label, 9) + 0.2), 0.3))
-    for blk in sp.blocks:                             # a gated block's condition tag
-        if blk.gated:
-            texts.append(gate_rect(sp, blk, b.rect[blk.id]))
+    texts = b.texts = text_rects(sp, b.rect, b.lay.strips)
     fid = sp.frame["id"] if sp.frame else None
-    if fid:
-        x, y, w, h = b.rect[fid]
-        texts.append((x, y + h - TITLE, min(w, textw.text_w(sp.frame["name"], 10) + 0.2), TITLE))
     edges = [(i, e.src, e.dst, e.flow == "data") for i, e in enumerate(sp.edges) if e.src in blocks and e.dst in blocks and e.src != e.dst]
     page = (b.lay.page[0] + b.dx, b.lay.page[1] + b.dy)
-    out = R.route_all(page, blocks, edges, texts)
+    framed = {}
     for i, e in enumerate(sp.edges):                  # an edge that ends on the frame itself
         if fid and (e.src == fid) != (e.dst == fid):
             other = e.dst if e.src == fid else e.src
             if other in blocks and any(o.id == other for o in sp.outside):
-                out[i] = F.frame_route(b.rect[fid], b.rect[other], to_frame=e.dst == fid)
+                framed[i] = F.frame_route(b.rect[fid], b.rect[other], to_frame=e.dst == fid)
+    b.engine = route_engine(sp, b.router)
+    if b.engine == "ports":
+        # the frame's own edges are drawn already: their end on the outside box is a port like any other, their track is taken
+        pins, lines = [], []
+        for i, pts in framed.items():
+            e = sp.edges[i]
+            at, away = (pts[-1], pts[0]) if e.src == fid else (pts[0], pts[-1])
+            box = b.rect[e.dst if e.src == fid else e.src]
+            pins.append((e.dst if e.src == fid else e.src, "E" if abs(at[0] - box[0] - box[2]) < 1e-6 else "W", at[1], away[1]))
+            lines += list(zip(pts, pts[1:]))
+        out = P.route_ports(page, blocks, edges, texts, pins, lines)
+    else:
+        out = R.route_all(page, blocks, edges, texts)
+    out.update(framed)
     return out
 
 
@@ -418,9 +457,11 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     styles = set()
     routes = _routes(b, sp)
     fcp = {} if routes and sp.layout == "flow" else _frame_cps(b, sp)      # flow: each frame edge has its own point, on its route
-    obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)]
+    obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)] + list(b.texts)     # what a label never lies on
     wires = [seg for pts in routes.values() for seg in zip(pts, pts[1:])]
-    labels: list = []
+    lsize = {i: (textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1))
+             for i, e in enumerate(sp.edges) if routes.get(i)}
+    spots = dict(zip(lsize, R.place_labels([(routes[i], *lsize[i]) for i in lsize], obstacles, wires)))
     for i, e in enumerate(sp.edges):
         ctl = e.flow == "control"
         rgb = e.color or (lk.ctl_rgb if ctl else DATA_RGB)
@@ -441,12 +482,34 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         o.add("set_text", shape=c, text=e.label)
         o.add("layer_assign", shape=c, layer=e.layer)
         if pts:
-            tw, th = textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1)
-            o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(R.label_spot(pts, tw, th, obstacles, labels, wires)), label_w=round(tw + 0.1, 4))
+            o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(spots[i]), label_w=round(lsize[i][0] + 0.1, 4))
+        if pts and b.engine == "ports":
+            _boundary_cps(b, sp, i, pts)
         if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:
             m = b.box(f"cdc.{e.src}.{e.dst}", "note", _cdc_rect(b.rect[e.src], b.rect[e.dst]), "CDC",
                       {**_box_cells("#ffffff", "#c00000", 1, 0.75, "7 pt", color="#c00000", margin=0.01)}, layer=e.layer)
     return styles
+
+
+def _boundary_cps(b: _B, sp: BlockSpec, i: int, pts: list) -> None:
+    """Where the route of edge i crosses the outline of the frame / a container, that box gets a connection point `x<i>_<n>`
+    facing the way the edge runs: the crossing is a point of the drawing (a place to glue to when the edge is split there later).
+    The route itself is not changed."""
+    n = 0
+    for bid, ref in b.ref.items():
+        if bid not in b.rect or not (bid == (sp.frame or {}).get("id") or any(c.id == bid for c in sp.containers)):
+            continue
+        x, y, w, h = b.rect[bid]
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            hits = []
+            if abs(ay - by) < 1e-9 and y < ay < y + h:
+                hits = [(ex, ay) for ex in (x, x + w) if min(ax, bx) < ex < max(ax, bx)]
+            elif abs(ax - bx) < 1e-9 and x < ax < x + w:
+                hits = [(ax, ey) for ey in (y, y + h) if min(ay, by) < ey < max(ay, by)]
+            for px, py in hits:
+                d = ((1 if bx > ax else -1), 0) if abs(ay - by) < 1e-9 else (0, (1 if by > ay else -1))
+                b.o.add("cp_add", shape=ref, name=f"x{i}_{n}", fx=round((px - x) / w, 6), fy=round((py - y) / h, 6), dx=d[0], dy=d[1])
+                n += 1
 
 
 def _frame_cps(b: _B, sp: BlockSpec) -> dict:

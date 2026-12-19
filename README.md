@@ -21,6 +21,15 @@ Windows 桌面版 Visio（透過 COM）＋ WSL。
 開檔時 Shapes 窗格會停駐 `visiowork.vssx`（以檔名引用，從圖檔所在資料夾找；產生器會在旁邊放一份，已有同名檔就不覆蓋）。
 圖檔單獨搬走時，用「其他圖形 ▸ 顯示文件樣板」打開文件 stencil，內容相同。
 
+### block diagram 的連線
+
+`layout: lanes` / `layout: flow` 的連線由 plugin 自己算並存進檔案（`routes: fixed`），純 Python。算法有兩種（spec 的 `router:` 或 `block build --router`，`build` 會印出用了哪一種）：
+
+- `ports`（預設）：先替每條線的兩端各配一個自己的 port，同一邊的 port 平均分開（至少 0.1 in）、順序不製造交叉，直通的資料線維持同一高度，控制線不佔資料線用的左右邊，再在 port 之間找路。
+- `maze`：0.9 的算法，每條線各自找路，端點落在邊上任何空位（幾條線可能擠在同一點）。
+
+同一份 spec 在任何機器上畫出同一張圖：算法不看機器上裝了什麼。
+
 ## 測試
 
 ```

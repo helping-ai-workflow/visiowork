@@ -442,7 +442,10 @@ def cmd_block_build(a) -> int:
         pages = set(com.page_names(a.doc))
         layers = set(next(p for p in doc.pages if p.index == a.page).layers)       # a second diagram (other --scope) on the page shares them
     # a stored route is written into the file (--via vsdx); a live Visio routes its own connectors
-    ops = build.block_ops(sp, a.page, _stencil(a), a.scope, (dx, dy), pages, layers, routed=getattr(a, "via", "vsdx") == "vsdx")
+    ops = build.block_ops(sp, a.page, _stencil(a), a.scope, (dx, dy), pages, layers, routed=getattr(a, "via", "vsdx") == "vsdx",
+                          router=getattr(a, "router", None) or "")
+    if ops.router:
+        print(f"router: {ops.router}")
     # post-audit: audit.default_rules("block") = the common rules + the B-rules once skills/drawing-block-diagram/rules.yaml exists (Task A4)
     return _emit(a, "block", ops)
 
@@ -713,6 +716,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--page", type=int, default=1)
     p.add_argument("--offset", default="0,0", metavar="DX,DY", help="shift the whole diagram by DX,DY inches (default 0,0)")
     p.add_argument("--scope", default="", help="write Shape Data Scope=NAME on every shape of this diagram (default: none)")
+    p.add_argument("--router", choices=("ports", "maze"), default=None,
+                   help="who draws the stored routes of a lanes / flow page (default: the spec's `router`, else ports). ports: "
+                        "every edge end on its own port, spread along the block side; maze: the edge-by-edge search of 0.9")
     p.add_argument("--dry-run", action="store_true", help="simulate in memory, no COM")
 
     p = bl.add_parser("style", help="read a reference page's look (rounding, outline, font size, fills by use count, edge look) and print it "
