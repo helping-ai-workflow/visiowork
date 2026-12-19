@@ -473,7 +473,9 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     fcp = {} if routes and sp.layout == "flow" else _frame_cps(b, sp)      # flow: each frame edge has its own point, on its route
     obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)] + list(b.texts)     # what a label never lies on
     wires = [seg for pts in routes.values() for seg in zip(pts, pts[1:])]
-    labels: list = []
+    lsize = {i: (textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1))
+             for i, e in enumerate(sp.edges) if routes.get(i)}
+    spots = dict(zip(lsize, R.place_labels([(routes[i], *lsize[i]) for i in lsize], obstacles, wires)))
     for i, e in enumerate(sp.edges):
         ctl = e.flow == "control"
         rgb = e.color or (lk.ctl_rgb if ctl else DATA_RGB)
@@ -494,8 +496,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         o.add("set_text", shape=c, text=e.label)
         o.add("layer_assign", shape=c, layer=e.layer)
         if pts:
-            tw, th = textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1)
-            o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(R.label_spot(pts, tw, th, obstacles, labels, wires)), label_w=round(tw + 0.1, 4))
+            o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(spots[i]), label_w=round(lsize[i][0] + 0.1, 4))
         if pts and b.engine in ("elk", "ports"):
             _boundary_cps(b, sp, i, pts)
         if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:

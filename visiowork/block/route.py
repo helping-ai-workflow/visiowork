@@ -292,3 +292,54 @@ def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=(
         for cx, cy in (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if abs(ay - by) < 1e-9 else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
             judge(cx, cy)
     return done()
+
+
+def _all_spots(pts: list, w: float, h: float):
+    """Every label centre beside a route: each piece's middle, then every 0.1 in along each piece."""
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        if abs(ay - by) < 1e-9:
+            yield mx, my + h / 2 + LABEL_OFF
+            yield mx, my - h / 2 - LABEL_OFF
+        else:
+            yield mx + w / 2 + 0.05, my
+            yield mx - w / 2 - 0.05, my
+    for seg in zip(pts, pts[1:]):
+        yield from _spots(seg, w, h)
+
+
+def place_labels(items: list, blocks: list, wires=()) -> list:
+    """Label centres for [(route points, label width, height)], in that order: each by `label_spot` with the ones before it in
+    place; then every two labels that still overlap are placed again TOGETHER (two short edges side by side each want the same
+    spot: one goes left of the pair, one right, or they are staggered along their wires), each still beside its own wire."""
+    taken: list = []
+    at = [label_spot(pts, w, h, blocks, taken, wires) for pts, w, h in items]
+
+    def rect(i, c):
+        return (c[0] - items[i][1] / 2, c[1] - items[i][2] / 2, items[i][1], items[i][2])
+
+    def over(a, b) -> bool:
+        return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            if not over(rect(i, at[i]), rect(j, at[j])):
+                continue
+            rest = list(blocks) + [rect(k, at[k]) for k in range(len(items)) if k not in (i, j)]
+
+            def cost(k, c):
+                r = rect(k, c)
+                return (sum(1 for b in rest if over(r, b)), sum(1 for p, q in wires if _seg_hits(p, q, r)),
+                        abs(c[0] - at[k][0]) + abs(c[1] - at[k][1]))
+            ci = sorted(((cost(i, c), c) for c in _all_spots(*items[i])), key=lambda t: t[0])[:40]
+            cj = sorted(((cost(j, c), c) for c in _all_spots(*items[j])), key=lambda t: t[0])[:40]
+            best = None
+            for (hi, wi, di), a in ci:
+                for (hj, wj, dj), b in cj:
+                    ra, rb = rect(i, a), rect(j, b)
+                    apart = not over((ra[0] - 0.02, ra[1] - 0.02, ra[2] + 0.04, ra[3] + 0.04), rb)      # a hair between them is no gap
+                    score = (hi + hj + (not apart), wi + wj, di + dj)
+                    if best is None or score < best[0]:
+                        best = (score, a, b)
+            if best is not None and best[0][0] == 0:
+                at[i], at[j] = (round(best[1][0], 4), round(best[1][1], 4)), (round(best[2][0], 4), round(best[2][1], 4))
+    return at

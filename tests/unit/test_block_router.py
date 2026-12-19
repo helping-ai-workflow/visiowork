@@ -330,6 +330,24 @@ def test_a_label_in_a_crowded_spot_goes_where_no_block_is():
     assert ((abs(at[0] - 3.1) + 0.3) ** 2 + (abs(at[1] - 2.25) + 0.07) ** 2) ** 0.5 <= 1.5
 
 
+def test_two_short_edges_side_by_side_get_their_labels_on_two_sides():
+    """Two blocks one above the other, 0.5 in apart, joined by an edge up and an edge down 0.3 in apart; each label is wider than the
+    gap is tall, and other wires run left and right of the pair. Placed one after the other, both labels land right of the pair
+    on one height. Placed together, they do not overlap, and each stays within 0.3 in of its own wire, off the blocks."""
+    from visiowork import textw
+    blocks = [(2.5, 1.0, 1.3, 0.5), (2.5, 2.0, 1.3, 0.5)]
+    up, down = [(3.0, 1.5), (3.0, 2.0)], [(3.3, 2.0), (3.3, 1.5)]
+    others = [[(x, 0.2), (x, 3.5)] for x in (2.2, 2.3, 4.0, 4.1)]
+    wires = [s for r in [up, down] + others for s in zip(r, r[1:])]
+    h = 9 * 1.45 / 72
+    w1, w2 = textw.text_w("stop_request", 9) + 0.06, textw.text_w("release_grant_ok", 9) + 0.06
+    a, b = R.place_labels([(up, w1, h), (down, w2, h)], blocks, wires)
+    ra, rb = (a[0] - w1 / 2, a[1] - h / 2, w1, h), (b[0] - w2 / 2, b[1] - h / 2, w2, h)
+    assert not hit(ra, rb)
+    assert not any(hit(r, blk) for r in (ra, rb) for blk in blocks)
+    assert box_to_route(ra, up) <= 0.3 and box_to_route(rb, down) <= 0.3
+
+
 @pytest.mark.parametrize("router", ENGINES)
 @pytest.mark.parametrize("name", list(SPECS))
 def test_a_control_edge_keeps_off_the_sides_the_data_path_uses(name, router):
@@ -373,7 +391,7 @@ def test_check_reports_an_edge_label_on_a_block(tmp_path, monkeypatch):
     s = sp(LONG)
     lay = L.place(s)
     x, y, w, h = lay.rect["s3"]
-    monkeypatch.setattr(R, "label_spot", lambda pts, tw, th, blocks, taken, wires=(): (round(x + w / 2, 4), round(y + h / 2, 4)))
+    monkeypatch.setattr(R, "place_labels", lambda items, blocks, wires=(): [(round(x + w / 2, 4), round(y + h / 2, 4)) for _ in items])
     from visiowork.vsdx import deliver
     from visiowork.vsdx.interp import Backend
     ops = B.block_ops(s, link_pages=set(), router="maze")
