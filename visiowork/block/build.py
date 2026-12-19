@@ -166,6 +166,7 @@ class _B:
         self.routed = True           # False: leave every route to Visio (the COM path)
         self.router = ""             # router asked for on the command line (overrides the spec's)
         self.engine = ""             # the router that drew the routes
+        self.texts: list = []        # text_rects of the page (set with the routes)
 
     def box(self, bid, kind, rect, text="", cells=None, role=None, extra=None, diagram=True, layer=None) -> str:
         x, y, w, h = rect
@@ -399,29 +400,36 @@ def _block(b: _B, blk) -> None:
         b.o.add("hyperlink", shape=r, page_name=blk.link)
 
 
+def text_rects(sp: BlockSpec, rect: dict, strips=()) -> list:
+    """Where the page's own texts lie outside the blocks (x, y, w, h): container / frame titles, strip labels, a gated block's
+    condition tag. A route is better not drawn through one; an edge label is never put on one."""
+    texts = []
+    for c in sp.containers:
+        if c.frameless:
+            continue
+        x, y, w, h = rect[c.id]
+        texts.append((x, y + h - L.TITLE_H, min(w, textw.text_w(c.name, max(L.TITLE_PT, L.font_pt(sp))) + 0.2), L.TITLE_H))
+    for sid, _, _, label in strips:
+        if label:
+            x, y, w, h = rect[sid]
+            texts.append((x, y + h - 0.3, min(w, textw.text_w(label, 9) + 0.2), 0.3))
+    for blk in sp.blocks:
+        if blk.gated:
+            texts.append(gate_rect(sp, blk, rect[blk.id]))
+    if sp.frame:
+        x, y, w, h = rect[sp.frame["id"]]
+        texts.append((x, y + h - TITLE, min(w, textw.text_w(sp.frame["name"], 10) + 0.2), TITLE))
+    return texts
+
+
 def _routes(b: _B, sp: BlockSpec) -> dict:
     """`routes: fixed`: {edge index: page points}. Between two boxes (blocks, outside boxes): a maze route through no box. Between an
     outside box and the frame's own edge: one piece at the box's height (a Z when the frame does not reach it)."""
     if not (b.routed and fixed_routes(sp)):
         return {}
     blocks = {x.id: b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)}
-    texts = []
-    for c in sp.containers:                           # titles and strip labels: better not crossed
-        if c.frameless:
-            continue
-        x, y, w, h = b.rect[c.id]
-        texts.append((x, y + h - L.TITLE_H, min(w, textw.text_w(c.name, L.TITLE_PT) + 0.2), L.TITLE_H))
-    for sid, _, _, label in b.lay.strips:
-        if label:
-            x, y, w, h = b.rect[sid]
-            texts.append((x, y + h - 0.3, min(w, textw.text_w(label, 9) + 0.2), 0.3))
-    for blk in sp.blocks:                             # a gated block's condition tag
-        if blk.gated:
-            texts.append(gate_rect(sp, blk, b.rect[blk.id]))
+    texts = b.texts = text_rects(sp, b.rect, b.lay.strips)
     fid = sp.frame["id"] if sp.frame else None
-    if fid:
-        x, y, w, h = b.rect[fid]
-        texts.append((x, y + h - TITLE, min(w, textw.text_w(sp.frame["name"], 10) + 0.2), TITLE))
     edges = [(i, e.src, e.dst, e.flow == "data") for i, e in enumerate(sp.edges) if e.src in blocks and e.dst in blocks and e.src != e.dst]
     page = (b.lay.page[0] + b.dx, b.lay.page[1] + b.dy)
     framed = {}
@@ -463,7 +471,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     styles = set()
     routes = _routes(b, sp)
     fcp = {} if routes and sp.layout == "flow" else _frame_cps(b, sp)      # flow: each frame edge has its own point, on its route
-    obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)]
+    obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)] + list(b.texts)     # what a label never lies on
     wires = [seg for pts in routes.values() for seg in zip(pts, pts[1:])]
     labels: list = []
     for i, e in enumerate(sp.edges):

@@ -206,68 +206,89 @@ def route_len(pts: list) -> float:
     return sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(pts, pts[1:]))
 
 
+def _spots(seg, w: float, h: float, step: float = 0.1):
+    """Label centres beside one piece a -> b, from b backwards: above / below a horizontal piece, right / left of a vertical one."""
+    (ax, ay), (bx, by) = seg
+    horiz = abs(ay - by) < 1e-9
+    size = abs(ax - bx) + abs(ay - by)
+    along = w if horiz else h
+    k = 0
+    while size > 1e-9:
+        d = 0.1 + along / 2 + step * k                 # centre <-> the piece's head-side end, along the piece
+        k += 1
+        if d + along / 2 > size + 1e-9:
+            break
+        mx = bx + (ax - bx) / size * d
+        my = by + (ay - by) / size * d
+        if horiz:
+            yield mx, my + h / 2 + LABEL_OFF
+            yield mx, my - h / 2 - LABEL_OFF
+        else:
+            yield mx + w / 2 + 0.05, my
+            yield mx - w / 2 - 0.05, my
+
+
 def _head_spots(pts: list, w: float, h: float):
     """Label centres beside the last pieces of a route, walking back from the arrow head, the whole label within HEAD of the head."""
     hx, hy = pts[-1]
     back = list(zip(pts, pts[1:]))[::-1]
     flat = [s for s in back if abs(s[0][1] - s[1][1]) < 1e-9]
-    for (ax, ay), (bx, by) in flat + [s for s in back if s not in flat]:       # text lies along a horizontal piece: those first
-        horiz = abs(ay - by) < 1e-9
-        size = abs(ax - bx) + abs(ay - by)
-        along = w if horiz else h
-        k = 0
-        while True:
-            d = 0.1 + along / 2 + 0.1 * k              # centre <-> the piece's head-side end, along the piece
-            k += 1
-            if d + along / 2 > size + 1e-9:
-                break
-            mx = bx + (ax - bx) / size * d
-            my = by + (ay - by) / size * d
-            spots = (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if horiz
-                     else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my)))
-            for cx, cy in spots:
-                far = ((abs(cx - hx) + w / 2) ** 2 + (abs(cy - hy) + h / 2) ** 2) ** 0.5      # the label's farthest corner
-                if far <= HEAD:
-                    yield cx, cy
+    for seg in flat + [s for s in back if s not in flat]:       # text lies along a horizontal piece: those first
+        for cx, cy in _spots(seg, w, h):
+            if ((abs(cx - hx) + w / 2) ** 2 + (abs(cy - hy) + h / 2) ** 2) ** 0.5 <= HEAD:      # the label's farthest corner
+                yield cx, cy
 
 
 def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=()) -> tuple:
-    """Centre of a w x h label beside the route: above / below a horizontal piece, right / left of a vertical one, where the label
-    overlaps no block, no label placed before and no edge (`wires`: every route's pieces); else the spot with the fewest of those.
+    """Centre of a w x h label beside the route: above / below a horizontal piece, right / left of a vertical one.
+    Never on a block or a page text (`blocks`: every rect a label must keep off) or on a label placed before (`taken`) while the
+    route has a spot clear of them; among those, a spot no edge crosses (`wires`: every route's pieces), else the fewest.
     A route up to LONG: on its longest piece. A longer one: at the sink end, the whole label within HEAD of the arrow head, so a
-    reader at the block sees what arrives there (one label per wire: a connector has one text, and that text is its BkLabel)."""
-    segs = sorted(zip(pts, pts[1:]), key=lambda s: -(abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1])))
+    reader at the block sees what arrives there (one label per wire: a connector has one text, and that text is its BkLabel); where
+    the head has no clear spot, the nearest clear one further back."""
+    solid = list(blocks)
 
-    def clashes(r) -> int:
-        n = sum(1 for b in list(blocks) + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
-        return 3 * n + sum(1 for a, b in wires if _seg_hits(a, b, r))
+    def clashes(r) -> tuple:
+        n = sum(1 for b in solid + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
+        return (n, sum(1 for a, b in wires if _seg_hits(a, b, r)))
     best = None
+
+    def judge(cx, cy):
+        """True when the spot is clear of everything; keeps the best seen so far."""
+        nonlocal best
+        r = (cx - w / 2, cy - h / 2, w, h)
+        n = clashes(r)
+        if best is None or n < best[0]:
+            best = (n, cx, cy, r)
+        return n == (0, 0)
+
+    def done():
+        taken.append(best[3])
+        return (round(best[1], 4), round(best[2], 4))
     if route_len(pts) > LONG:
         for cx, cy in _head_spots(pts, w, h):
-            r = (cx - w / 2, cy - h / 2, w, h)
-            n = clashes(r)
-            if n == 0:
-                taken.append(r)
-                return (round(cx, 4), round(cy, 4))
-            if best is None or n < best[0]:
-                best = (n, cx, cy, r)
-        if best is not None:
-            taken.append(best[3])
-            return (round(best[1], 4), round(best[2], 4))
-    for (ax, ay), (bx, by) in segs:
-        length = abs(ax - bx) + abs(ay - by)
-        horiz = abs(ay - by) < 1e-9
-        if length < (w if horiz else h) * 0.6 and best is not None:
-            continue                               # too short a piece to carry the label
-        for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9):
-            mx, my = ax + (bx - ax) * f, ay + (by - ay) * f
-            for cx, cy in (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if horiz else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
-                r = (cx - w / 2, cy - h / 2, w, h)
-                n = clashes(r)
-                if n == 0:
-                    taken.append(r)
-                    return (round(cx, 4), round(cy, 4))
-                if best is None or n < best[0]:
-                    best = (n, cx, cy, r)
-    taken.append(best[3])
-    return (round(best[1], 4), round(best[2], 4))
+            if judge(cx, cy):
+                return done()
+    segs = sorted(zip(pts, pts[1:]), key=lambda s: -(abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1])))
+    if route_len(pts) <= LONG:
+        for (ax, ay), (bx, by) in segs:
+            length = abs(ax - bx) + abs(ay - by)
+            horiz = abs(ay - by) < 1e-9
+            if length < (w if horiz else h) * 0.6 and best is not None:
+                continue                               # too short a piece to carry the label
+            for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9):
+                mx, my = ax + (bx - ax) * f, ay + (by - ay) * f
+                for cx, cy in (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if horiz else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
+                    if judge(cx, cy):
+                        return done()
+    # nothing clear yet: every spot of every piece (a long route: from the head backwards; else the longest piece first)
+    for seg in (list(zip(pts, pts[1:]))[::-1] if route_len(pts) > LONG else segs):
+        for cx, cy in _spots(seg, w, h):
+            if judge(cx, cy):
+                return done()
+    if best is None:                                   # every piece shorter than the label: beside the longest one
+        (ax, ay), (bx, by) = segs[0]
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        for cx, cy in (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if abs(ay - by) < 1e-9 else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
+            judge(cx, cy)
+    return done()

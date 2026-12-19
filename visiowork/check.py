@@ -25,7 +25,8 @@ and reports every defect that must not reach the user. Each rule here comes from
        edge snapped away, changes the count).
   D010 arrows (error): a WaveEdge end glued to a cell corner (on the boundary between two lanes) instead of its mark, mid-row.
   D011 spans (error / warn): a span fully hidden under a span drawn in front of it; a span / arrow label in the lane-name column; a span
-       label running past its span over a signal edge (errors); a label over another one, or closer than 0.1 in in one row (warn).
+       label running past its span over a signal edge (errors); a label over another one, or closer than 0.1 in in one row (warn);
+       block diagrams: an edge label lying on a block (error).
   D012 junction dots (error): a dot on a wire of another net (reads as a connection); three or more branches of one net meeting
        without a dot (a T, at a bend, a wire end or a pin with two wires alike); a wire ending / turning on a wire of another net.
   D013 arrow direction (warn): an arrow whose target is earlier than its source.
@@ -1534,6 +1535,18 @@ def _d011_labels(doc, p, src) -> list:
         if hit is not None:
             out.append(_v(f"span label {name!r} runs past its span over a signal edge at x {hit[0]:.2f} in: past the span it may only "
                           "lie over a flat stretch of its row", [s.id], p.index))
+    # a block diagram: an edge label on top of a block (its text, its fill) cannot be read and hides the block's own text
+    blocks = [(sid, s.bbox()) for sid, s in sorted(p.shapes.items())
+              if not s.one_d and s.data.get("BkKind") in ("block", "outside")]
+    for t in labels:
+        if t["tag"] != "txt_edge" or not blocks:
+            continue
+        for bid, bb in blocks:
+            if _hit(t["box"], bb, 0.02):
+                ids = [x for x in (t.get("sid"), bid) if x is not None]
+                out.append(_v(f"edge label {t.get('label') or t['s']!r} lies on block {p.shapes[bid].data.get('BkId', bid)}: "
+                              "a label sits beside its wire, clear of every block", ids, p.index))
+                break
     for i, a in enumerate(labels):
         for b in labels[i + 1:]:
             na, nb = a.get("label") or a["s"], b.get("label") or b["s"]

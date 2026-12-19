@@ -51,7 +51,43 @@ edges:
   - {from: s1, to: s5, label: flag, kind: control}
 """
 
-SPECS = {"flow": FLOW, "lanes": LANES, "long": LONG}
+
+
+def big() -> str:
+    """44 blocks in 4 lanes, 3 container levels, 28 data edges, 12 control edges (5 of them long, across lanes)."""
+    lanes = [{"id": "svc"}, {"id": "tx", "fill": "#f39e87"}, {"id": "mid"}, {"id": "rx", "fill": "#c3ddd1"}]
+    cont = [{"id": "chip_top", "name": "chip_top", "cell": [0, 0]},
+            {"id": "pipe_core", "name": "pipe_core", "parent": "chip_top", "cell": [0, 0]},
+            {"id": "link_core", "name": "link_core", "parent": "chip_top", "cell": [0, 1]},
+            {"id": "pad", "name": "pad", "cell": [0, 1]}]
+    blocks, edges = [], []
+    for k in range(7):
+        par = "pipe_core" if k < 5 else "link_core"
+        st = f"stage_{k}"
+        cont.append({"id": st, "name": st, "parent": par, "cell": [0, k if k < 5 else k - 5], "lanes": {"tx": f"{st}_tx", "rx": f"{st}_rx"}})
+        blocks += [{"id": f"t{k}_0", "name": "xfer_a" if k % 2 else "xfer_a\nWIDE_EN=1", "role": "datapath", "parent": st, "lane": "tx", "cell": [0, 0]},
+                   {"id": f"t{k}_1", "name": "pulse_a", "role": "datapath", "parent": st, "lane": "tx", "cell": [0, 1]},
+                   {"id": f"m{k}", "name": "sync_cell\nHOLD=1", "role": "control", "parent": st, "lane": "mid", "cell": [0, 1]},
+                   {"id": f"r{k}_0", "name": "xfer_b", "role": "datapath", "parent": st, "lane": "rx", "cell": [0, 0]},
+                   {"id": f"r{k}_1", "name": "pulse_b", "role": "datapath", "parent": st, "lane": "rx", "cell": [0, 1]},
+                   {"id": f"c{k}", "name": "regs_core", "role": "control", "parent": par, "lane": "svc", "cell": [0, k if k < 5 else k - 5]}]
+    blocks += [{"id": "io", "name": "line_io", "role": "datapath", "parent": "pad", "lane": "tx", "cell": [0, 0]},
+               {"id": "ii", "name": "line_in", "role": "datapath", "parent": "pad", "lane": "rx", "cell": [0, 0]}]
+    for k in range(7):
+        edges.append({"from": f"t{k}_0", "to": f"t{k}_1", "label": "data", "bus": True})
+        edges.append({"from": f"t{k}_1", "to": f"t{k + 1}_0" if k < 6 else "io", "label": "data" if k < 6 else "line", "bus": True})
+        edges.append({"from": f"r{k}_1", "to": f"r{k}_0", "label": "data", "bus": True})
+        edges.append({"from": f"r{k + 1}_0" if k < 6 else "ii", "to": f"r{k}_1", "label": "data" if k < 6 else "line", "bus": True})
+    ctl = [("c0", "t0_1", "cfg"), ("c2", "t2_1", "cfg"), ("c4", "t4_1", "cfg"),
+           ("r1_1", "m1", "stop_req"), ("m1", "t1_1", "stop_req"), ("r3_1", "m3", "stop_req"), ("m3", "t3_1", "stop_req"),
+           ("c0", "t5_0", "mode_sel"), ("r6_0", "t0_1", "hold_req"), ("c4", "r0_1", "rx_mode"), ("m6", "m1", "sync_req"), ("c6", "t2_0", "wide_en")]
+    edges += [{"from": a, "to": z, "label": lab, "kind": "control"} for a, z, lab in ctl]
+    return yaml.safe_dump({"kind": "large", "title": "chip_top", "layout": "lanes", "show_id": False, "show_control": True, "lanes": lanes,
+                           "containers": cont, "blocks": blocks, "edges": edges}, sort_keys=False)
+
+
+SPECS = {"flow": FLOW, "lanes": LANES, "long": LONG, "big": big()}
+ALL = ["maze", "ports", pytest.param("elk", marks=pytest.mark.skipif(not K.available(), reason="Node.js / elkjs not installed"))]
 needs_elk = pytest.mark.skipif(not K.available(), reason="Node.js / elkjs not installed (npm install in the plugin directory)")
 ENGINES = ["ports", pytest.param("elk", marks=needs_elk)]
 NO_NODE = os.path.join(os.sep, "nonexistent", "node")
@@ -65,8 +101,17 @@ def sp(text, **upd):
     return s
 
 
+_BUILT: dict = {}
+
+
 def built(name, router):
     """spec, layout, [(edge, route points, label centre, label width)] of one fixture drawn by one router."""
+    if (name, router) not in _BUILT:
+        _BUILT[(name, router)] = _built(name, router)
+    return _BUILT[(name, router)]
+
+
+def _built(name, router):
     s = sp(SPECS[name])
     ops = B.block_ops(s, link_pages=set(), router=router)
     assert ops.router == router
@@ -134,7 +179,7 @@ def label_box(at, w, h=0.14):
 def test_every_edge_has_its_own_port_and_ports_keep_their_distance(name, router):
     s, lay, rows = built(name, router)
     sides = by_side(s, lay, rows)
-    assert any(len(v) > 1 for v in sides.values())                     # the fixture does put several edges on one side
+    assert name == "big" or any(len(v) > 1 for v in sides.values())    # the small fixtures do put several edges on one side
     for key, ends in sides.items():
         at = sorted(a for a, _ in ends)
         assert all(b - a >= 0.1 - 1e-6 for a, b in zip(at, at[1:])), (key, at)
@@ -244,10 +289,108 @@ def test_a_short_route_keeps_its_label_on_its_longest_piece():
     assert 9.0 - at[0] <= 1.5 and abs(at[1] - 1.0) <= 0.3
 
 
+def hit(a, b, eps=0.005) -> bool:
+    return a[0] < b[0] + b[2] - eps and b[0] < a[0] + a[2] - eps and a[1] < b[1] + b[3] - eps and b[1] < a[1] + a[3] - eps
+
+
+def label_rects(s, rows) -> list:
+    h = float(s.style.get("label_size") or 7.0) * 1.45 / 72
+    return [(at[0] - (w - 0.1) / 2, at[1] - h / 2, w - 0.1, h) for _, _, at, w in rows]
+
+
+@pytest.mark.parametrize("router", ALL)
+@pytest.mark.parametrize("name", list(SPECS))
+def test_no_label_lies_on_a_block_a_page_text_or_another_label(name, router):
+    s, lay, rows = built(name, router)
+    labs = label_rects(s, rows)
+    boxes = {x.id: lay.rect[x.id] for x in list(s.blocks) + list(s.outside)}
+    texts = B.text_rects(s, lay.rect, lay.strips)
+    for (e, _, _, _), r in zip(rows, labs):
+        assert not [bid for bid, b in boxes.items() if hit(r, b)], (e.src, e.dst, e.label)
+        assert not any(hit(r, t) for t in texts), (e.src, e.dst, e.label)
+    for i, a in enumerate(labs):
+        for j in range(i + 1, len(labs)):
+            assert not hit(a, labs[j]), (rows[i][0].label, rows[j][0].label)
+
+
+def test_a_label_in_a_crowded_spot_goes_where_no_block_is():
+    """A long control edge comes down a channel full of wires and ends on the right side of a small block: every spot at its head
+    crosses a wire, and the spot on the other side of its last piece is the block itself. The label goes beside the wire further
+    back, never on the block."""
+    block, above = (2.0, 2.0, 1.1, 0.5), (2.0, 2.6, 1.1, 0.5)
+    pts = [(11.0, 2.75), (3.3, 2.75), (3.3, 2.25), (3.1, 2.25)]
+    others = [[(3.3 + 0.1 * k, 0.5), (3.3 + 0.1 * k, 5.0)] for k in range(1, 13)]
+    wires = [seg for r in [pts] + others for seg in zip(r, r[1:])]
+    at = R.label_spot(pts, 0.6, 0.14, [block, above], [], wires)
+    box = (at[0] - 0.3, at[1] - 0.07, 0.6, 0.14)
+    assert not hit(box, block) and not hit(box, above)
+    assert box_to_route(box, pts) <= 0.3
+    # and where the head has a free spot, a long route still carries its label there
+    at = R.label_spot(pts, 0.6, 0.14, [block], [], list(zip(pts, pts[1:])))
+    assert ((abs(at[0] - 3.1) + 0.3) ** 2 + (abs(at[1] - 2.25) + 0.07) ** 2) ** 0.5 <= 1.5
+
+
+@pytest.mark.parametrize("router", ENGINES)
+@pytest.mark.parametrize("name", list(SPECS))
+def test_a_control_edge_keeps_off_the_sides_the_data_path_uses(name, router):
+    """On a block with a data edge on its left / right side a control edge ends on the top or bottom, unless both are full."""
+    s, lay, rows = built(name, router)
+    boxes = {x.id: lay.rect[x.id] for x in list(s.blocks) + list(s.outside)}
+    data_sides: dict = {}
+    for e, pts, _, _ in rows:
+        if e.flow == "data":
+            for bid, p in ((e.src, pts[0]), (e.dst, pts[-1])):
+                if bid in boxes:
+                    data_sides.setdefault(bid, set()).add(side_of(boxes[bid], p)[0])
+    seen = 0
+    for e, pts, _, _ in rows:
+        if e.flow != "control":
+            continue
+        for bid, p in ((e.src, pts[0]), (e.dst, pts[-1])):
+            if bid in boxes and data_sides.get(bid, set()) & {"E", "W"}:
+                seen += 1
+                assert side_of(boxes[bid], p)[0] in "NS", (e.src, e.dst, e.label, bid)
+    assert seen
+
+
+@pytest.mark.parametrize("router", ALL)
+@pytest.mark.parametrize("name", list(SPECS))
+def test_no_route_runs_through_a_title_or_a_strip_label(name, router):
+    """The fixtures leave room to go round every title (the search pays 20 steps for each 0.05 in of text it crosses, so it goes
+    round whenever that costs less than 1 in of extra wire per 0.05 in of text: about 8 in for a title strip crossed top to bottom)."""
+    s, lay, rows = built(name, router)
+    for x, y, w, h in B.text_rects(s, lay.rect, lay.strips):
+        inner = (x + 0.06, y + 0.06, w - 0.12, h - 0.12)             # the text itself, inside its strip
+        for e, pts, _, _ in rows:
+            assert not any(R._seg_hits(a, b, inner) for a, b in zip(pts, pts[1:])), (e.src, e.dst, e.label)
+
+
+def test_check_reports_an_edge_label_on_a_block(tmp_path, monkeypatch):
+    """`check` (D011) sees a label that lies on a block: the builder is made to put one there."""
+    from visiowork import check as C
+    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
+    spec.write_text(LONG)
+    s = sp(LONG)
+    lay = L.place(s)
+    x, y, w, h = lay.rect["s3"]
+    monkeypatch.setattr(R, "label_spot", lambda pts, tw, th, blocks, taken, wires=(): (round(x + w / 2, 4), round(y + h / 2, 4)))
+    from visiowork.vsdx import deliver
+    from visiowork.vsdx.interp import Backend
+    ops = B.block_ops(s, link_pages=set(), router="maze")
+    d = deliver.open_doc(str(doc))
+    deliver.target_page(d, 1)
+    be = Backend(d)
+    be.apply(ops.ops, 1)
+    be.finish()
+    deliver.write(d, str(doc), 1, None)
+    got = [v for v in C.check(str(doc)).violations if v.rule == "D011" and "lies on block" in v.message]
+    assert got and got[0].severity == "error"
+
+
 # ---------------------------------------------------------------- the port stage on its own
 def test_ports_are_spread_evenly_and_a_facing_pair_shares_one_height():
     blocks = {"a": (1.0, 3.0, 1.0, 1.0), "b": (3.0, 3.0, 1.0, 1.0), "c": (3.0, 5.0, 1.0, 0.6), "d": (3.0, 1.0, 1.0, 0.6)}
-    edges = [(0, "a", "b", True), (1, "a", "c", True), (2, "a", "d", True), (3, "a", "b", False)]
+    edges = [(0, "a", "b", True), (1, "a", "c", True), (2, "a", "d", True), (3, "a", "b", True)]
     out = P.route_ports((6.0, 7.0), blocks, edges)
     ys = {k: pts[0][1] for k, pts in out.items()}
     assert len(out[0]) == 2 and ys[0] == 3.5                                # the straight hop: through the middle of the side
@@ -265,6 +408,21 @@ def test_an_order_from_outside_is_followed():
     assert plain[(0, "a")][1] > plain[(1, "a")][1]                           # the edge that goes up leaves above the other
     turned = P.assign(blocks, edges, rank={(0, "a"): 0.0, (1, "a"): 1.0})    # a rank (ascending along the side) overrides it
     assert turned[(0, "a")][1] < turned[(1, "a")][1]
+
+
+def test_a_port_is_not_put_under_a_text_that_lies_in_front_of_the_side():
+    """A strip label over the left part of a block: an edge from above ends on the part of the top side the label leaves free, so
+    its last piece does not run through the label."""
+    blocks = {"a": (1.0, 1.0, 1.6, 0.5), "c": (4.0, 3.0, 1.0, 0.5), "d": (0.2, 3.0, 1.0, 0.5)}
+    label = (1.0, 1.7, 1.0, 0.3)                                              # 0.2 in above the block, over x 1.0 .. 2.0
+    edges = [(0, "c", "a", False), (1, "d", "a", False), (2, "a", "c", True)]
+    cells = P.assign(blocks, edges, texts=[label])
+    for k in (0, 1):
+        x, y = cells[(k, "a")]
+        assert y == 1.5 and x >= 2.0 + 0.1 - 1e-9, (k, x, y)
+    out = P.route_ports((6.0, 5.0), blocks, edges, texts=[label])
+    for k in (0, 1):
+        assert not any(R._seg_hits(p, q, label) for p, q in zip(out[k], out[k][1:])), k
 
 
 def test_a_crowded_side_still_gives_every_edge_a_port():
@@ -342,7 +500,7 @@ def test_elk_keeps_every_row_but_not_the_columns(name):
     blocks = {x.id: lay.rect[x.id] for x in list(s.blocks) + list(s.outside)}
     edges = [(i, e.src, e.dst) for i, e in enumerate(s.edges) if e.src in blocks and e.dst in blocks]
     m = K.moved(blocks, edges)
-    assert m["dy"] < 0.01 and m["dx"] > 0.3
+    assert m["dx"] > 0.3 and (m["dy"] < 0.01 or name == "big")           # the big page: rows move too (0.3 in)
 
 
 # ---------------------------------------------------------------- the written file

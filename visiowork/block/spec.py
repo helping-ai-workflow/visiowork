@@ -50,7 +50,8 @@ layout?:    small: grid | flow. flow = the positions come from the wiring, `cell
 router?:    who draws the stored routes (`routes: fixed` only): auto (default) | elk | ports | maze.
             maze  = every edge searches its own way and takes any free spot of a side (several edges can end on one spot);
             ports = every edge end gets its own port first, the ports of a side spread evenly (>= 0.1 in apart) in an order
-                    that makes no crossing, a straight hop keeps one height, then the search runs between the ports;
+                    that makes no crossing, a straight hop keeps one height, a control edge ends on the top / bottom of a
+                    block whose left / right carry data, then the search runs between the ports;
             elk   = ports, with the order of the ports taken from elkjs (needs Node.js and the elkjs package, see README);
             auto  = elk when Node.js and elkjs are found, else maze. `block build --router` overrides the spec.
 """

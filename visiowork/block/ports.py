@@ -3,7 +3,8 @@
 The maze router (`route.py`) on its own lets each edge take any free spot of a side, one edge at a time: several edges bunch on one
 spot. Here the ends are planned first, side by side:
 * the side: two boxes in one column (their x ranges overlap) are joined top to bottom, every other pair left to right, out of the
-  side that faces the other box;
+  side that faces the other box. A control edge keeps off the sides the data path uses: it is one straight piece between two
+  boxes level with each other, else it ends on the top / bottom (always so on a box with a data edge on its left / right);
 * the order along a side: a `rank` given from outside (elkjs: `elk.py`) where there is one, else the far end's position (an edge
   that goes up leaves above one that goes down);
 * the spot: a straight hop between two facing sides keeps one height on both (the data path stays one line: it goes through the
@@ -15,10 +16,11 @@ Then every edge is routed between its two ports by the maze search. Two edges of
 (a few rounds), so the order on a side makes no crossing. The boxes are never moved."""
 from __future__ import annotations
 
-from .route import CLEAR, DIRS, Router, _c, STEP
+from .route import CLEAR, DIRS, STEP, Router, _c
 
 MINC = 2             # cells between two ports of one side, and between a port and a corner (0.1 in)
 SIDE = {"E": 0, "N": 1, "W": 2, "S": 3}          # index into route.DIRS: the side's outward direction
+REACH = 0.6          # a text this near in front of a side (inches) takes its part of the side from the ports
 ROUNDS = 12          # tries to undo a crossing between two edges of one side
 
 
@@ -75,20 +77,24 @@ class Plan:
         self.far: dict = {}                     # end -> where its edge goes, along the side (the far box's centre)
         self.rank = rank or {}
         groups: dict = {}
-        for k, src, dst, *_ in edges:
+        self.data_lr = {b for k, src, dst, *rest in edges if (not rest or rest[0]) and sides(blocks[src], blocks[dst])[0] in "EW"
+                        for b in (src, dst)}                  # boxes with a data edge on their left / right side
+        for k, src, dst, *rest in sorted(edges, key=lambda e: not (len(e) < 4 or e[3])):      # the data edges first: they say which sides are theirs
             a, z = blocks[src], blocks[dst]
-            sa, sz = sides(a, z)
+            sa, sz = sides(a, z) if (not rest or rest[0]) else self._control(src, dst, groups)
             self.side[(k, src)], self.side[(k, dst)] = sa, sz
             vert = sa in "NS"
-            self.far[(k, src)] = (z[0] + z[2] / 2) if vert else (z[1] + z[3] / 2)
-            self.far[(k, dst)] = (a[0] + a[2] / 2) if vert else (a[1] + a[3] / 2)
+            self.far[(k, src)] = (z[0] + z[2] / 2) if sa in "NS" else (z[1] + z[3] / 2)
+            self.far[(k, dst)] = (a[0] + a[2] / 2) if sz in "NS" else (a[1] + a[3] / 2)
             groups.setdefault((src, sa), []).append((k, src))
             groups.setdefault((dst, sz), []).append((k, dst))
             (alo, ahi), (zlo, zhi) = self.span(src, sa), self.span(dst, sz)
             lo, hi = max(alo, zlo), min(ahi, zhi)
-            if hi - lo >= 2 * MINC:               # the two sides face each other: one straight piece is possible
+            if (sa, sz) == sides(a, z) and hi - lo >= 2 * MINC:       # the two sides face each other: one straight piece is possible
                 self.want[k] = self._clear_cell(a, z, vert, lo, hi)
                 self.face[k] = (lo + MINC, hi - MINC)
+        self._control_sides(groups)
+        self.rank = {e: r for e, r in self.rank.items() if self.side.get(e, "E") in "EW"}      # a rank orders a left / right side
         for n, (bid, side, at, away) in enumerate(pins):
             end = ("pin", n)
             self.pin[end] = _c(at)
@@ -101,20 +107,84 @@ class Plan:
             if ends:
                 self.order[key] = self._sorted(ends) if key[1] in "NS" else ends
 
+    def _control(self, src: str, dst: str, groups: dict) -> tuple:
+        """(side of the source, side of the sink) of a control edge. One column: the facing sides. Level with each other and nothing
+        between them: the facing sides too (one straight piece). Else it leaves and enters at the top or bottom, each end towards
+        the other box (two boxes level with something between them: over the top, or under when a text lies on top), while that
+        side has room."""
+        a, z = self.blocks[src], self.blocks[dst]
+        sa, sz = sides(a, z)
+        if sa in "NS":
+            return sa, sz
+        lo, hi = max(a[1], z[1]), min(a[1] + a[3], z[1] + z[3])
+        level = hi - lo >= 2 * MINC * STEP
+        if level:
+            x0, x1 = min(a[0] + a[2], z[0] + z[2]), max(a[0], z[0])
+            if not any(b is not a and b is not z and b[0] < x1 and b[0] + b[2] > x0 and b[1] < hi and b[1] + b[3] > lo
+                       for b in self.blocks.values()):
+                return sa, sz
+
+        def clear(p, q) -> bool:
+            """No third box on the straight piece p - q."""
+            x0, x1, y0, y1 = min(p[0], q[0]), max(p[0], q[0]), min(p[1], q[1]), max(p[1], q[1])
+            return not any(b is not a and b is not z and b[0] < x1 + 0.1 and b[0] + b[2] > x0 - 0.1 and b[1] < y1 + 0.1 and b[1] + b[3] > y0 - 0.1
+                           for b in self.blocks.values())
+
+        def pick(bid: str, me: tuple, other: tuple, flat: str) -> str:
+            mc, oc = (me[0] + me[2] / 2, me[1] + me[3] / 2), (other[0] + other[2] / 2, other[1] + other[3] / 2)
+            if not level and bid not in self.data_lr and clear(mc, (oc[0], mc[1])) and clear((oc[0], mc[1]), oc):
+                return flat                    # one bend: out of this box sideways, into the other from above / below
+            if level:
+                up = all(self.span(i, "N") == _span(self.blocks[i], "N") for i in (src, dst))       # no text on top of either
+            else:
+                up = other[1] + other[3] / 2 > me[1] + me[3] / 2
+            for to in (("N", "S") if up else ("S", "N")):
+                s0, s1 = self.span(bid, to)
+                if len(groups.get((bid, to), [])) < max(1, (s1 - s0) // MINC - 1):
+                    return to
+            return flat
+        return pick(src, a, z, sa), pick(dst, z, a, sz)
+
+    def _control_sides(self, groups: dict) -> None:
+        """A control edge keeps off the sides the data path uses: on a box with a data edge on its left / right side it ends on the
+        top or bottom (towards its far end; level with it: the top), unless both are full."""
+        busy = {bid for (bid, side), ends in groups.items() if side in "EW" and any(self.edges[e[0]][3] for e in ends)}
+        for key in [k for k in groups if k[1] in "EW" and k[0] in busy]:
+            bid = key[0]
+            x, y, w, h = self.blocks[bid]
+            for e in [e for e in groups[key] if not self.edges[e[0]][3]]:
+                k = e[0]
+                other = self.blocks[self.edges[k][2] if self.edges[k][1] == bid else self.edges[k][1]]
+                up = other[1] + other[3] / 2 >= y + h / 2 - 1e-6
+                for to in (("N", "S") if up else ("S", "N")):
+                    lo, hi = self.span(bid, to)
+                    if len(groups.get((bid, to), [])) < max(1, (hi - lo) // MINC - 1):
+                        groups[key].remove(e)
+                        groups.setdefault((bid, to), []).append(e)
+                        self.side[e] = to
+                        self.far[e] = other[0] + other[2] / 2
+                        self.rank.pop(e, None)
+                        self.want.pop(k, None)
+                        self.face.pop(k, None)
+                        break
+
     def span(self, bid: str, side: str) -> tuple:
-        """(first, last) cell of a side that ports may use: the side, less the part a text sits on (a gated block's condition tag
-        lies on its top edge); the longer free part is kept."""
+        """(first, last) cell of a side that ports may use: the side, less the part a text lies in front of within REACH (a gated
+        block's condition tag on its top edge, a strip label or a container title just above it: the edge would have to run
+        through the text to get to the port); the longer free part is kept."""
         x, y, w, h = self.blocks[bid]
         lo, hi = _span(self.blocks[bid], side)
         for tx, ty, tw, th in self.texts:
             if side in "NS":
                 edge = y + h if side == "N" else y
-                if not (ty - 0.1 <= edge <= ty + th + 0.1 and tx < x + w and tx + tw > x):
+                near = (ty - REACH <= edge <= ty + th + 0.1) if side == "N" else (ty - 0.1 <= edge <= ty + th + REACH)
+                if not (near and tx < x + w and tx + tw > x):
                     continue
                 a, b = _c(tx), _c(tx + tw)
             else:
                 edge = x + w if side == "E" else x
-                if not (tx - 0.1 <= edge <= tx + tw + 0.1 and ty < y + h and ty + th > y):
+                near = (tx - REACH <= edge <= tx + tw + 0.1) if side == "E" else (tx - 0.1 <= edge <= tx + tw + REACH)
+                if not (near and ty < y + h and ty + th > y):
                     continue
                 a, b = _c(ty), _c(ty + th)
             if a <= lo and b >= hi:
@@ -306,10 +376,9 @@ def _sequence(blocks: dict, edges: list, plan: Plan) -> list:
     return sorted(edges, key=lambda e: (e[0] not in plan.straight, not e[3], length(e)))
 
 
-def _route(page, blocks, seq, texts, plan: Plan, lines=()) -> dict:
-    cells = plan.cells()
-    r = Router(page, blocks, texts)
-    for a, b in lines:                               # routes drawn elsewhere (an edge to the frame itself): their track is taken
+def _take(r: Router, lines) -> None:
+    """Mark the cells of drawn pieces [(a, b)] as used."""
+    for a, b in lines:
         (ax, ay), (bx, by) = (_c(a[0]), _c(a[1])), (_c(b[0]), _c(b[1]))
         if ay == by and 0 <= ay < r.H:
             for x in range(max(0, min(ax, bx)), min(r.W - 1, max(ax, bx)) + 1):
@@ -317,6 +386,12 @@ def _route(page, blocks, seq, texts, plan: Plan, lines=()) -> dict:
         elif ax == bx and 0 <= ax < r.W:
             for y in range(max(0, min(ay, by)), min(r.H - 1, max(ay, by)) + 1):
                 r.used[1][y * r.W + ax] = 1
+
+
+def _route(page, blocks, seq, texts, plan: Plan, lines=()) -> dict:
+    cells = plan.cells()
+    r = Router(page, blocks, texts)
+    _take(r, lines)                                  # routes drawn elsewhere (an edge to the frame itself): their track is taken
     out = {}
     for e in seq:
         pts = r.route(e[1], e[2], e[3], cells[(e[0], e[1])], cells[(e[0], e[2])])
