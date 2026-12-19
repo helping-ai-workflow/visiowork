@@ -13,6 +13,7 @@ import pathlib
 import re
 import zipfile
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 from visiowork.vsdx.xml import NS, PRNS, RID, RNS, V, group_cells, num, set_cell
 
@@ -32,6 +33,20 @@ CONNECTOR = "Dynamic connector"
 
 def _xml(el) -> bytes:
     return HEAD + ET.tostring(el, encoding="utf-8", xml_declaration=False)
+
+
+def _opc(el) -> bytes:
+    """A package-level part (relationships, content types) with its namespace as the DEFAULT one, as Visio writes it. ElementTree
+    would prefix every element (`<ns0:Relationship>`): Visio resolves that, libvisio (LibreOffice) matches the element names as
+    written and then finds no master and no page behind a relationship id, so it drew shapes without what they inherit."""
+    ns = el.tag[1:].split("}")[0]
+
+    def attrs(e) -> str:
+        return "".join(f" {k}={quoteattr(v)}" for k, v in e.attrib.items())
+
+    kids = "".join(f"<{c.tag.split('}')[1]}{attrs(c)}/>" for c in el)        # these parts are flat: a root and its entries
+    tag = el.tag.split("}")[1]
+    return HEAD + f"<{tag} xmlns={quoteattr(ns)}{attrs(el)}>{kids}</{tag}>".encode("utf-8")
 
 
 def _rels_name(part: str) -> str:
@@ -122,7 +137,7 @@ class Doc:
         if "visio/masters/masters.xml" not in self.parts:
             # Visio saves a document that uses no master without a masters part: start an empty one (masters come on first use)
             self.parts["visio/masters/masters.xml"] = _xml(ET.Element(V + "Masters"))
-            self.parts[_rels_name("visio/masters/masters.xml")] = _xml(ET.Element("{%s}Relationships" % PRNS))
+            self.parts[_rels_name("visio/masters/masters.xml")] = _opc(ET.Element("{%s}Relationships" % PRNS))
             self.order += ["visio/masters/masters.xml", _rels_name("visio/masters/masters.xml")]
             self._add_rel("visio/document.xml", MASTERS_REL, "masters/masters.xml")
             self._add_override("/visio/masters/masters.xml", MASTERS_CT)
@@ -249,7 +264,7 @@ class Doc:
         ET.SubElement(root, "{%s}Relationship" % PRNS, {"Id": f"rId{k}", "Type": typ, "Target": target})
         if name not in self.parts:
             self.order.append(name)
-        self.parts[name] = _xml(root)
+        self.parts[name] = _opc(root)
         return f"rId{k}"
 
     def _add_override(self, partname: str, ct: str) -> None:
@@ -347,7 +362,7 @@ class Doc:
                     mpart = next(p for (i2, _, p, _, _) in self.masters.values() if i2 == mid)
                     ET.SubElement(root, "{%s}Relationship" % PRNS, {"Id": f"rId{i}", "Type": MASTER_REL,
                                                                      "Target": "../" + mpart.split("/", 1)[1]})
-                parts[rname] = HEAD + ET.tostring(root, encoding="utf-8", xml_declaration=False)
+                parts[rname] = _opc(root)
                 if rname not in order:
                     order.append(rname)
             else:
@@ -373,10 +388,10 @@ class Doc:
                         if o.get("PartName") == "/" + mpart:
                             ct.remove(o)
         parts["visio/masters/masters.xml"] = _xml(mx)
-        parts[_rels_name("visio/masters/masters.xml")] = HEAD + ET.tostring(mrels, encoding="utf-8", xml_declaration=False)
+        parts[_rels_name("visio/masters/masters.xml")] = _opc(mrels)
         parts["visio/pages/pages.xml"] = _xml(self.pages_xml)
         parts["visio/document.xml"] = _xml(self.document)
-        parts["[Content_Types].xml"] = HEAD + ET.tostring(ct, encoding="utf-8", xml_declaration=False)
+        parts["[Content_Types].xml"] = _opc(ct)
         if "visio/windows.xml" in parts:
             parts["visio/windows.xml"] = with_stencil_window(parts["visio/windows.xml"])
         if self.recalc_on_open and "docProps/custom.xml" in parts:
