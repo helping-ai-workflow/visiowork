@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.11.0] - 2026-12-19
+
+### Added
+- **`ports:` on a flow / lanes block page**: a signal end that has no box on the page. `{id, name?, dir: in|out|inout, at: block | container | frame, side?, peer?, kind?, bus?, to?}`. Drawn with the stencil's `PortIn` / `PortOut` / `PortInOut` master on a 0.5 in stub that ends on its own connection point of `at`; the name (1..3 lines) stands beyond the symbol, `peer` (such as "from pulse_b") under it as a smaller line. `at` a block: the symbol stands beside that side; the ports of one side are spread in declaration order (top to bottom, left to right), no two closer than the symbol's height + 0.1 in, clear of the middle of a side an edge is expected on, and the layout makes the room (a wider gap, a taller row, a wider block). `at` a container / frame: the symbol stands just outside the edge; with `to: <block>` it stands level with that block and one connector runs symbol -> edge -> block, routed like any edge. An `in` port points at its box and its wire has the arrow head; an `out` port points away (the wire ends in its notch); `inout` is the hexagon. A port is an obstacle for routes and labels; its stub is a pin in the `ports` router's port assignment. Shape Data: BkKind `port`, BkId, BkDir, BkPeer, BkAt, BkTo, BkName; its wire carries BkPort. An edge that names a port is refused (a port is wired by its own `at` / `to`).
+- **`boundaries:` on a flow / lanes block page**: one dashed vertical line through a container, its two names beside it: `{id, in: container | frame, between: [block, block] | after: slot / column, lanes?, left, right}`. The line (pattern 2, the outline colour, a thin edge's weight) stands in the middle of the gap between the two neighbours' columns over the height of the given lanes; `left` / `right` are written just left / right of it under the top of every lane it crosses. The layout widens the gap so both names fit. Routes cross it at right angles; none runs along it; no edge label lies on it. Shape Data: BkKind `boundary`.
+- **Line jumps for stored routes** (`jumps: arc | gap | none`, default arc with `routes: fixed`): the page sheet gets `LineJumpCode` 1 (horizontal lines jump), `LineJumpStyle` 1 / 2, `LineJumpFactorX` / `Y`, `PageLineJumpDirX` / `Y` 0; every routed connector gets `ConLineJumpCode` 0 (as the page specifies), `ConLineJumpStyle` 1 / 2, `ConLineJumpDirX` / `Y` 0. `none`: page `LineJumpCode` 0, connector `ConLineJumpCode` 1. The stored geometry has no arcs: Visio draws the jumps. New op `set_page_cells`.
+- Lint: `port` and `boundary` are known kinds (B001), their ids are unique (B007), a port symbol overlaps no block / box / legend (B016) and no edge runs through it (B005); B016 also reports a block, outside box or port that lies across a boundary line and an edge that runs along one.
+
+### Changed
+- **A flow / lanes page built from an old spec gets the line-jump cells** (the page sheet and every routed connector). Nothing else of it changes: shapes, places, routes, labels and connection points are the ops of 0.10.0, op for op (a test compares them with recorded hashes).
+- The skill: a signal whose other end is not on the page is a port, never an invented box; a signal whose peer is far away (more than about a third of the page) is a port with `peer:` at each end instead of a long wire; a clock-domain crossing is a boundary, never a box.
+
+### Fixed
+- **`preview` draws a block edge in its stored line pattern**: a control edge stored dashed (pattern 2) was drawn solid. A legend's line sample is drawn as the one line it is, in its pattern.
+- `render`: the temporary copy hides a Geometry section an instance deletes from its master (libvisio still drew the master's), so a shape that draws its own path is shown as stored.
+
+### Limits
+- Not run in Visio: the line-jump cells are written from Microsoft's ShapeSheet reference (Page Layout: LineJumpCode, LineJumpStyle, LineJumpFactorX / Y, PageLineJumpDirX / Y; Shape Layout: ConLineJumpCode, ConLineJumpStyle, ConLineJumpDirX / Y, ConFixedCode) and checked structurally only.
+- A port symbol's outline is written per instance (the master's flag / notched arrow / hexagon, turned to the side it stands on), so the shape is never rotated; the master's own Dir menu therefore does not redraw it. Its name is a text beside it, not the master's text inside the flag.
+- The edit commands refuse flow / lanes pages as before: a port or a boundary is changed in the spec of a new page, or by hand in Visio.
+- A scoped build (several diagrams on one page) writes the connector cells only: the shared page's own line-jump setting decides.
+
+### Migration
+- Nothing to change in a spec. To keep a page without line jumps, set `jumps: none`.
+- Replace an invented "pins" / "outside world" box and its edges by `ports:`, a long control wire by an `out` port at its source and an `in` port at its sink (both with `peer:`), and clock-name boxes or `domains:` on a flow / lanes page by a `boundaries:` entry, then rebuild the page.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

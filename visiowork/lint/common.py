@@ -52,12 +52,18 @@ def _passes(s) -> bool:
     return _is_junction(s) or _is_bend(s)
 
 
+def _is_block_port(s) -> bool:
+    """A port symbol of a block diagram (the schematic's port master with Shape Data BkKind = port): the B rules judge it, it is
+    no schematic component (it belongs to no module container)."""
+    return any(k.lower() == "bkkind" and (v or "").strip().lower() == "port" for k, v in s.data.items())
+
+
 def _components(p):
     """Mastered, non-1-D, non-container, non-junction shapes. Free text (master Text: page title, notes) and the waveform
     group label / separator (WaveHeader, drawn across the lanes it names) are annotations, not components."""
     return [s for s in p.shapes.values()
             if not s.one_d and s.master and s.id not in p.containers and not _is_junction(s)
-            and s.master.lower() not in ("text", "waveheader")]
+            and s.master.lower() not in ("text", "waveheader") and not _is_block_port(s)]
 
 
 def c001(doc, ctx: LintCtx):

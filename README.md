@@ -30,6 +30,14 @@ Windows 桌面版 Visio（透過 COM）＋ WSL。
 
 同一份 spec 在任何機器上畫出同一張圖：算法不看機器上裝了什麼。
 
+### block diagram 的 port、boundary、跨線弧（0.11）
+
+- `ports:`：訊號的另一端不在這一頁（或同頁但很遠）時，不要為它發明一個方塊，也不要拉長線。在用它的方塊旁（或 container 邊外）放 schematic 的輸入／輸出符號（`PortIn` / `PortOut` / `PortInOut`），短線接到方塊，旁邊寫訊號名與 `peer`（例如 `from pulse_b`）。
+- `boundaries:`：跨時脈域是 container 裡的一條垂直虛線，左右各寫一個時脈名（`clk_a (400MHz)` | `clk_b`），不是方塊。
+- `jumps: arc | gap | none`：存好路徑的頁（`routes: fixed`）預設寫入跨線弧設定（頁面與每條線），水平線跨過垂直線；弧由 Visio 自己畫，不寫進路徑。
+
+格式見 `visiowork/block/spec.py` 開頭的說明。
+
 ## 測試
 
 ```

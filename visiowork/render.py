@@ -17,6 +17,8 @@ copy that is rendered, never in the document (`raw=True` renders the file as it 
 * `TextBkgnd` = 0 is Visio's "no text background"; libvisio fills the text box with colour 0 (black). The cell is dropped.
 * an instance with an EMPTY text (`<Text/>`, what Visio stores when a shape's text was cleared) shows its master's placeholder text.
   The copy hides that text (HideText).
+* a Geometry section an instance DELETES from its master (`<Section N="Geometry" IX="n" Del="1"/>`: a shape that draws its own
+  path, like a block diagram's port symbol) is still drawn from the master. The copy hides it (NoShow) instead.
 
 Needs `soffice` (or `libreoffice`) and `pdftoppm` (poppler) on PATH: `Unavailable` says which one is missing. Nothing else in the
 package imports this module."""
@@ -75,7 +77,7 @@ def _page_parts(z: zipfile.ZipFile) -> list:
 
 
 def normalise_page(xml: bytes) -> bytes:
-    """The page XML with the two cells libvisio 0.1.7 misreads corrected (see the module docstring)."""
+    """The page XML with what libvisio 0.1.7 misreads corrected (see the module docstring)."""
     root = ET.fromstring(xml)
     changed = False
     for s in iter_shapes(root):
@@ -86,6 +88,11 @@ def normalise_page(xml: bytes) -> bytes:
         if s.find(V + "Text") is not None and not (get_text(s) or "").strip() and find_cell(s, "HideText") is None:
             s.insert(0, ET.Element(V + "Cell", {"N": "HideText", "V": "1"}))
             changed = True
+        for sec in s.findall(V + "Section"):
+            if sec.get("N") == "Geometry" and sec.get("Del") == "1":
+                del sec.attrib["Del"]
+                ET.SubElement(sec, V + "Cell", {"N": "NoShow", "V": "1"})
+                changed = True
     return ET.tostring(root, encoding="utf-8", xml_declaration=True) if changed else xml
 
 

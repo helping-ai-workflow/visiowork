@@ -52,6 +52,29 @@ router?:    who draws the stored routes (`routes: fixed` only): ports (default) 
             ports = every edge end gets its own port first, the ports of a side spread evenly (>= 0.1 in apart) in an order
                     that makes no crossing, a straight hop keeps one height, a control edge ends on the top / bottom of a
                     block whose left / right carry data, then the search runs between the ports.
+ports?:     layout: flow | lanes. A port is a signal end that has NO box on this page (it leaves the drawn area), or whose peer box
+            is on the page but far away (more than about a third of the page): never invent a box for it, never draw the long wire.
+            [{id, name?: 1..3 lines of <= 20 chars (default: the id), dir: in|out|inout, at: block | container | frame id,
+              side?: left|right|top|bottom (default: in / inout left, out right), peer?: text such as "from pulse_b",
+              kind?: data|control (default data), bus?: bool, to?: block id (only with `at` a container / frame)}]
+            Drawn with the stencil's PortIn / PortOut / PortInOut master on a 0.5 in stub that ends on its own connection point of
+            `at`; the name beside the symbol, `peer` as a second smaller line. `at` a block: the symbol stands beside that side of
+            the block; several ports of one side are spread in declaration order (top to bottom, left to right), no two closer
+            than the symbol's height + 0.1 in, and the layout makes room (a wider gap, a taller row). `at` a container / frame:
+            the symbol stands just OUTSIDE that edge, the stub ends on the edge (the signal crosses that boundary); with
+            `to: <block>` the port stands level with that block and the wire goes on from the edge to the block, routed like any
+            edge (one connector: symbol -> block). A port is an obstacle for routes and labels like a block. An edge never names
+            a port: a port is wired by its own `at` / `to`.
+boundaries?: layout: flow | lanes. A labelled line between two regions of one container: a clock-domain crossing is a boundary,
+            never a box. [{id, in: container | frame id, between: [block id, block id] | after: slot / column index,
+              lanes?: [lane ids] (layout: lanes; default: every lane the container spans), left: text, right: text}]
+            One dashed vertical line in the middle of the gap between the two neighbours' columns (`between`: two blocks, or
+            child containers' blocks, in neighbouring slots of `in`; `after: k`: between slot / column k and the next one), over
+            the height of the given lanes; `left` / `right` are written just left / right of the line near its top (and near the
+            top of every lane it crosses). The layout widens the gap so both texts fit. Routes cross the line; none runs along it.
+jumps?:     routes: fixed only: arc (default) | gap | none. The line jumps Visio draws where two stored routes cross: horizontal
+            wires jump over vertical ones. Written as cells on the page sheet and on every routed connector; the stored geometry
+            has no arcs (Visio draws its own).
 """
 from __future__ import annotations
 
@@ -79,6 +102,10 @@ BANDS_DIRS = ("rows", "columns")
 LAYOUTS = ("grid", "lanes", "flow")
 ROUTES = ("visio", "fixed")
 ROUTERS = ("ports", "maze")
+JUMPS = ("arc", "gap", "none")
+PORT_DIRS = ("in", "out", "inout")
+PORT_SIDES = ("left", "right", "top", "bottom")
+MAX_PORT_LINES = 3
 STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "bus_weight", "arrow", "control_color", "control_pattern",
               "container_fills", "classes")
 LARGE_ONLY = ("bands_dir", "show_control", "layout", "lanes", "routes")
@@ -148,6 +175,30 @@ class Lane:
 
 
 @dataclass
+class Port:
+    id: str
+    name: str
+    dir: str = "in"
+    at: str = ""
+    side: str = ""                  # "" = by dir: in / inout left, out right
+    peer: str = ""
+    flow: str = "data"
+    bus: bool = False
+    to: Optional[str] = None        # the block inside `at` (a container / frame) that finally uses the signal
+
+
+@dataclass
+class Boundary:
+    id: str
+    host: str                       # `in`: the container / frame the line runs through
+    between: Optional[tuple] = None
+    after: Optional[int] = None
+    lanes: list = field(default_factory=list)
+    left: str = ""
+    right: str = ""
+
+
+@dataclass
 class BlockSpec:
     kind: str
     title: str = ""
@@ -166,6 +217,9 @@ class BlockSpec:
     router: str = ""              # "" = ports; only with routes: fixed
     show_id: bool = True
     style: dict = field(default_factory=dict)
+    ports: list = field(default_factory=list)
+    boundaries: list = field(default_factory=list)
+    jumps: str = ""               # "" = arc (routes: fixed only)
     _nocell: list = field(default_factory=list)      # blocks written without a `cell`
     _given: tuple = ()            # large-only keys present in the source (validate refuses them on a small diagram)
 
@@ -252,7 +306,29 @@ def from_dict(d: dict) -> BlockSpec:
                              str(e.get("label") or ""), flow, bool(e.get("bus", False)),
                              str(e.get("layer", flow)), str(e.get("color") or ""), e.get("weight") or 0.0))
     sp.domains = _seq(d, "domains")
+    sp.jumps = str(d.get("jumps") or "")
+    for p in _seq(d, "ports"):
+        _map(p, "port")
+        pid = str(_req(p, "id", "port"))
+        sp.ports.append(Port(pid, str(p.get("name") or pid), str(p.get("dir", "in")), str(_req(p, "at", f"port {pid}")),
+                             str(p.get("side") or ""), str(p.get("peer") or ""), str(p.get("kind", "data")), bool(p.get("bus", False)),
+                             (str(p["to"]) if p.get("to") is not None else None)))
+    for x in _seq(d, "boundaries"):
+        _map(x, "boundary")
+        xid = str(_req(x, "id", "boundary"))
+        bt = x.get("between")
+        if bt is not None and (not isinstance(bt, list) or len(bt) != 2):
+            raise SpecError(f"boundary {xid}: between must be [block id, block id], got {bt!r}")
+        ln = x.get("lanes")
+        if ln is not None and not isinstance(ln, list):
+            raise SpecError(f"boundary {xid}: lanes must be a list of lane ids, got {ln!r}")
+        sp.boundaries.append(Boundary(xid, str(_req(x, "in", f"boundary {xid}")), tuple(str(v) for v in bt) if bt is not None else None,
+                                      x.get("after"), [str(v) for v in (ln or [])], str(x.get("left") or ""), str(x.get("right") or "")))
     return sp
+
+
+def port_side(p: Port) -> str:
+    return p.side or ("right" if p.dir == "out" else "left")
 
 
 def _is_color(v) -> bool:
@@ -290,6 +366,71 @@ def _validate_style(sp: BlockSpec) -> None:
                 raise SpecError(f"style.classes.{name}: needs fill \"#rrggbb\"")
 
 
+def _validate_ports(sp: BlockSpec, ids: dict, cmap: dict, lane_ids: list) -> None:
+    """ports / boundaries / jumps (see the module docstring)."""
+    fixed = (sp.routes or ("fixed" if sp.layout in ("lanes", "flow") else "visio")) == "fixed"
+    if sp.jumps and sp.jumps not in JUMPS:
+        raise SpecError(f"jumps must be arc|gap|none, got {sp.jumps!r}")
+    if sp.jumps and not fixed:
+        raise SpecError("jumps needs routes: fixed (layout: lanes or flow): with routes: visio the page keeps Visio's own setting")
+    if (sp.ports or sp.boundaries) and sp.layout not in ("flow", "lanes"):
+        raise SpecError("ports / boundaries need layout: flow (small) or lanes (large)")
+    blocks = {b.id: b for b in sp.blocks}
+
+    def inside(bid: str, holder: str) -> bool:
+        if ids.get(holder) == "frame":
+            return True
+        c = blocks[bid].parent
+        while c is not None:
+            if c == holder:
+                return True
+            c = cmap[c].parent
+        return False
+    for p in sp.ports:
+        what = f"port {p.id}"
+        if p.dir not in PORT_DIRS:
+            raise SpecError(f"{what}: dir must be in|out|inout, got {p.dir!r}")
+        if p.side and p.side not in PORT_SIDES:
+            raise SpecError(f"{what}: side must be left|right|top|bottom, got {p.side!r}")
+        if p.flow not in FLOWS:
+            raise SpecError(f"{what}: kind must be data|control, got {p.flow!r}")
+        if ids.get(p.at) not in ("block", "container", "frame"):
+            raise SpecError(f"{what}: at {p.at!r} is not a block, a container or the frame")
+        if ids[p.at] == "container" and cmap[p.at].frameless:
+            raise SpecError(f"{what}: at {p.at!r} is a frameless container: it has no edge to cross")
+        lines = p.name.split("\n")
+        if len(lines) > MAX_PORT_LINES or any(not ln or len(ln) > MAX_LABEL for ln in lines):
+            raise SpecError(f"{what}: name is 1..{MAX_PORT_LINES} lines of 1..{MAX_LABEL} chars")
+        if "\n" in p.peer or len(p.peer) > MAX_NOTE:
+            raise SpecError(f"{what}: peer is one line of at most {MAX_NOTE} chars")
+        if p.to is not None:
+            if ids[p.at] == "block":
+                raise SpecError(f"{what}: `to` needs `at` a container / frame (at a block the port already ends on its user)")
+            if ids.get(p.to) != "block" or not inside(p.to, p.at):
+                raise SpecError(f"{what}: to {p.to!r} is not a block inside {p.at!r}")
+    for x in sp.boundaries:
+        what = f"boundary {x.id}"
+        if ids.get(x.host) not in ("container", "frame"):
+            raise SpecError(f"{what}: in {x.host!r} is not a container or the frame")
+        if (x.between is None) == (x.after is None):
+            raise SpecError(f"{what}: give `between: [block, block]` or `after: <slot / column index>` (one of them)")
+        if x.after is not None and (isinstance(x.after, bool) or not isinstance(x.after, int) or x.after < 0):
+            raise SpecError(f"{what}: after must be a non-negative integer, got {x.after!r}")
+        for bid in x.between or ():
+            if ids.get(bid) != "block" or not inside(bid, x.host):
+                raise SpecError(f"{what}: between {bid!r} is not a block inside {x.host!r}")
+        if not x.left or not x.right:
+            raise SpecError(f"{what}: needs `left` and `right` (the two names written beside the line)")
+        for txt in (x.left, x.right):
+            if "\n" in txt or len(txt) > MAX_NOTE:
+                raise SpecError(f"{what}: left / right are one line of at most {MAX_NOTE} chars")
+        if x.lanes and sp.layout != "lanes":
+            raise SpecError(f"{what}: `lanes` needs layout: lanes")
+        for ln in x.lanes:
+            if ln not in lane_ids:
+                raise SpecError(f"{what}: unknown lane {ln!r}")
+
+
 def load(path) -> BlockSpec:
     with open(path, encoding="utf-8") as f:
         sp = from_dict(yaml.safe_load(f))
@@ -302,7 +443,8 @@ def validate(sp: BlockSpec) -> BlockSpec:
         raise SpecError(f"kind must be small|large, got {sp.kind!r}")
     ids = {}
     allitems = ([("block", b.id) for b in sp.blocks] + [("outside", o.id) for o in sp.outside]
-                + [("container", c.id) for c in sp.containers] + [("band", b.id) for b in sp.bands])
+                + [("container", c.id) for c in sp.containers] + [("band", b.id) for b in sp.bands]
+                + [("port", p.id) for p in sp.ports] + [("boundary", x.id) for x in sp.boundaries])
     if sp.frame:
         allitems.append(("frame", sp.frame["id"]))
     for k, i in allitems:
@@ -445,10 +587,13 @@ def validate(sp: BlockSpec) -> BlockSpec:
             if bid in owner and owner[bid] != did:
                 raise SpecError(f"block {bid!r} is in two clock domains ({owner[bid]} and {did})")
             owner[bid] = did
+    _validate_ports(sp, ids, cmap, lane_ids)
     for e in sp.edges:
         what = f"edge {e.src}->{e.dst}"
         for end in (e.src, e.dst):
-            if end not in ids or ids[end] == "band":
+            if ids.get(end) == "port":
+                raise SpecError(f"{what}: {end!r} is a port: a port is wired by its own `at` / `to`, no edge names it")
+            if end not in ids or ids[end] in ("band", "boundary"):
                 raise SpecError(f"{what}: unknown block {end!r}")
         if not e.label:
             raise SpecError(f"{what}: missing label (R3)")

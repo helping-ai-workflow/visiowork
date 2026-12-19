@@ -1,0 +1,703 @@
+"""0.11.0: ports (a signal end without a box on the page), boundaries (a labelled line between two regions), line jumps for
+stored routes, and the preview's line patterns. Every name here is made up."""
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import zipfile
+import xml.etree.ElementTree as ET
+
+import pytest
+import yaml
+
+from visiowork import audit as audit_mod
+from visiowork import preview as pv
+from visiowork.block import build as B
+from visiowork.block import extra as X
+from visiowork.block import layout as L
+from visiowork.block import route as R
+from visiowork.block import spec as S
+from visiowork.lint import runner
+from visiowork.sim import FakeVisio
+
+import test_block_flow as TF
+import test_block_lanes as TL
+import test_block_router as TR
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+V = "{http://schemas.microsoft.com/office/visio/2012/main}"
+
+# a lanes page: in / out / inout ports on blocks and on a container edge (with and without `to`), a far control signal drawn as a
+# port with its peer at each end (hold_req: alarm_hub -> check_unit), a clock-domain boundary through pipe_core
+PORT_LANES = """
+kind: large
+title: chip_top
+layout: lanes
+show_id: false
+show_control: true
+lanes:
+  - {id: ctl}
+  - {id: main}
+containers:
+  - {id: core, name: pipe_core, cell: [0, 0]}
+  - {id: link, name: link_core, cell: [0, 1]}
+blocks:
+  - {id: s0, name: xfer_a, role: datapath, parent: core, lane: main, cell: [0, 0]}
+  - {id: s1, name: pulse_a, role: datapath, parent: core, lane: main, cell: [0, 1]}
+  - {id: s2, name: check_unit, role: datapath, parent: core, lane: main, cell: [0, 2]}
+  - {id: c0, name: regs_core, role: control, parent: core, lane: ctl, cell: [0, 1]}
+  - {id: t0, name: pulse_b, role: datapath, parent: link, lane: main, cell: [0, 0]}
+  - {id: t1, name: alarm_hub, role: safety, parent: link, lane: ctl, cell: [0, 0]}
+edges:
+  - {from: s0, to: s1, label: data, bus: true}
+  - {from: s1, to: s2, label: data, bus: true}
+  - {from: s2, to: t0, label: line, bus: true}
+  - {from: c0, to: s1, label: cfg, kind: control}
+  - {from: t0, to: t1, label: fault, kind: control}
+ports:
+  - {id: p_in, name: data_in, dir: in, at: core, to: s0, bus: true}
+  - {id: p_clk, name: clk_a, dir: in, at: core, side: left, kind: control}
+  - {id: p_cfg, name: "cfg_bus\\n[31:0]", dir: inout, at: c0, side: left}
+  - {id: p_hold, name: hold_req, dir: in, at: s2, side: top, peer: from alarm_hub, kind: control}
+  - {id: p_hold_o, name: hold_req, dir: out, at: t1, side: right, peer: to check_unit, kind: control}
+  - {id: p_out, name: line_out, dir: out, at: t0, side: right, bus: true}
+  - {id: p_irq, name: irq, dir: out, at: link, side: bottom, to: t0, kind: control}
+boundaries:
+  - {id: cdc, in: core, between: [s1, s2], left: "clk_a (400MHz)", right: clk_b}
+"""
+
+# the same on a flow page (the frame is the container), beside an outside box
+PORT_FLOW = """
+kind: small
+title: pipe_core
+show_id: false
+blocks:
+  - {id: b0, name: xfer_a, role: datapath}
+  - {id: b1, name: pulse_a, role: datapath}
+  - {id: b2, name: check_unit, role: datapath}
+  - {id: b3, name: pulse_b, role: datapath}
+  - {id: b4, name: regs_core, role: control}
+  - {id: b5, name: alarm_hub, role: safety}
+outside:
+  - {id: sink, name: line_io, role: neighbour, side: downstream}
+edges:
+  - {from: b0, to: b1, label: data, bus: true}
+  - {from: b1, to: b2, label: data, bus: true}
+  - {from: b2, to: b3, label: data, bus: true}
+  - {from: b3, to: sink, label: line, bus: true}
+  - {from: b4, to: b1, label: cfg, kind: control}
+  - {from: b1, to: b5, label: fault, kind: control}
+  - {from: b3, to: b5, label: fault, kind: control}
+ports:
+  - {id: p_in, name: data_in, dir: in, at: frame, to: b0, bus: true}
+  - {id: p_clk, name: clk_a, dir: in, at: frame, side: left, kind: control}
+  - {id: p_bus, name: "cfg_bus\\n[31:0]", dir: inout, at: b4, side: left}
+  - {id: p_stop, name: stop_req, dir: in, at: b3, side: top, peer: from alarm_hub, kind: control}
+  - {id: p_stop_o, name: stop_req, dir: out, at: b5, side: right, peer: to pulse_b, kind: control}
+  - {id: p_irq, name: irq, dir: out, at: frame, side: bottom, to: b5, kind: control}
+  - {id: p_st, name: status, dir: out, at: frame, side: top}
+boundaries:
+  - {id: cdc, in: frame, between: [b1, b2], left: clk_a, right: "clk_b (100MHz)"}
+"""
+
+SPECS = {"lanes": PORT_LANES, "flow": PORT_FLOW}
+ROUTERS = ["ports", "maze"]
+CASES = [(n, r) for n in SPECS for r in ROUTERS]
+
+
+def sp(text, **upd):
+    d = yaml.safe_load(text)
+    d.update(upd)
+    s = S.from_dict(d)
+    S.validate(s)
+    return s
+
+
+class Built:
+    """One fixture drawn by one router: the spec, its layout, and what the ops say."""
+
+    def __init__(self, name, router):
+        self.s = sp(SPECS[name])
+        self.lay = L.place(self.s)
+        self.ops = B.block_ops(self.s, link_pages=set(), router=router).ops
+        ref = {o["ref"]: o for o in self.ops}
+        self.wires = {}                 # port id -> route points
+        self.edges = []                 # (label, route points, label box)
+        for o in self.ops:
+            if o["kind"] != "route":
+                continue
+            c = ref[o["shape"]]
+            pts = [tuple(p) for p in o["points"]]
+            if c["data"].get("BkPort"):
+                self.wires[c["data"]["BkPort"]] = pts
+            else:
+                at, w = o["label_at"], o["label_w"]
+                self.edges.append((c["data"]["BkLabel"], pts, (at[0] - w / 2, at[1] - 0.07, w, 0.14)))
+        self.drops = {o["data"]["BkId"]: o for o in self.ops if o["kind"] == "drop" and o.get("data", {}).get("BkId")}
+        self.cps = {}                   # drop ref -> [cp_add]
+        for o in self.ops:
+            if o["kind"] == "cp_add":
+                self.cps.setdefault(o["shape"], []).append(o)
+
+    def rect(self, bid):
+        return self.lay.rect[bid]
+
+    def boxes(self):
+        return {x.id: self.lay.rect[x.id] for x in list(self.s.blocks) + list(self.s.outside)}
+
+    def cp_xy(self, bid):
+        """Page points of the connection points added to the shape of `bid`."""
+        d = self.drops[bid]
+        x, y, w, h = d["x"] - d["w"] / 2, d["y"] - d["h"] / 2, d["w"], d["h"]
+        return [(round(x + c["fx"] * w, 4), round(y + c["fy"] * h, 4)) for c in self.cps.get(d["ref"], [])]
+
+
+_BUILT: dict = {}
+
+
+def built(name, router) -> Built:
+    if (name, router) not in _BUILT:
+        _BUILT[(name, router)] = Built(name, router)
+    return _BUILT[(name, router)]
+
+
+def over(a, b, tol=1e-6) -> bool:
+    return a[0] < b[0] + b[2] - tol and b[0] < a[0] + a[2] - tol and a[1] < b[1] + b[3] - tol and b[1] < a[1] + a[3] - tol
+
+
+def hits(pts, r) -> bool:
+    return any(R._seg_hits(a, b, r) for a, b in zip(pts, pts[1:]))
+
+
+def cli(*args):
+    return subprocess.run([sys.executable, "-m", "visiowork", *args], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
+
+
+# ---------------------------------------------------------------- A. ports: the spec
+def test_port_spec_is_read_and_checked():
+    s = sp(PORT_LANES)
+    assert [p.id for p in s.ports][:2] == ["p_in", "p_clk"] and s.ports[0].to == "s0" and s.ports[2].name == "cfg_bus\n[31:0]"
+    assert S.port_side(s.ports[0]) == "left" and S.port_side(s.ports[5]) == "right"        # in: left, out: right by default
+    d = yaml.safe_load(PORT_LANES)
+    for upd, msg in (({"dir": "sideways"}, "dir must be in"), ({"side": "front"}, "side must be"), ({"at": "nowhere"}, "is not a block"),
+                     ({"kind": "clock"}, "kind must be"), ({"name": "a\nb\nc\nd"}, "1..3 lines"), ({"peer": "x" * 30}, "peer is one line")):
+        dd = json.loads(json.dumps(d))
+        dd["ports"][2].update(upd)
+        with pytest.raises(S.SpecError, match=msg):
+            S.validate(S.from_dict(dd))
+    dd = json.loads(json.dumps(d))
+    dd["ports"][2]["to"] = "s1"                                     # `to` belongs to a container port
+    with pytest.raises(S.SpecError, match="needs `at` a container"):
+        S.validate(S.from_dict(dd))
+    dd = json.loads(json.dumps(d))
+    dd["ports"][0]["to"] = "t0"                                     # t0 is not inside core
+    with pytest.raises(S.SpecError, match="not a block inside"):
+        S.validate(S.from_dict(dd))
+    dd = json.loads(json.dumps(d))
+    dd["ports"].append({"id": "s0", "dir": "in", "at": "s1"})       # ids are unique over blocks, containers, ports, boundaries
+    with pytest.raises(S.SpecError, match="duplicate id"):
+        S.validate(S.from_dict(dd))
+
+
+def test_no_free_edge_to_a_port():
+    d = yaml.safe_load(PORT_LANES)
+    d["edges"].append({"from": "p_clk", "to": "s0", "label": "clk"})
+    with pytest.raises(S.SpecError, match="is a port: a port is wired by its own"):
+        S.validate(S.from_dict(d))
+
+
+def test_ports_and_boundaries_need_flow_or_lanes():
+    d = yaml.safe_load(TL.GRID)
+    d["ports"] = [{"id": "p", "dir": "in", "at": "a"}]
+    with pytest.raises(S.SpecError, match="need layout: flow"):
+        S.validate(S.from_dict(d))
+
+
+# ---------------------------------------------------------------- A. ports: what is drawn
+@pytest.mark.parametrize("name,router", CASES)
+def test_a_port_is_the_stencil_master_turned_to_its_side(name, router):
+    bt = built(name, router)
+    for p in bt.s.ports:
+        d, g = bt.drops[p.id], bt.lay.ports[p.id]
+        assert d["master"].endswith("!" + {"in": "PortIn", "out": "PortOut", "inout": "PortInOut"}[p.dir])
+        assert d["data"]["BkKind"] == "port" and d["data"]["BkDir"] == p.dir and d["data"]["BkPeer"] == p.peer and d["data"]["BkAt"] == p.at
+        assert (d["w"], d["h"]) == ((X.SYM_L, X.SYM_H) if g.side in "WE" else (X.SYM_H, X.SYM_L))
+        toward = {"W": (1, 0), "E": (-1, 0), "N": (0, -1), "S": (0, 1)}[g.side]                 # from the symbol to `at`
+        assert g.point == (toward if p.dir != "out" else (-toward[0], -toward[1])), p.id        # in points at the box, out away from it
+        geo = next(o for o in bt.ops if o["kind"] == "geometry" and o["shape"] == d["ref"])
+        tip = [r for r in geo["rows"] if (r[1], r[2]) in (("Width*1", "Height*0.5"), ("Width*0", "Height*0.5"), ("Width*0.5", "Height*1"), ("Width*0.5", "Height*0"))]
+        want = {(1, 0): ("Width*1", "Height*0.5"), (-1, 0): ("Width*0", "Height*0.5"), (0, 1): ("Width*0.5", "Height*1"), (0, -1): ("Width*0.5", "Height*0")}[g.point]
+        assert [r[1:] for r in tip if tuple(r[1:]) == want], (p.id, geo["rows"])                # the arrow's tip is on that side of its box
+        texts = [o for o in bt.ops if o["kind"] == "set_text" and o["shape"] in (bt.drops[p.id + ".name"]["ref"],)]
+        assert texts[0]["text"] == p.name
+        if p.peer:                                                                              # the peer: a second, smaller line
+            pe, na = bt.drops[p.id + ".peer"], bt.drops[p.id + ".name"]
+            assert float(pe["cells"]["Char.Size"].split()[0]) < float(na["cells"]["Char.Size"].split()[0])
+            assert pe["y"] < na["y"]
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_every_port_symbol_is_outside_every_block_and_outside_its_container(name, router):
+    bt = built(name, router)
+    holders = {c.id for c in bt.s.containers} | ({bt.s.frame["id"]} if bt.s.frame else set())
+    for p in bt.s.ports:
+        g = bt.lay.ports[p.id]
+        for bid, r in bt.boxes().items():
+            for part in (g.sym, g.name, g.peer):
+                assert part is None or not over(part, r), (p.id, bid)
+        if p.at in holders:
+            for part in (g.sym, g.name, g.peer):
+                assert part is None or not over(part, bt.rect(p.at)), p.id
+        assert all(v >= 0 for v in g.solid[:2]) and g.solid[0] + g.solid[2] <= bt.lay.page[0] and g.solid[1] + g.solid[3] <= bt.lay.page[1]
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_the_stub_ends_on_a_connection_point_of_its_at(name, router):
+    bt = built(name, router)
+    for p in bt.s.ports:
+        g, pts = bt.lay.ports[p.id], bt.wires[p.id]
+        assert all((a[0] == b[0]) != (a[1] == b[1]) for a, b in zip(pts, pts[1:])), p.id         # orthogonal
+        sym_end, far_end = (pts[-1], pts[0]) if p.dir == "out" else (pts[0], pts[-1])
+        assert sym_end == g.start and sym_end in bt.cp_xy(p.id)                                   # on the symbol's own point `s`
+        assert g.tip in bt.cp_xy(p.at), p.id                                                      # a connection point of `at`, on its edge
+        x, y, w, h = bt.rect(p.at)
+        assert (g.tip[0] in (x, x + w) and y <= g.tip[1] <= y + h) or (g.tip[1] in (y, y + h) and x <= g.tip[0] <= x + w)
+        stub = abs(g.tip[0] - g.start[0]) + abs(g.tip[1] - g.start[1])
+        assert 0.4 <= stub <= 0.6 + 1e-9, (p.id, stub)
+        if p.to is None:
+            assert far_end == g.tip and len(pts) == 2
+        else:                                                                                     # the wire goes on to the block
+            assert far_end in bt.cp_xy(p.to), p.id
+            TR.side_of(bt.rect(p.to), far_end)
+            assert any(R._seg_hits(a, b, (g.tip[0] - 0.01, g.tip[1] - 0.01, 0.02, 0.02)) for a, b in zip(pts, pts[1:])), p.id   # through the edge point
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_a_to_port_stands_level_with_its_block(name, router):
+    bt = built(name, router)
+    for p in bt.s.ports:
+        if p.to is None:
+            continue
+        g = bt.lay.ports[p.id]
+        x, y, w, h = bt.rect(p.to)
+        if g.side in "WE":
+            assert y <= g.tip[1] <= y + h, p.id
+        else:
+            assert x <= g.tip[0] <= x + w, p.id
+    if name == "lanes" and router == "ports":
+        assert len(built(name, router).wires["p_in"]) == 2                    # level with its block: one straight piece
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_a_port_text_overlaps_nothing(name, router):
+    bt = built(name, router)
+    texts = [(p.id, r) for p in bt.s.ports for r in (bt.lay.ports[p.id].name, bt.lay.ports[p.id].peer) if r]
+    page_texts = B.text_rects(bt.s, bt.lay.rect, bt.lay.strips) + [r for x in bt.s.boundaries for _, r, _ in X.boundary_texts(x, bt.rect(x.id)[0], bt.lay.bounds[x.id])]
+    for i, (pid, r) in enumerate(texts):
+        for qid, q in texts[i + 1:]:
+            assert not over(r, q), (pid, qid)
+        for p in bt.s.ports:
+            assert not over(r, bt.lay.ports[p.id].sym), (pid, p.id)
+        for t in page_texts:
+            assert not over(r, t), (pid, t)
+        for label, pts, box in bt.edges:
+            assert not over(r, box), (pid, label)
+            assert not hits(pts, r), (pid, label)
+        for qid, pts in bt.wires.items():
+            assert not hits(pts, r), (pid, qid)
+        assert not over(r, bt.lay.legend_rect)
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_no_route_or_label_crosses_a_port_symbol(name, router):
+    bt = built(name, router)
+    for p in bt.s.ports:
+        sym = bt.lay.ports[p.id].sym
+        for label, pts, box in bt.edges:
+            assert not hits(pts, sym), (p.id, label)
+            assert not over(box, sym), (p.id, label)
+        for qid, pts in bt.wires.items():
+            if qid != p.id:
+                assert not hits(pts, sym), (p.id, qid)
+        for bid, r in bt.boxes().items():                                      # and a port's wire enters no block
+            assert not hits(bt.wires[p.id], (r[0] + 0.02, r[1] + 0.02, r[2] - 0.04, r[3] - 0.04)), (p.id, bid)
+
+
+def test_several_ports_of_one_side_are_spread_in_declaration_order():
+    d = yaml.safe_load(PORT_LANES)
+    d["ports"] = [{"id": f"q{i}", "name": f"sig_{i}", "dir": "in", "at": "s0", "side": "left"} for i in range(3)] \
+        + [{"id": f"u{i}", "name": f"up_{i}", "dir": "in", "at": "s1", "side": "top", "kind": "control"} for i in range(3)]
+    s = S.from_dict(d)
+    S.validate(s)
+    lay = L.place(s)
+    ys = [lay.ports[f"q{i}"].tip[1] for i in range(3)]
+    assert ys == sorted(ys, reverse=True) and all(a - b >= X.SYM_H + 0.1 - 1e-9 for a, b in zip(ys, ys[1:]))      # top to bottom
+    x, y, w, h = lay.rect["s0"]
+    assert all(y + 0.1 - 1e-9 <= v <= y + h - 0.1 + 1e-9 for v in ys)
+    xs = [lay.ports[f"u{i}"].tip[0] for i in range(3)]
+    assert xs == sorted(xs) and all(b - a >= X.SYM_H + 0.1 - 1e-9 for a, b in zip(xs, xs[1:]))                    # left to right
+    texts = [lay.ports[f"u{i}"].name for i in range(3)]
+    assert not any(over(a, b) for i, a in enumerate(texts) for b in texts[i + 1:])
+    v = FakeVisio()
+    v.apply(B.block_ops(s, link_pages=set()), 1)
+    assert errors(v) == []
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_a_wire_end_keeps_off_a_port_of_its_side(name, router):
+    """Ports take part in the port assignment: an edge end on a side that carries a port keeps the symbol's height + 0.1 in ... half
+    of it on either side of the stub."""
+    bt = built(name, router)
+    boxes = bt.boxes()
+    for p in bt.s.ports:
+        if p.at not in boxes:
+            continue
+        g = bt.lay.ports[p.id]
+        for label, pts, _ in bt.edges:
+            for q in (pts[0], pts[-1]):
+                if g.side in "WE" and q[0] == g.tip[0]:
+                    assert abs(q[1] - g.tip[1]) >= X.SYM_H / 2 + 0.1 - 1e-9, (p.id, label)
+                if g.side in "NS" and q[1] == g.tip[1]:
+                    assert abs(q[0] - g.tip[0]) >= X.SYM_H / 2 + 0.1 - 1e-9, (p.id, label)
+
+
+def errors(v):
+    rep = runner.run(v.doc, audit_mod.default_rules("block"), runner.LintCtx(kind="block", page_names={p.name for p in v.doc.pages}))
+    return [(x.rule, x.message) for x in rep.violations if x.severity in ("error", "warn")]
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_the_page_audits_clean_and_carries_the_new_kinds(name, router):
+    s = sp(SPECS[name])
+    v = FakeVisio()
+    v.apply(B.block_ops(s, link_pages=set(), router=router), 1)
+    assert errors(v) == []
+    pg = v.doc.pages[0]
+    kinds = {x.data.get("BkKind") for x in pg.shapes.values()}
+    assert {"port", "boundary"} <= kinds
+    stubs = [x for x in pg.shapes.values() if x.one_d and x.data.get("BkPort")]
+    assert len(stubs) == len(s.ports) and all(x.data["BkEdge"] == "1" and not x.text for x in stubs)
+    ctl = next(x for x in stubs if x.data["BkPort"] == "p_clk")
+    sym = TL.by_id(pg, "p_clk")
+    assert "control" in ctl.layers and "control" in sym.layers                # a control port lives on the control layer, symbol and wire
+
+
+def test_a_duplicate_port_id_and_a_port_on_a_block_are_reported():
+    s = sp(PORT_LANES)
+    v = FakeVisio()
+    v.apply(B.block_ops(s, link_pages=set()), 1)
+    pg = v.doc.pages[0]
+    TL.by_id(pg, "p_out").data["BkId"] = "p_in"
+    assert any(r == "B007" for r, _ in errors(v))
+    TL.by_id(pg, "p_in").data["BkId"] = "p_out"
+    sym, blk = TL.by_id(pg, "p_clk"), TL.by_id(pg, "s1")
+    sym.pin = blk.pin
+    got = errors(v)
+    assert any(r == "B016" and "port 'p_clk'" in m and "overlaps" in m for r, m in got), got
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_the_written_file_passes_check_with_no_warning(tmp_path, name, router):
+    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
+    spec.write_text(SPECS[name])
+    r = cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1", "--router", router)
+    assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
+    assert "check: PASS" in r.stdout and f"router: {router}" in r.stdout and "warnings: 0" in r.stdout
+    out = cli("check", "--doc", str(doc)).stdout
+    assert "check: PASS" in out and "warnings: 0" in out and "infos: 0" in out
+    a = cli("audit", "--doc", str(doc), "--kind", "block")
+    assert "severity: error" not in a.stdout and "unknown BkKind" not in a.stdout, a.stdout[-600:]
+
+
+# ---------------------------------------------------------------- B. boundaries
+@pytest.mark.parametrize("name,router", CASES)
+def test_the_boundary_line_sits_in_the_gap_with_its_names_on_their_own_sides(name, router):
+    bt = built(name, router)
+    x = bt.s.boundaries[0]
+    lx, y, w, h = bt.rect(x.id)
+    a, b = (bt.rect(i) for i in x.between)
+    left, right = (a, b) if a[0] < b[0] else (b, a)
+    assert w == 0.0 and left[0] + left[2] < lx < right[0]
+    assert abs((lx - left[0] - left[2]) - (right[0] - lx)) <= 0.05 + 1e-9                        # the middle of the gap
+    host = bt.rect(x.host)
+    assert host[1] <= y and y + h <= host[1] + host[3] and h > 1.0
+    d = bt.drops[x.id]
+    assert d["data"]["BkKind"] == "boundary" and d["cells"]["LinePattern"] == "2" and d["cells"]["LineWeight"] == f"{B.THIN_PT} pt"
+    assert d["cells"]["LineColor"] == B._rgb(B.OUTLINE)
+    geo = next(o for o in bt.ops if o["kind"] == "geometry" and o["shape"] == d["ref"])
+    assert geo["rows"] == [["M", "Width*0.5", "Height*0"], ["L", "Width*0.5", "Height*1"]]       # one vertical line
+    texts = X.boundary_texts(x, lx, bt.lay.bounds[x.id])
+    assert len(texts) == 2 * len(bt.lay.bounds[x.id])
+    for side, r, txt in texts:
+        assert txt == (x.left if side == "left" else x.right)
+        assert (r[0] + r[2] < lx) if side == "left" else (r[0] > lx)
+        assert left[0] + left[2] <= r[0] and r[0] + r[2] <= right[0]                             # inside the gap the layout widened
+        for bid, q in bt.boxes().items():
+            assert not over(r, q), (side, bid)
+    mine = {d["ref"] for k, d in bt.drops.items() if k.startswith(x.id + ".")}
+    drawn = sorted(o["text"] for o in bt.ops if o["kind"] == "set_text" and o["shape"] in mine)
+    assert drawn == sorted([x.left, x.right] * len(bt.lay.bounds[x.id]))
+
+
+def test_a_boundary_over_several_lanes_shows_both_names_in_each():
+    bt = built("lanes", "ports")
+    assert len(bt.lay.bounds["cdc"]) == 2                                                        # ctl and main: both lanes of pipe_core
+    one = L.place(sp(PORT_LANES, boundaries=[{"id": "cdc", "in": "core", "after": 1, "lanes": ["main"], "left": "clk_a", "right": "clk_b"}]))
+    assert len(one.bounds["cdc"]) == 1 and one.rect["cdc"][3] < bt.rect("cdc")[3]                # `after: 1` = the same gap; one lane only
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_no_block_or_label_touches_the_line_and_no_route_runs_along_it(name, router):
+    bt = built(name, router)
+    x = bt.s.boundaries[0]
+    lx, y, _, h = bt.rect(x.id)
+    strip = (lx - 0.05, y, 0.1, h)
+    for bid, r in bt.boxes().items():
+        assert not over(strip, r), bid
+    for p in bt.s.ports:
+        assert not over(strip, bt.lay.ports[p.id].solid), p.id
+    crossed = 0
+    for label, pts, box in bt.edges + [("port " + k, v, (0, 0, 0, 0)) for k, v in bt.wires.items()]:
+        assert not over(strip, box), label
+        for a, b in zip(pts, pts[1:]):
+            if a[0] == b[0]:                                                                     # a vertical piece near the line
+                assert abs(a[0] - lx) >= 0.1 - 1e-9 or max(a[1], b[1]) <= y or min(a[1], b[1]) >= y + h, label
+            elif min(a[0], b[0]) < lx < max(a[0], b[0]) and y < a[1] < y + h:
+                crossed += 1
+    assert crossed >= 1                                                                          # the data path does cross it: that is the crossing
+
+
+def test_the_router_goes_round_a_boundary_rather_than_along_it():
+    blocks = {"a": (1.0, 4.0, 1.0, 0.6), "z": (1.0, 1.0, 1.0, 0.6)}
+    free = R.route_all((6.0, 6.0), blocks, [(0, "a", "z", True)])[0]
+    assert len(free) == 2 and free[0][0] == free[1][0]                                           # one straight drop ...
+    wall = (free[0][0], 0.5, 5.5)
+    pts = R.route_all((6.0, 6.0), blocks, [(0, "a", "z", True)], walls=[wall])
+    assert 0 not in pts or all(a[0] != b[0] or abs(a[0] - wall[0]) >= 0.1 for a, b in zip(pts[0], pts[0][1:]))   # ... never on the line
+
+
+def test_a_block_across_a_boundary_is_a_lint_error():
+    s = sp(PORT_LANES)
+    v = FakeVisio()
+    v.apply(B.block_ops(s, link_pages=set()), 1)
+    assert errors(v) == []
+    pg = v.doc.pages[0]
+    line, blk = TL.by_id(pg, "cdc"), TL.by_id(pg, "s1")
+    blk.pin = (line.pin[0], blk.pin[1])                                                          # the block is moved onto the line
+    got = errors(v)
+    assert any(r == "B016" and "lies across boundary 'cdc'" in m for r, m in got), got
+    v = FakeVisio()
+    v.apply(B.block_ops(s, link_pages=set()), 1)
+    pg = v.doc.pages[0]
+    line = TL.by_id(pg, "cdc")
+    wire = next(x for x in pg.shapes.values() if x.one_d and x.data.get("BkLabel") == "cfg")
+    wire.verts = [(line.pin[0], line.pin[1] - 0.5), (line.pin[0], line.pin[1] + 0.5)]
+    assert any(r == "B016" and "runs along boundary" in m for r, m in errors(v))
+
+
+def test_boundary_spec_is_checked():
+    d = yaml.safe_load(PORT_LANES)
+    for upd, msg in (({"in": "s0"}, "is not a container"), ({"after": 0}, "one of them"), ({"left": ""}, "needs `left` and `right`"),
+                     ({"between": ["s1", "t0"]}, "not a block inside"), ({"lanes": ["nope"]}, "unknown lane")):
+        dd = json.loads(json.dumps(d))
+        dd["boundaries"][0].update(upd)
+        with pytest.raises(S.SpecError, match=msg):
+            S.validate(S.from_dict(dd))
+    dd = json.loads(json.dumps(d))
+    dd["boundaries"][0]["between"] = ["s0", "s2"]                                                # not neighbours: there is a column between
+    with pytest.raises(S.SpecError, match="not in neighbouring slots"):
+        L.place(S.from_dict(dd))
+    f = yaml.safe_load(PORT_FLOW)
+    f["boundaries"][0]["between"] = ["b0", "b2"]
+    with pytest.raises(S.SpecError, match="not in neighbouring columns"):
+        L.place(S.from_dict(f))
+
+
+# ---------------------------------------------------------------- C. line jumps
+def page_xml(doc):
+    with zipfile.ZipFile(doc) as z:
+        return ET.fromstring(z.read("visio/pages/pages.xml")), ET.fromstring(z.read("visio/pages/page1.xml"))
+
+
+def cells(el) -> dict:
+    return {c.get("N"): c.get("V") for c in el.findall(V + "Cell")}
+
+
+@pytest.mark.parametrize("mode,page_code,style,con_code", [("", "1", "1", "0"), ("arc", "1", "1", "0"), ("gap", "1", "2", "0"), ("none", "0", None, "1")])
+def test_line_jump_cells_on_the_page_and_on_every_routed_connector(tmp_path, mode, page_code, style, con_code):
+    """Microsoft's ShapeSheet reference: page LineJumpCode 1 = horizontal lines jump (0 none), LineJumpStyle 1 arc / 2 gap;
+    connector ConLineJumpCode 0 = as the page specifies (1 never), ConLineJumpStyle 1 arc / 2 gap."""
+    d = yaml.safe_load(TR.LONG)
+    if mode:
+        d["jumps"] = mode
+    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
+    spec.write_text(yaml.safe_dump(d))
+    r = cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1")
+    assert r.returncode == 0 and "check: PASS" in r.stdout, r.stdout[-600:]
+    pages, page = page_xml(doc)
+    sheet = cells(pages.find(V + "Page").find(V + "PageSheet"))
+    assert sheet["LineJumpCode"] == page_code
+    if style:
+        assert sheet["LineJumpStyle"] == style and sheet["PageLineJumpDirX"] == "0" and sheet["PageLineJumpDirY"] == "0"
+        assert 0 < float(sheet["LineJumpFactorX"]) <= 1 and 0 < float(sheet["LineJumpFactorY"]) <= 1
+    wires = [s for s in page.iter(V + "Shape") if "ConFixedCode" in cells(s)]
+    assert len(wires) == len(d["edges"])
+    for s in wires:
+        c = cells(s)
+        assert c["ConFixedCode"] == "2" and c["ConLineJumpCode"] == con_code
+        if style:
+            assert c["ConLineJumpStyle"] == style and c["ConLineJumpDirX"] == "0" and c["ConLineJumpDirY"] == "0"
+        geo = [x for x in s.findall(V + "Section") if x.get("N") == "Geometry" and x.get("Del") != "1"]
+        rows = [r.get("T") for x in geo for r in x.findall(V + "Row") if r.get("Del") != "1"]
+        assert rows and set(rows) <= {"MoveTo", "LineTo"}                       # no arc is baked into the route: Visio draws its own jumps
+
+
+def test_jumps_key_is_checked_and_only_stored_routes_get_the_cells():
+    with pytest.raises(S.SpecError, match="jumps must be arc"):
+        sp(TR.LONG, jumps="loop")
+    with pytest.raises(S.SpecError, match="jumps needs routes: fixed"):
+        sp(TL.GRID, jumps="arc")
+    with pytest.raises(S.SpecError, match="jumps needs routes: fixed"):
+        sp(TR.LONG, routes="visio", jumps="arc")
+    for ops in (B.block_ops(sp(TL.GRID), link_pages=set()).ops, B.block_ops(sp(TR.LONG), link_pages=set(), routed=False).ops):
+        assert "set_page_cells" not in [o["kind"] for o in ops] and "LineJump" not in json.dumps(ops)      # Visio routes: its setting stays
+    ops = B.block_ops(sp(TR.LONG), link_pages=set(), scope="one").ops
+    assert "set_page_cells" not in [o["kind"] for o in ops] and "ConLineJumpCode" in json.dumps(ops)       # a shared page keeps its sheet
+    ops = B.block_ops(sp(PORT_LANES), link_pages=set()).ops
+    stubs = [o for o in ops if o["kind"] == "connect" and o["data"].get("BkPort")]
+    assert stubs and all(o["cells"]["ConFixedCode"] == "2" and o["cells"]["ConLineJumpCode"] == "0" for o in stubs)
+
+
+# ---------------------------------------------------------------- D. the preview draws the stored line pattern
+def test_preview_draws_a_dashed_edge_dashed(tmp_path):
+    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
+    spec.write_text(PORT_LANES)
+    assert cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1").returncode == 0
+    sc = pv.scene(str(doc), 1)
+    wires = [p for p in sc.items if p.get("tag") == "wire"]
+    s = sp(PORT_LANES)
+    assert len(wires) == len(s.edges) + len(s.ports)
+    dashed = [p for p in wires if p.get("dash")]
+    want = sum(1 for e in s.edges if e.flow == "control") + sum(1 for p in s.ports if p.flow == "control")
+    assert len(dashed) == want and all(p["pattern"] == 2 for p in dashed)       # control: stored pattern 2
+    assert all(p["pattern"] == 1 for p in wires if not p.get("dash"))
+    assert "stroke-dasharray" in sc.to_svg()
+    line = [p for p in sc.items if p.get("tag") == "boundary"]
+    assert len(line) == 1 and line[0]["dash"] and len(line[0]["pts"]) == 2 and line[0]["pts"][0][0] == line[0]["pts"][1][0]
+    syms = [p for p in sc.items if p.get("tag") == "blockport"]
+    assert len(syms) == len(s.ports) and all(p["closed"] for p in syms)
+    lay = L.place(s)
+    for p in syms:                                                              # each symbol where the layout put it, in its own box
+        g = lay.ports[p["label"]]
+        xs, ys = [q[0] for q in p["pts"]], [q[1] for q in p["pts"]]
+        assert min(xs) == pytest.approx(g.sym[0], abs=1e-3) and max(xs) == pytest.approx(g.sym[0] + g.sym[2], abs=1e-3)
+        assert min(ys) == pytest.approx(g.sym[1], abs=1e-3) and max(ys) == pytest.approx(g.sym[1] + g.sym[3], abs=1e-3)
+    sample = [p for p in sc.items if p.get("tag") == "sample"]
+    assert any(p["dash"] for p in sample) and any(not p["dash"] for p in sample)      # the legend's line samples, too
+
+
+def test_a_style_that_draws_control_solid_previews_solid(tmp_path):
+    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
+    spec.write_text(TL.LANES)                                                   # control_pattern: 1
+    assert cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1").returncode == 0
+    assert not [p for p in pv.scene(str(doc), 1).items if p.get("tag") == "wire" and p.get("dash")]
+
+
+def test_render_copy_hides_a_geometry_section_an_instance_deletes():
+    from visiowork import render as RD
+    xml = (f'<PageContents xmlns="{V[1:-1]}"><Shapes><Shape ID="1" Master="2"><Text>x</Text>'
+           '<Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"/></Section><Section N="Geometry" IX="1" Del="1"/></Shape></Shapes></PageContents>').encode()
+    root = ET.fromstring(RD.normalise_page(xml))
+    sec = [s for s in root.iter(V + "Section") if s.get("IX") == "1"][0]
+    assert sec.get("Del") is None and cells(sec) == {"NoShow": "1"}
+
+
+# ---------------------------------------------------------------- old specs build as before
+JUMP = ("ConLineJumpCode", "ConLineJumpStyle", "ConLineJumpDirX", "ConLineJumpDirY")
+
+
+def norm(ops) -> str:
+    """The ops without the line-jump additions of 0.11.0, refs renumbered over what is left."""
+    kept = [o for o in ops if o["kind"] != "set_page_cells"]
+    ref = {o["ref"]: f"r{n + 1}" for n, o in enumerate(kept)}
+    out = []
+    for o in kept:
+        o = json.loads(json.dumps(o))
+        for k, v in o.items():
+            if isinstance(v, str) and v in ref:
+                o[k] = ref[v]
+        if "cells" in o:
+            for k in JUMP:
+                o["cells"].pop(k, None)
+        out.append(o)
+    return json.dumps(out, sort_keys=True)
+
+
+OLD = {"flow": TF.FLOW, "lanes": TL.LANES, "long": TR.LONG, "big": TR.big(), "grid": TL.GRID, "small": TL.SMALL}
+GOLDEN = json.loads((ROOT / "tests" / "fixtures" / "block_ops_0_10" / "hashes.json").read_text())
+
+
+@pytest.mark.parametrize("key", sorted(GOLDEN))
+def test_a_spec_without_the_new_keys_builds_as_0_10_did(key):
+    """hashes.json: the ops 0.10.0 wrote for the existing fixtures (count, sha256 of `norm`). 0.11.0 adds the line-jump cells to
+    stored routes and nothing else: the same shapes, places, routes, labels and connection points, op for op."""
+    name, router = key.split("/")
+    ops = B.block_ops(sp(OLD[name]), link_pages=set(), router="" if router == "visio" else router).ops
+    count, sha = GOLDEN[key]
+    kept = [o for o in ops if o["kind"] != "set_page_cells"]
+    assert len(kept) == count and hashlib.sha256(norm(ops).encode()).hexdigest() == sha
+    assert len(ops) - len(kept) == (1 if name not in ("grid", "small") else 0)
+    plain = B.block_ops(sp(OLD[name], **({"jumps": "none"} if name not in ("grid", "small") else {})), link_pages=set(),
+                        router="" if router == "visio" else router).ops
+    assert hashlib.sha256(norm(plain).encode()).hexdigest() == sha
+
+
+# ---------------------------------------------------------------- tight places
+@pytest.mark.parametrize("router", ROUTERS)
+def test_a_to_port_behind_a_block_still_gets_an_orthogonal_wire_through_its_edge_point(router):
+    """The block that uses the signal is not the one next to the edge: the wire turns right behind the edge (0.3 in of room) and
+    goes round the block in the way."""
+    d = yaml.safe_load(TL.LANES)
+    d["ports"] = [{"id": "px", "name": "sig_x", "dir": "out", "at": "stage_a", "side": "right", "peer": "to pulse_b", "to": "t1"}]
+    s = S.from_dict(d)
+    S.validate(s)
+    ops = B.block_ops(s, link_pages=set(), router=router)
+    lay = L.place(s)
+    g = lay.ports["px"]
+    pts = [tuple(p) for p in [o for o in ops.ops if o["kind"] == "route"][-1]["points"]]
+    assert pts[-1] == g.start and g.tip in pts or any(R._seg_hits(a, b, (g.tip[0] - 0.01, g.tip[1] - 0.01, 0.02, 0.02)) for a, b in zip(pts, pts[1:]))
+    assert all((a[0] == b[0]) != (a[1] == b[1]) for a, b in zip(pts, pts[1:]))
+    x, y, w, h = lay.rect["t2"]
+    assert not hits(pts, (x + 0.02, y + 0.02, w - 0.04, h - 0.04))
+    v = FakeVisio()
+    v.apply(ops, 1)
+    assert errors(v) == []
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])
+@pytest.mark.parametrize("dir_", ["in", "out", "inout"])
+def test_every_side_and_direction_builds_clean_on_both_layouts(side, dir_):
+    for text, at_block, holder, to in ((TL.LANES, "t2", "stage_a", "t1"), (TF.FLOW, "HWP_2", "frame", "HWP_4")):
+        for at, tgt in ((at_block, None), (holder, None), (holder, to)):
+            d = yaml.safe_load(text)
+            d["ports"] = [{"id": "px", "name": "sig_x", "dir": dir_, "at": at, "side": side, "kind": "control", **({"to": tgt} if tgt else {})}]
+            s = S.from_dict(d)
+            S.validate(s)
+            ops = B.block_ops(s, link_pages=set())
+            assert sum(1 for o in ops.ops if o["kind"] == "route") == len(s.edges) + 1, (at, tgt)
+            v = FakeVisio()
+            v.apply(ops, 1)
+            assert errors(v) == [], (at, tgt)
+
+
+def test_the_new_op_validates_against_the_schema():
+    import jsonschema
+    from visiowork.ops import Ops
+    schema = json.loads((ROOT / "schemas" / "ops.schema.json").read_text())
+    o = Ops()
+    o.add("set_page_cells", page=1, cells=B.page_jump_cells("arc"))
+    jsonschema.validate(json.loads(o.to_json()), schema)
+    with pytest.raises(ValueError):
+        o.add("set_page_cells", page=1)

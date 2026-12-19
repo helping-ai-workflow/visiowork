@@ -764,6 +764,11 @@ function Do-Apply {
           F $pg.PageSheet 'PageWidth' ("{0} in" -f ([double]$op['width']).ToString('R', $script:Inv))
           F $pg.PageSheet 'PageHeight' ("{0} in" -f ([double]$op['height']).ToString('R', $script:Inv))
         }
+        'set_page_cells' {
+          # cells of the page's own sheet (name -> number): the line-jump cells of the Page Layout section
+          $pg = $script:Doc.Pages.Item([int]$op['page'])
+          foreach ($k in @($op['cells'].Keys)) { F $pg.PageSheet ([string]$k) (([double]$op['cells'][$k]).ToString('R', $script:Inv)) }
+        }
         default { throw "unknown op kind: $kind" }
       }
     }

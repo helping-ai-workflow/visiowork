@@ -30,4 +30,4 @@
 - {id: B015, severity: info, check: "visiowork.lint.block_rules:b015", applies: block, auto_fixable: false,
    message: "圖面內沒有 BkKind 的純文字（無填色無外框）：視為註解，不是方塊"}
 - {id: B016, severity: error, check: "visiowork.lint.block_rules:b016", applies: block, auto_fixable: false,
-   message: "方塊／外部方塊／圖例／標題互不重疊，frame／container 不壓到它們，方塊完全在自己的 frame／container 內"}
+   message: "方塊／外部方塊／port 符號／圖例／標題互不重疊，frame／container 不壓到它們，方塊完全在自己的 frame／container 內；boundary 線不被方塊跨過、不被線沿著走"}

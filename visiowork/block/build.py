@@ -7,6 +7,10 @@ Shape Data (BkKind / BkId / BkDiagram, + BkRole / BkShared / BkGated / BkLink on
 BkFlow / BkBus; `Scope` on all of them when a scope is given.
 
 Palette (R1), line weights (R4), layers (R16), sizes (R10, in layout.py) are fixed here / there.
+
+0.11.0 (flow / lanes pages): a port (`ports:`) is dropped from the stencil's PortIn / PortOut / PortInOut master (BkKind port), its
+wire is a connector with BkPort; a boundary (`boundaries:`) is one dashed line (BkKind boundary) with its two names; a page whose
+routes are stored carries the line-jump cells (`jumps:`) on its sheet and on every routed connector. Geometry: extra.py.
 """
 from __future__ import annotations
 
@@ -14,6 +18,7 @@ from visiowork import textw
 from visiowork.ops import NO_TEXT_BKGND, Ops
 from visiowork.schem.build import theme
 
+from . import extra as X
 from . import flow as F
 from . import lanes as L
 from . import ports as P
@@ -163,6 +168,9 @@ class _B:
         self.router = ""             # router asked for on the command line (overrides the spec's)
         self.engine = ""             # the router that drew the routes
         self.texts: list = []        # text_rects of the page (set with the routes)
+        self.ports: dict = {}        # port id -> extra.PortGeo (absolute)
+        self.port_ref: dict = {}     # port id -> drop ref of its symbol
+        self.port_wire: dict = {}    # port id -> page points of its wire (symbol end .. the edge / the block)
 
     def box(self, bid, kind, rect, text="", cells=None, role=None, extra=None, diagram=True, layer=None) -> str:
         x, y, w, h = rect
@@ -203,8 +211,12 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
     o = b.o
     for k, (x, y, w, h) in lay.rect.items():
         b.rect[k] = (x + b.dx, y + b.dy, w, h)
+    if sp.ports:
+        b.ports = X.place_ports(sp, b.rect)
     if not scope:      # the page is this diagram's alone: fit it (PNG export crops to the page)
         o.add("set_page_size", page=page, width=round(lay.page[0] + b.dx, 4), height=round(lay.page[1] + b.dy, 4))
+        if jump_mode(sp, routed):
+            o.add("set_page_cells", page=page, cells=page_jump_cells(jump_mode(sp, routed)))
     vis = visible_layers(sp)
     for name in LAYERS:
         if name in layers:
@@ -218,6 +230,7 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
     _structure(b, sp)
     if sp.layout == "lanes":
         _strips(b, sp)
+    _boundaries(b, sp)
     if sp.kind == "small":
         _domains(b, sp)          # frame < tint < block
     for blk in sp.blocks:
@@ -231,6 +244,7 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
     for ob in sp.outside:
         roles_used.add(ob.role)
         _outside(b, ob)
+    _ports(b, sp)
     if sp.frame or (sp.containers and not b.look.cfills and any(not c.cls for c in sp.containers)):
         roles_used.add("frame")
     styles = _edges(b, sp)
@@ -241,6 +255,31 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
               _box_cells(size="14 pt"))
     o.router = b.engine
     return o
+
+
+# Line jumps (Microsoft's ShapeSheet reference, Page Layout / Shape Layout sections). Page: LineJumpCode 1 = horizontal lines jump
+# (0 = none), LineJumpStyle 1 arc / 2 gap, LineJumpFactorX / Y = the jump's size relative to LineToLineX / Y (Visio's own 2/3),
+# PageLineJumpDirX / Y 0 = the default direction. Connector: ConLineJumpCode 0 = as the page specifies (1 = never), ConLineJumpStyle
+# 1 arc / 2 gap (its own, so it does not hang on the page's), ConLineJumpDirX / Y 0 = the page's direction.
+JUMP_STYLE = {"arc": 1, "gap": 2}
+
+
+def jump_mode(sp: BlockSpec, routed: bool = True) -> str:
+    """arc | gap | none for a page whose routes are stored; "" when Visio routes (its own setting stays)."""
+    return (sp.jumps or "arc") if (routed and fixed_routes(sp)) else ""
+
+
+def page_jump_cells(mode: str) -> dict:
+    if mode == "none":
+        return {"LineJumpCode": 0}
+    return {"LineJumpCode": 1, "LineJumpStyle": JUMP_STYLE[mode], "LineJumpFactorX": 0.66666666666667, "LineJumpFactorY": 0.66666666666667,
+            "PageLineJumpDirX": 0, "PageLineJumpDirY": 0}
+
+
+def connector_jump_cells(mode: str) -> dict:
+    if mode == "none":
+        return {"ConLineJumpCode": "1"}
+    return {"ConLineJumpCode": "0", "ConLineJumpStyle": str(JUMP_STYLE[mode]), "ConLineJumpDirX": "0", "ConLineJumpDirY": "0"}
 
 
 def visible_layers(sp: BlockSpec) -> tuple:
@@ -321,6 +360,51 @@ def _strips(b: _B, sp: BlockSpec) -> None:
         if label:
             tw = min(w - 0.1, L.up(textw.text_w(label, 9) + 0.15))
             b.box(sid + ".label", "note", (x + 0.05, y + h - 0.28, tw, 0.24), label, _box_cells(halign="0", size="9 pt", margin=0.02))
+
+
+def _boundaries(b: _B, sp: BlockSpec) -> None:
+    """A boundary: one dashed vertical line (pattern 2, the outline colour, a thin edge's weight) and its two names beside it under
+    the top of every lane it crosses."""
+    for x in sp.boundaries:
+        lx, y, _, h = b.rect[x.id]
+        r = b.box(x.id, "boundary", (round(lx - 0.01, 4), y, 0.02, h), "", _box_cells(None, b.look.outline(), 2, b.look.thin),
+                  extra={"BkIn": x.host, "BkLeft": x.left, "BkRight": x.right}, layer="data")
+        b.o.add("geometry", shape=r, rows=[["M", "Width*0.5", "Height*0"], ["L", "Width*0.5", "Height*1"]])
+        for n, (side, rect, txt) in enumerate(boundary_texts(b, x)):
+            b.box(f"{x.id}.{side}" + (f".{n // 2}" if n > 1 else ""), "note", rect, txt,
+                  _box_cells(halign="2" if side == "left" else "0", size=f"{_num(X.B_TEXT_PT)} pt", margin=0.02))
+
+
+def boundary_texts(b: _B, x) -> list:
+    return X.boundary_texts(x, b.rect[x.id][0], [round(v + b.dy, 4) for v in b.lay.bounds[x.id]])
+
+
+PORT_MASTER = {"in": "PortIn", "out": "PortOut", "inout": "PortInOut"}
+PEER_RGB = "#595959"
+
+
+def _ports(b: _B, sp: BlockSpec) -> None:
+    """A port: the stencil's port master (its outline turned to the side it stands on, so the symbol itself is never rotated), a
+    connection point `s` for its stub, its name and peer as two texts beyond it. On the layer of its kind, like its wire."""
+    lk = b.look
+    for p in sp.ports:
+        g = b.ports[p.id]
+        rgb = lk.ctl_rgb if p.flow == "control" else DATA_RGB
+        x, y, w, h = g.sym
+        data = {"Port": "", "BkKind": "port", "BkId": p.id, "BkDiagram": sp.kind, "BkDir": p.dir, "BkPeer": p.peer,
+                "BkAt": p.at, "BkTo": p.to or "", "BkName": enc_text(p.name), "BkFlow": p.flow, **b.sc}
+        r = b.port_ref[p.id] = b.o.add("drop", master=f"{b.stencil}!{PORT_MASTER[p.dir]}", page=b.page, x=round(x + w / 2, 4), y=round(y + h / 2, 4),
+                                       w=w, h=h, data=data,
+                                       cells={"HideText": "1", "LineColor": _rgb(rgb), "LineWeight": f"{_num(lk.thin)} pt", "LinePattern": "1"})
+        b.o.add("geometry", shape=r, rows=g.rows())
+        fx, fy, dx, dy = g.cp()
+        b.o.add("cp_add", shape=r, name="s", fx=fx, fy=fy, dx=dx, dy=dy)
+        b.o.add("layer_assign", shape=r, layer=p.flow)
+        size = f"{_num(X.name_pt(sp))} pt"
+        b.box(p.id + ".name", "note", g.name, p.name, _box_cells(halign=str(g.halign), size=size, color=rgb, margin=0.0), layer=p.flow)
+        if g.peer:
+            b.box(p.id + ".peer", "note", g.peer, p.peer,
+                  _box_cells(halign=str(g.halign), size=f"{_num(X.label_pt(sp))} pt", color=PEER_RGB, margin=0.0), layer=p.flow)
 
 
 def _domains(b: _B, sp: BlockSpec) -> None:
@@ -424,10 +508,28 @@ def _routes(b: _B, sp: BlockSpec) -> dict:
     if not (b.routed and fixed_routes(sp)):
         return {}
     blocks = {x.id: b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)}
-    texts = b.texts = text_rects(sp, b.rect, b.lay.strips)
+    texts = b.texts = text_rects(sp, b.rect, b.lay.strips) + [r for x in sp.boundaries for _, r, _ in boundary_texts(b, x)]
     fid = sp.frame["id"] if sp.frame else None
     edges = [(i, e.src, e.dst, e.flow == "data") for i, e in enumerate(sp.edges) if e.src in blocks and e.dst in blocks and e.src != e.dst]
     page = (b.lay.page[0] + b.dx, b.lay.page[1] + b.dy)
+    # ports: each is an obstacle; its stub is drawn already (a pin on its block); a `to` port's wire runs from its plug on the edge
+    more = {"solid": [g.solid for g in b.ports.values()], "walls": [(b.rect[x.id][0], b.rect[x.id][1], b.rect[x.id][1] + b.rect[x.id][3]) for x in sp.boundaries],
+            "held": {}, "loose": set()} if (sp.ports or sp.boundaries) else {}
+    port_pins, port_lines, plugs = [], [], {}
+    for n, p in enumerate(sp.ports):
+        g = b.ports[p.id]
+        port_lines.append((g.start, g.tip))
+        if p.to is None:
+            b.port_wire[p.id] = [g.tip, g.start] if p.dir == "out" else [g.start, g.tip]
+            if p.at in blocks:
+                port_pins.append((p.at, g.side, g.tip[1] if g.side in "WE" else g.tip[0], g.tip[1] if g.side in "WE" else g.tip[0]))
+            continue
+        key, plug = len(sp.edges) + n, f"port:{p.id}"
+        blocks[plug] = g.plug
+        more["loose"].add(plug)
+        plugs[key] = p
+        edges.append((key, p.to, plug, p.flow == "data") if p.dir == "out" else (key, plug, p.to, p.flow == "data"))
+        more["held"][(key, plug)] = ({"W": "E", "E": "W", "N": "S", "S": "N"}[g.side], g.tip[0], g.tip[1])
     framed = {}
     for i, e in enumerate(sp.edges):                  # an edge that ends on the frame itself
         if fid and (e.src == fid) != (e.dst == fid):
@@ -444,10 +546,28 @@ def _routes(b: _B, sp: BlockSpec) -> dict:
             box = b.rect[e.dst if e.src == fid else e.src]
             pins.append((e.dst if e.src == fid else e.src, "E" if abs(at[0] - box[0] - box[2]) < 1e-6 else "W", at[1], away[1]))
             lines += list(zip(pts, pts[1:]))
-        out = P.route_ports(page, blocks, edges, texts, pins, lines)
+        out = P.route_ports(page, blocks, edges, texts, pins + port_pins, lines + port_lines, **more)
     else:
-        out = R.route_all(page, blocks, edges, texts)
+        out = R.route_all(page, blocks, edges, texts, lines=port_lines, **more) if more else R.route_all(page, blocks, edges, texts)
+    for key, p in plugs.items():                      # the whole wire of a `to` port: symbol .. edge .. block
+        g, pts = b.ports[p.id], out.pop(key, None)
+        if pts and (pts[-1] if p.dir == "out" else pts[0]) == g.tip:
+            b.port_wire[p.id] = _clean((pts + [g.start]) if p.dir == "out" else ([g.start] + pts))
     out.update(framed)
+    return out
+
+
+def _clean(pts: list) -> list:
+    """The points of an orthogonal route without the ones that lie on a straight piece."""
+    out = [tuple(pts[0])]
+    for q in pts[1:]:
+        q = tuple(q)
+        if q == out[-1]:
+            continue
+        if len(out) > 1 and ((out[-2][0] == out[-1][0] == q[0]) or (out[-2][1] == out[-1][1] == q[1])):
+            out[-1] = q
+        else:
+            out.append(q)
     return out
 
 
@@ -458,7 +578,10 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     routes = _routes(b, sp)
     fcp = {} if routes and sp.layout == "flow" else _frame_cps(b, sp)      # flow: each frame edge has its own point, on its route
     obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)] + list(b.texts)     # what a label never lies on
-    wires = [seg for pts in routes.values() for seg in zip(pts, pts[1:])]
+    obstacles += [r for g in b.ports.values() for r in (g.sym, g.name, g.peer) if r]
+    obstacles += [(b.rect[x.id][0] - 0.04, b.rect[x.id][1], 0.08, b.rect[x.id][3]) for x in sp.boundaries]
+    wires = [seg for pts in list(routes.values()) + list(b.port_wire.values()) for seg in zip(pts, pts[1:])]
+    jump = connector_jump_cells(jump_mode(sp, b.routed)) if jump_mode(sp, b.routed) else {}
     lsize = {i: (textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1))
              for i, e in enumerate(sp.edges) if routes.get(i)}
     spots = dict(zip(lsize, R.place_labels([(routes[i], *lsize[i]) for i in lsize], obstacles, wires)))
@@ -476,6 +599,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
                 o.add("cp_add", shape=b.ref[bid], name=f"{end}{i}", fx=round((p[0] - x) / w, 6), fy=round((p[1] - y) / h, 6), dx=d[0], dy=d[1])
             from_cp, to_cp = f"o{i}", f"i{i}"
             cells["ConFixedCode"] = "2"
+            cells.update(jump)
         c = o.add("connect", from_shape=b.ref[e.src], from_cp=from_cp, to_shape=b.ref[e.dst], to_cp=to_cp, data=data,
                   line_weight_pt=e.weight or (lk.bus if e.bus else lk.thin), line_pattern=lk.ctl_pat if ctl else 1, line_color=rgb, end_arrow=lk.arrow,
                   cells=cells)
@@ -488,7 +612,42 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:
             m = b.box(f"cdc.{e.src}.{e.dst}", "note", _cdc_rect(b.rect[e.src], b.rect[e.dst]), "CDC",
                       {**_box_cells("#ffffff", "#c00000", 1, 0.75, "7 pt", color="#c00000", margin=0.01)}, layer=e.layer)
+    for n, p in enumerate(sp.ports):
+        _port_wire(b, sp, n, p, jump)
+        styles.add((p.flow, p.bus))
     return styles
+
+
+def _port_wire(b: _B, sp: BlockSpec, n: int, p, jump: dict) -> None:
+    """A port's wire: one connector between the symbol's point `s` and a connection point of its own on `at` (`to`: on that block,
+    the crossing of `at`'s edge is a connection point too). in / inout: symbol -> box; out: box -> symbol. inout has no arrow head.
+    It carries BkPort (its port's id): its name is the port's, so it has no text of its own."""
+    o, lk, g = b.o, b.look, b.ports[p.id]
+    ctl = p.flow == "control"
+    rgb = lk.ctl_rgb if ctl else DATA_RGB
+    box = p.to or p.at
+    pts = b.port_wire.get(p.id)
+    x, y, w, h = b.rect[box]
+    if pts:
+        end, near = (pts[0], pts[1]) if p.dir == "out" else (pts[-1], pts[-2])
+    else:                       # no stored route (Visio routes it): the point on the edge of `at`, or the middle of the block's side
+        end = g.tip if p.to is None else {"W": (x, y + h / 2), "E": (x + w, y + h / 2), "N": (x + w / 2, y + h), "S": (x + w / 2, y)}[g.side]
+        near = (end[0] + X.OUT[g.side][0], end[1] + X.OUT[g.side][1])
+    d = ((1 if near[0] > end[0] else -1), 0) if abs(near[1] - end[1]) < 1e-9 else (0, (1 if near[1] > end[1] else -1))
+    o.add("cp_add", shape=b.ref[box], name=f"p{n}", fx=round((end[0] - x) / w, 6), fy=round((end[1] - y) / h, 6), dx=d[0], dy=d[1])
+    if p.to is not None:        # the edge of `at` it crosses
+        ax, ay, aw, ah = b.rect[p.at]
+        o.add("cp_add", shape=b.ref[p.at], name=f"p{n}", fx=round((g.tip[0] - ax) / aw, 6), fy=round((g.tip[1] - ay) / ah, 6),
+              dx=X.OUT[g.side][0], dy=X.OUT[g.side][1])
+    data = {"BkEdge": 1, "BkLabel": p.name.split("\n")[0], "BkFlow": p.flow, "BkBus": 1 if p.bus else 0, "BkPort": p.id, **b.sc}
+    cells = {**NO_TEXT_BKGND, **({"ConFixedCode": "2", **jump} if pts else {})}
+    ends = ((b.ref[box], f"p{n}"), (b.port_ref[p.id], "s")) if p.dir == "out" else ((b.port_ref[p.id], "s"), (b.ref[box], f"p{n}"))
+    c = o.add("connect", from_shape=ends[0][0], from_cp=ends[0][1], to_shape=ends[1][0], to_cp=ends[1][1], data=data,
+              line_weight_pt=lk.bus if p.bus else lk.thin, line_pattern=lk.ctl_pat if ctl else 1, line_color=rgb,
+              end_arrow=lk.arrow if p.dir == "in" else 0, cells=cells)
+    o.add("layer_assign", shape=c, layer=p.flow)
+    if pts:
+        o.add("route", shape=c, points=[list(q) for q in pts])
 
 
 def _boundary_cps(b: _B, sp: BlockSpec, i: int, pts: list) -> None:

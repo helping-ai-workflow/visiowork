@@ -79,6 +79,7 @@ class FakeVisio:
         self.refs: dict = {}
         self.calls: list = []
         self.cps: dict = {}        # shape id -> {connection point name: (fx, fy, dx, dy)} added by cp_add
+        self.page_cells: dict = {} # page index -> {page sheet cell: value} written by set_page_cells
         self.order: dict = {}      # D id -> lane ids top to bottom (live and soft-deleted ones)
         self.slot: dict = {}       # D id -> {slot: lane id} of the live lanes
         self.tl: dict = {}         # D id -> (left, top) of D (its top-left never moves)
@@ -450,6 +451,8 @@ class FakeVisio:
             elif kind == "set_page_size":
                 pg = self._page(op["page"])
                 pg.width, pg.height = op["width"], op["height"]
+            elif kind == "set_page_cells":
+                self.page_cells.setdefault(self._page(op["page"]).index, {}).update(op["cells"])
             elif kind == "relayout":
                 pass
             else:

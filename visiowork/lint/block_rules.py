@@ -18,9 +18,9 @@ from visiowork.model import Document
 PALETTE = {"datapath": "#f39e87", "control": "#ece6db", "safety": "#e1eee8", "neighbour": "#f9cec3",
            "service": "#c8b593", "frame": "#dacdb7"}
 ROLES = tuple(PALETTE)
-KINDS = ("block", "outside", "frame", "container", "band", "lane", "legend", "note")
+KINDS = ("block", "outside", "frame", "container", "band", "lane", "legend", "note", "port", "boundary")
 ROLED = ("block", "outside", "frame", "container")          # kinds that must declare a role
-STRUCT = ("block", "outside", "frame", "container", "band")  # kinds whose BkId must be unique
+STRUCT = ("block", "outside", "frame", "container", "band", "port", "boundary")  # kinds whose BkId must be unique
 LAYERS = ("data", "control", "review")
 MAX_LINES, MAX_NOTE, MAX_LABEL = 3, 24, 20
 MAX_BLOCKS, MAX_EDGES = 12, 25
@@ -166,7 +166,7 @@ def b003(doc, ctx: LintCtx):
     out = []
     for _, p in _pages(doc, ctx):
         for sid, s in sorted(p.shapes.items()):
-            if not _is_edge(s):
+            if not _is_edge(s) or _g(s, "BkPort"):         # a port's wire: its name is the port's (written beside the symbol)
                 continue
             lab = _label(s)
             if not lab:
@@ -220,7 +220,7 @@ def b005(doc, ctx: LintCtx):
     out = []
     for _, p in _pages(doc, ctx):
         ends = _ends(p)
-        blocks = {sid: s.bbox() for sid, s in p.shapes.items() if not s.one_d and _kind(s) in ("block", "outside")}
+        blocks = {sid: s.bbox() for sid, s in p.shapes.items() if not s.one_d and _kind(s) in ("block", "outside", "port")}
         for sid, s in sorted(p.shapes.items()):
             if not _is_edge(s) or not s.verts or len(s.verts) < 2:
                 continue
@@ -229,7 +229,8 @@ def b005(doc, ctx: LintCtx):
                 if bid in own:
                     continue
                 if any(_hits(a, b, rect) for a, b in zip(s.verts, s.verts[1:])):
-                    out.append(_v(f"edge {sid} ({_label(s)}) passes through block {bid} ({_g(p.shapes[bid], 'BkId')})", [sid, bid], p.index))
+                    what = "port" if _kind(p.shapes[bid]) == "port" else "block"
+                    out.append(_v(f"edge {sid} ({_label(s)}) passes through {what} {bid} ({_g(p.shapes[bid], 'BkId')})", [sid, bid], p.index))
                     break
     return out
 
@@ -437,6 +438,7 @@ def b013(doc, ctx: LintCtx):
 
 # ---------------- B016 ----------------
 OVERLAP_TOL = 0.03
+ALONG_TOL, ALONG_RUN = 0.08, 0.1     # an edge this near a boundary line, for longer than this, runs along it
 
 
 def _overlap(a, b) -> bool:
@@ -448,8 +450,10 @@ def _contains(o, i) -> bool:
 
 
 def b016(doc, ctx: LintCtx):
-    """No two of block / outside box / legend / title overlap; frame / containers overlap none of outside / legend / title and no other
-    container unless nested; every block lies inside its (innermost) frame / container."""
+    """No two of block / outside box / port symbol / legend / title overlap; frame / containers overlap none of outside / legend /
+    title and no other container unless nested; every block lies inside its (innermost) frame / container. A boundary line
+    (BkKind boundary) separates: no block, outside box or port symbol lies across it, and no edge runs along it (an edge crosses
+    it at right angles)."""
     out = []
     for _, p in _pages(doc, ctx):
         flat, holders, bands = [], [], []
@@ -457,18 +461,36 @@ def b016(doc, ctx: LintCtx):
             if s.one_d:
                 continue
             k, bid = _kind(s), _g(s, "BkId")
-            if k in ("block", "outside") or (k == "legend" and bid == "legend") or (k == "note" and bid == "title"):
+            if k in ("block", "outside", "port") or (k == "legend" and bid == "legend") or (k == "note" and bid == "title"):
                 flat.append((sid, k if k != "note" else "title", bid, s.bbox()))
             elif k in ("frame", "container"):
                 holders.append((sid, k, bid, s.bbox()))
             elif k == "band":
                 bands.append((sid, bid, s.bbox()))
+        for sid, s in sorted(p.shapes.items()):
+            if s.one_d or _kind(s) != "boundary":
+                continue
+            x0, y0, x1, y1 = s.bbox()
+            lx = (x0 + x1) / 2
+            for a in flat:
+                r = a[3]
+                if a[1] in ("block", "outside", "port") and r[0] < lx - OVERLAP_TOL and r[2] > lx + OVERLAP_TOL and r[1] < y1 and r[3] > y0:
+                    out.append(_v(f"{a[1]} {a[2]!r} (shape {a[0]}) lies across boundary {_g(s, 'BkId')!r} (shape {sid}): a boundary "
+                                  f"separates two regions, move the {a[1]} to one side", [a[0], sid], p.index))
+            for eid, e in sorted(p.shapes.items()):
+                if not _is_edge(e) or not e.verts:
+                    continue
+                for a, b in zip(e.verts, e.verts[1:]):
+                    if abs(a[0] - b[0]) < 1e-6 and abs(a[0] - lx) < ALONG_TOL and min(max(a[1], b[1]), y1) - max(min(a[1], b[1]), y0) > ALONG_RUN:
+                        out.append(_v(f"edge {eid} ({_label(e)}) runs along boundary {_g(s, 'BkId')!r} (shape {sid}): cross it at a right angle",
+                                      [eid, sid], p.index))
+                        break
         for i, a in enumerate(flat):
             for b in flat[i + 1:]:
                 if _overlap(a[3], b[3]):
                     out.append(_v(f"{a[1]} {a[2]!r} (shape {a[0]}) overlaps {b[1]} {b[2]!r} (shape {b[0]})", [a[0], b[0]], p.index))
             for h in holders:
-                if a[1] != "block" and _overlap(a[3], h[3]):
+                if a[1] not in ("block", "port") and _overlap(a[3], h[3]):
                     out.append(_v(f"{a[1]} {a[2]!r} (shape {a[0]}) overlaps {h[1]} {h[2]!r} (shape {h[0]})", [a[0], h[0]], p.index))
         for i, a in enumerate(holders):
             for b in holders[i + 1:]:

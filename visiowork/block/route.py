@@ -24,8 +24,12 @@ def _c(v: float) -> int:
 
 
 class Router:
-    def __init__(self, page: tuple, blocks: dict, texts=()) -> None:
-        """page (W, H); blocks id -> (x, y, w, h); texts: rects better not crossed."""
+    def __init__(self, page: tuple, blocks: dict, texts=(), solid=(), walls=(), loose=()) -> None:
+        """page (W, H); blocks id -> (x, y, w, h); texts: rects better not crossed; solid: rects never entered that are no box of an
+        edge (a port's symbol, stub and text), a wire keeps 0.1 in off them; walls: vertical lines (x, y0, y1) no wire runs along
+        (a boundary: crossed at right angles only); loose: ids of boxes whose given port may be reached sideways (a port's plug on a
+        container edge: the room behind the edge can be too narrow to arrive head-on)."""
+        self.loose = set(loose)
         self.W, self.H = _c(page[0]) + 1, _c(page[1]) + 1
         self.blocks = {k: (_c(x), _c(y), _c(x + w), _c(y + h)) for k, (x, y, w, h) in blocks.items()}
         self.hard = bytearray(self.W * self.H)
@@ -39,6 +43,16 @@ class Router:
                 a, b = max(0, _c(x)), min(self.W, _c(x + w) + 1)
                 self.soft[yy * self.W + a:yy * self.W + b] = b"\x01" * (b - a)
         self.used = (bytearray(self.W * self.H), bytearray(self.W * self.H))      # horizontal, vertical wire cells
+        for x, y, w, h in solid:
+            for yy in range(max(0, _c(y) - 1), min(self.H, _c(y + h) + 2)):
+                a, b = max(0, _c(x) - 1), min(self.W, _c(x + w) + 2)
+                if b > a:
+                    self.hard[yy * self.W + a:yy * self.W + b] = b"\x01" * (b - a)
+        self.wall = bytearray(self.W * self.H) if walls else None                  # no vertical step into these cells
+        for x, y0, y1 in walls:
+            for yy in range(max(0, _c(min(y0, y1))), min(self.H, _c(max(y0, y1)) + 1)):
+                for xx in range(max(0, _c(x) - 2), min(self.W, _c(x) + 3)):
+                    self.wall[yy * self.W + xx] = 1
 
     def _ports(self, rect, flow_dx: int, data: bool, out: bool) -> list:
         """(cell x, cell y, direction index of travel, cost, perimeter point) for every way out of (out) / into a block."""
@@ -82,7 +96,10 @@ class Router:
         flow = 0 if (a[0] < z[2] and z[0] < a[2]) else (1 if zcx > acx else -1)       # overlapping in x: a vertical hop
         starts = self._port(a_port, True) if a_port else self._ports(a, flow, data, True)
         goals: dict = {}
-        for cx, cy, d, cost, p in (self._port(z_port, False) if z_port else self._ports(z, flow, data, False)):
+        ends = self._port(z_port, False) if z_port else self._ports(z, flow, data, False)
+        if z_port and dst in self.loose:
+            ends = [(cx, cy, dd, cost, p) for cx, cy, d, cost, p in ends for dd in (d, (d + 1) % 4, (d + 3) % 4)]
+        for cx, cy, d, cost, p in ends:
             k = (cy * self.W + cx) * 4 + d
             if k not in goals or cost < goals[k][0]:
                 goals[k] = (cost, p)
@@ -93,6 +110,7 @@ class Router:
         def h(x, y):
             return max(gx0 - x, 0, x - gx1) + max(gy0 - y, 0, y - gy1)
         W, hard, soft, (uh, uv) = self.W, self.hard, self.soft, self.used
+        wall = self.wall
         best, prev, heap = {}, {}, []
         for cx, cy, d, cost, p in starts:
             k = (cy * W + cx) * 4 + d
@@ -125,6 +143,8 @@ class Router:
                 if hard[nc]:
                     continue
                 horiz = dx != 0
+                if wall is not None and not horiz and wall[nc]:
+                    continue
                 same, cross = (uh, uv) if horiz else (uv, uh)
                 c = g + 1 + (BEND if nd != d else 0)
                 if same[nc]:
@@ -175,17 +195,38 @@ class Router:
         return [(round(x * STEP, 4), round(y * STEP, 4)) for x, y in pts]
 
 
-def route_all(page: tuple, blocks: dict, edges: list, texts=()) -> dict:
+def take(r: Router, lines) -> None:
+    """Mark the cells of drawn pieces [(a, b)] as used."""
+    for a, b in lines:
+        (ax, ay), (bx, by) = (_c(a[0]), _c(a[1])), (_c(b[0]), _c(b[1]))
+        if ay == by and 0 <= ay < r.H:
+            for x in range(max(0, min(ax, bx)), min(r.W - 1, max(ax, bx)) + 1):
+                r.used[0][ay * r.W + x] = 1
+        elif ax == bx and 0 <= ax < r.W:
+            for y in range(max(0, min(ay, by)), min(r.H - 1, max(ay, by)) + 1):
+                r.used[1][y * r.W + ax] = 1
+
+
+def route_all(page: tuple, blocks: dict, edges: list, texts=(), solid=(), walls=(), lines=(), held=None, loose=()) -> dict:
     """edges: [(key, src id, dst id, is data)] -> {key: [page points]} (a key is missing when no path was found).
-    Data edges first, short before long, so the data paths get the straight tracks."""
-    r = Router(page, blocks, texts)
+    Data edges first, short before long, so the data paths get the straight tracks.
+    `held`: {(key, box id): (side N|E|S|W, x, y)} an end that is given (a port's plug on its edge); `lines`: pieces drawn already."""
+    r = Router(page, blocks, texts, solid, walls, loose)
+    take(r, lines)
+    held = held or {}
+
+    def port(e, bid):
+        if (e[0], bid) not in held:
+            return None
+        side, x, y = held[(e[0], bid)]
+        return (_c(x), _c(y), "ENWS".index(side))
 
     def length(e):
         a, z = blocks[e[1]], blocks[e[2]]
         return abs(a[0] + a[2] / 2 - z[0] - z[2] / 2) + abs(a[1] + a[3] / 2 - z[1] - z[3] / 2)
     out = {}
     for e in sorted(edges, key=lambda e: (not e[3], length(e))):
-        pts = r.route(e[1], e[2], e[3])
+        pts = r.route(e[1], e[2], e[3], port(e, e[1]), port(e, e[2]))
         if pts:
             out[e[0]] = pts
     return out
