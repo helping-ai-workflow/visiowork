@@ -850,7 +850,16 @@ def _wire(P: _Page, sc: Scene, s, e: dict) -> None:
     else:
         pts = _route(a, z, _dir(P, b), _dir(P, n))
         routed = len(pts) == 2      # a straight run is drawn straight by Visio too; a bent one is the preview's guess
-    sc.add(k="poly", pts=pts, stroke=col, w=w, tag="wire", label=_g(s, "Net"), routed=routed)
+    edge = bool(_g(s, "BkEdge"))               # a block-diagram edge: its arrow head and its label where the file stores it
+    sc.add(k="poly", pts=pts, stroke=col, w=w, tag="wire", label=_g(s, "Net"), routed=routed,
+           arrow=edge and _num(st.get("EndArrow"), _num(P.vals(s.id).get("EndArrow"))) != 0 and pts[0] != pts[-1])
+    lab = (s.text or "").strip() if edge and routed and s.verts else ""       # an unrouted connector's label has no place yet
+    if lab:
+        lay = label_layout(P, s, lab)
+        if lay is not None:
+            bx, lines, size = lay
+            sc.text((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, "\n".join(lines), size, "#000000", "middle", "middle",
+                    tag="txt_edge", box=bx, sid=s.id, label=lab)
 
 
 def _dir(P: _Page, c) -> tuple:

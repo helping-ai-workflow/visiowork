@@ -27,12 +27,17 @@ class Layout:
     page: tuple = (0.0, 0.0)
     legend_rect: tuple = (0.0, 0.0, LEGEND_W, LEGEND_H)
     pitch: dict = field(default_factory=dict)    # container id -> (column pitch, row pitch) incl. gap (column / row 0's)
+    strips: list = field(default_factory=list)   # layout: lanes: (strip id, container id, lane id, label); rect[strip id]
+    row_h: float = 0.0                           # layout: lanes: height of one block row
     tracks: dict = field(default_factory=dict)   # container id -> (column left offsets, row top offsets from the top), inches,
                                                  # relative to the container; only for a container with a container child (sized per track)
 
 
 def place(sp: BlockSpec) -> Layout:
     validate(sp)
+    if sp.kind == "large" and sp.layout == "lanes":
+        from .lanes import place_lanes
+        return place_lanes(sp)
     return _small(sp) if sp.kind == "small" else _large(sp)
 
 

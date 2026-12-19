@@ -32,6 +32,9 @@ _SPEC = {
     # A later glue / connect names it in from_cp / to_cp / cp.
     # dx / dy: the direction the connection point faces (outward normal: left -1,0 / right 1,0 / top 0,1 / bottom 0,-1; 0,0 = no direction)
     "cp_add": (("shape", "name", "fx", "fy"), ("dx", "dy"), ("shape",), False),
+    # a connector's stored route (generated .vsdx only): page points begin .. end (both ends glued to connection points that sit on
+    # them), kept as the connector's own Geometry; label_at = page centre of its text. The connector carries ConFixedCode 2.
+    "route": (("shape", "points"), ("label_at", "label_w"), ("shape",), False),
     "list_insert": (("list", "index", "shape"), (), ("list", "shape"), False),
     "relayout": (("list",), (), ("list",), False),  # re-seat members in order, closing gaps
     # List-based wave structure: D (WaveFrame) + one single-list lane per signal, found by their User cells.
