@@ -1,6 +1,26 @@
 # Changelog
 
 
+## [0.9.0] - 2026-12-19
+
+### Added
+- **`layout: flow`** (small block diagram; the default when no block has a `cell`): the positions come from the wiring instead of a hand-filled grid. Columns are the longest-path layers of the data edges; the longest data chain is the main row; a parallel data branch sits right under it, a control block above the block it talks to, the safety collectors on a bottom row of their own. An outside box stands level with the blocks it is wired to (inputs left, outputs right), so its wire is one straight piece. A block is as wide as its text. Every edge, the frame's own included, gets a stored orthogonal route (`routes: fixed`). A spec with `cell` on every block builds on the grid as before.
+- **`show_id: blocks`**: the id line on blocks only; an outside box shows its name alone.
+- **Edge `color:` / `weight:`**: one edge in its own colour and weight (a path to point out).
+- **Container `frameless: true`** (`layout: lanes`): a group that only sets its blocks side by side, no box drawn.
+- **`block style` lists the container names of the reference page**: a Visio container keeps its name in a heading sub-shape inside the group, which a top-level read of the page does not see.
+
+### Fixed
+- **A legend line sample is one line.** It was a flat box, whose top and bottom edges lie on each other, so a dashed sample (shared / gated / control) read as a solid line and the legend did not explain the dashes on the page.
+- **An edge keeps square corners**: `style.rounding` rounded the connectors' bends too; it is for boxes only.
+- **A gated block's condition tag sits on top of the block's top edge** where the block is as wide as its text (`flow` / `lanes`): inside the corner it lay over the block's own text.
+
+### Changed
+- The drawing-block-diagram skill: a small page is drafted without cells (`layout: flow`); a note says what the block does in the reader's words, never an internal signal name; what the user's reference drawing shows is drawn, and anything left out is reported, not decided silently.
+
+### Migration
+- None for existing specs. A small spec that leaves `cell` out of every block was an error before and now builds with `layout: flow`.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

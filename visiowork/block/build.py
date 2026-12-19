@@ -14,6 +14,7 @@ from visiowork import textw
 from visiowork.ops import NO_TEXT_BKGND, Ops
 from visiowork.schem.build import theme
 
+from . import flow as F
 from . import lanes as L
 from . import route as R
 from .layout import BAND_LABEL_H, BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, MARGIN, TITLE, Layout, place
@@ -67,7 +68,7 @@ class Look:
 
 
 def fixed_routes(sp: BlockSpec) -> bool:
-    return (sp.routes or ("fixed" if sp.layout == "lanes" else "visio")) == "fixed"
+    return (sp.routes or ("fixed" if sp.layout in ("lanes", "flow") else "visio")) == "fixed"
 
 
 def _rgb(h: str) -> str:
@@ -253,9 +254,10 @@ def _structure(b: _B, sp: BlockSpec) -> None:
         main = 1 if 1 in rows else min(rows)
         r0 = min(rows + [main])                  # layout.py: the top row of the frame is r0; row 1 is the main data row
         ymain = fy + fh - TITLE - MARGIN - BLOCK_H / 2 + (r0 - 1) * (BLOCK_H + GAP)
+        grid = {"BkLayout": "flow"} if sp.layout == "flow" else {"BkGrid": grid_text(MARGIN, ymain - fy, BLOCK_W + GAP, BLOCK_H + GAP)}
         b.ref[fid] = b.box(fid, "frame", b.rect[fid], sp.frame["name"],
                            _box_cells(FILL["frame"], b.look.outline(), 1, b.look.w(), halign="0", valign="0", size="10 pt", margin=0.1), "frame",
-                           {"BkGrid": grid_text(MARGIN, ymain - fy, BLOCK_W + GAP, BLOCK_H + GAP)})
+                           grid)
     par = {c.id: c.parent for c in sp.containers}
 
     def depth(c):
@@ -269,6 +271,8 @@ def _structure(b: _B, sp: BlockSpec) -> None:
         custom = {"BkFill": fill} if fill != FILL["frame"] else {}
         if c.cls:
             custom["BkClass"] = c.cls
+        if sp.layout == "lanes" and c.frameless:
+            continue
         if sp.layout == "lanes":
             b.ref[c.id] = b.box(c.id, "container", b.rect[c.id], c.name,
                                 _box_cells(fill, lk.outline(), 2 if c.dashed else 1, lk.w(), size=f"{_num(max(L.TITLE_PT, L.font_pt(sp)))} pt",
@@ -325,7 +329,7 @@ def _domains(b: _B, sp: BlockSpec) -> None:
 
 
 def _outside(b: _B, ob) -> None:
-    b.ref[ob.id] = b.box(ob.id, "outside", b.rect[ob.id], f"{ob.id}\n{ob.name}" if b.sp.show_id else ob.name,
+    b.ref[ob.id] = b.box(ob.id, "outside", b.rect[ob.id], L.outside_text(b.sp, ob) if b.sp.show_id else ob.name,
                          _box_cells(FILL[ob.role], b.look.outline(), 1, b.look.w(), b.look.font), ob.role,
                          {"BkName": enc_text(ob.name)})
 
@@ -336,10 +340,20 @@ def block_look(role: str, shared: bool, gated) -> tuple:
     return pattern, weight, SAFETY_OUTLINE if role == "safety" else OUTLINE
 
 
+def gate_rect(sp: BlockSpec, blk, rect) -> tuple:
+    """Where a gated block's condition tag sits: inside the top-right corner (grid layouts, fixed block size); on top of the block's
+    top edge, right-aligned, where the block is as wide as its text (flow / lanes) and has no room to spare."""
+    x, y, w, h = rect
+    if sp.layout in ("flow", "lanes"):
+        tag = blk.gated if blk.gated.startswith("[") else f"[{blk.gated}]"
+        tw = max(0.6, L.up(textw.text_w(tag, 7) + 0.1))
+        return (x + w - tw, y + h + 0.02, tw, 0.2)
+    return (x + w - 1.0, y + h - 0.22, 0.95, 0.2)
+
+
 def gate_tag(b: _B, blk) -> None:
-    x, y, w, h = b.rect[blk.id]
     tag = blk.gated if blk.gated.startswith("[") else f"[{blk.gated}]"
-    b.box(blk.id + ".gate", "note", (x + w - 1.0, y + h - 0.22, 0.95, 0.2), tag,
+    b.box(blk.id + ".gate", "note", gate_rect(b.sp, blk, b.rect[blk.id]), tag,
           _box_cells(halign="2", valign="0", size="7 pt", margin=0.02))
 
 
@@ -349,7 +363,7 @@ def _block(b: _B, blk) -> None:
     text = L.block_text(b.sp, blk)
     fill = lk.classes[blk.cls]["fill"] if blk.cls else FILL[blk.role]
     extra = {"BkShared": 1 if blk.shared else 0, "BkGated": blk.gated, "BkLink": blk.link, "BkName": enc_text(blk.name),
-             "BkNote": enc_text(blk.note), "BkCell": f"{blk.cell[0]},{blk.cell[1]}"}
+             "BkNote": enc_text(blk.note), "BkCell": "{},{}".format(*(b.lay.cells if b.lay else {}).get(blk.id, blk.cell))}
     if blk.cls:
         extra.update({"BkClass": blk.cls, "BkFill": fill})
     if blk.lane is not None:
@@ -365,40 +379,54 @@ def _block(b: _B, blk) -> None:
 
 
 def _routes(b: _B, sp: BlockSpec) -> dict:
-    """`routes: fixed`: {edge index: page points} for the edges between two blocks (a maze route through no block)."""
+    """`routes: fixed`: {edge index: page points}. Between two boxes (blocks, outside boxes): a maze route through no box. Between an
+    outside box and the frame's own edge: one piece at the box's height (a Z when the frame does not reach it)."""
     if not (b.routed and fixed_routes(sp)):
         return {}
-    blocks = {blk.id: b.rect[blk.id] for blk in sp.blocks}
+    blocks = {x.id: b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)}
     texts = []
     for c in sp.containers:                           # titles and strip labels: better not crossed
+        if c.frameless:
+            continue
         x, y, w, h = b.rect[c.id]
         texts.append((x, y + h - L.TITLE_H, min(w, textw.text_w(c.name, L.TITLE_PT) + 0.2), L.TITLE_H))
     for sid, _, _, label in b.lay.strips:
         if label:
             x, y, w, h = b.rect[sid]
             texts.append((x, y + h - 0.3, min(w, textw.text_w(label, 9) + 0.2), 0.3))
+    for blk in sp.blocks:                             # a gated block's condition tag
+        if blk.gated:
+            texts.append(gate_rect(sp, blk, b.rect[blk.id]))
+    fid = sp.frame["id"] if sp.frame else None
+    if fid:
+        x, y, w, h = b.rect[fid]
+        texts.append((x, y + h - TITLE, min(w, textw.text_w(sp.frame["name"], 10) + 0.2), TITLE))
     edges = [(i, e.src, e.dst, e.flow == "data") for i, e in enumerate(sp.edges) if e.src in blocks and e.dst in blocks and e.src != e.dst]
     page = (b.lay.page[0] + b.dx, b.lay.page[1] + b.dy)
-    return R.route_all(page, blocks, edges, texts)
+    out = R.route_all(page, blocks, edges, texts)
+    for i, e in enumerate(sp.edges):                  # an edge that ends on the frame itself
+        if fid and (e.src == fid) != (e.dst == fid):
+            other = e.dst if e.src == fid else e.src
+            if other in blocks and any(o.id == other for o in sp.outside):
+                out[i] = F.frame_route(b.rect[fid], b.rect[other], to_frame=e.dst == fid)
+    return out
 
 
 def _edges(b: _B, sp: BlockSpec) -> set:
     o, lk = b.o, b.look
     dom = {x: str(d["id"]) for d in sp.domains for x in d["blocks"]} if len(sp.domains) > 1 else {}
     styles = set()
-    fcp = _frame_cps(b, sp)
     routes = _routes(b, sp)
-    obstacles = [b.rect[blk.id] for blk in sp.blocks]
+    fcp = {} if routes and sp.layout == "flow" else _frame_cps(b, sp)      # flow: each frame edge has its own point, on its route
+    obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)]
     wires = [seg for pts in routes.values() for seg in zip(pts, pts[1:])]
     labels: list = []
     for i, e in enumerate(sp.edges):
         ctl = e.flow == "control"
-        rgb = lk.ctl_rgb if ctl else DATA_RGB
+        rgb = e.color or (lk.ctl_rgb if ctl else DATA_RGB)
         styles.add((e.flow, e.bus))
         data = {"BkEdge": 1, "BkLabel": e.label, "BkFlow": e.flow, "BkBus": 1 if e.bus else 0, **b.sc}
         cells = {"Char.Size": f"{_num(lk.label_pt)} pt", "Char.Color": _rgb(rgb), **NO_TEXT_BKGND}     # no label box (0.6.11: no text background)
-        if lk.rounding:
-            cells["Rounding"] = f"{_num(float(lk.rounding))} in"
         from_cp, to_cp, pts = fcp.get((id(e), "src")), fcp.get((id(e), "dst")), routes.get(i)
         if pts:               # each end glued to its own connection point, on the route's end; the route is the connector's geometry
             for end, bid, p, q in (("o", e.src, pts[0], pts[1]), ("i", e.dst, pts[-1], pts[-2])):
@@ -408,7 +436,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
             from_cp, to_cp = f"o{i}", f"i{i}"
             cells["ConFixedCode"] = "2"
         c = o.add("connect", from_shape=b.ref[e.src], from_cp=from_cp, to_shape=b.ref[e.dst], to_cp=to_cp, data=data,
-                  line_weight_pt=lk.bus if e.bus else lk.thin, line_pattern=lk.ctl_pat if ctl else 1, line_color=rgb, end_arrow=lk.arrow,
+                  line_weight_pt=e.weight or (lk.bus if e.bus else lk.thin), line_pattern=lk.ctl_pat if ctl else 1, line_color=rgb, end_arrow=lk.arrow,
                   cells=cells)
         o.add("set_text", shape=c, text=e.label)
         o.add("layer_assign", shape=c, layer=e.layer)
@@ -513,5 +541,7 @@ def _legend(b: _B, lay: Layout, roles: set, styles: set, shared: bool, gated: bo
     for i, (key, label, pat, wt, col, lyr) in enumerate(rows):
         ry = top - i * pitch
         cells = _box_cells(None, col, pat, wt)
-        b.box(f"legend.{key}.sample", "legend", (x + 1.35, ry, 0.4, 0.001), "", cells, layer=lyr)
+        # ONE line, not a flat box: a box's top and bottom edges lie on each other and a dashed sample reads as solid
+        smp = b.box(f"legend.{key}.sample", "legend", (x + 1.35, ry - 0.01, 0.4, 0.02), "", cells, layer=lyr)
+        b.o.add("geometry", shape=smp, rows=[["M", "Width*0", "Height*0.5"], ["L", "Width*1", "Height*0.5"]])
         b.box(f"legend.{key}", "legend", (x + 1.8, ry - 0.08, 0.78, 0.16), label, _box_cells(halign="0", size="7 pt", margin=0.0), layer=lyr)

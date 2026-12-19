@@ -24,19 +24,26 @@ blocks:     [{id, name, note?, role, cell: [row, col], shared?, gated?, link?, p
             (1 line, <= 24 chars).
 outside:    small only: [{id, name, role: neighbour|service, side: upstream|downstream|topleft|service}] (R11/R12)
 edges:      [{from, to, label (1..20 chars), kind?: data|control (default data), bus?: bool, layer?: data|control|review
-            (default = kind)}]  (R3, R4, R16)
+            (default = kind), color?: "#rrggbb", weight?: pt}]  (R3, R4, R16); color / weight single one edge out
 domains?:   optional clock domains [{id, name, blocks: [block / outside ids]}]; a block is in at most one domain
-show_id?:   false = a block's text is its name (+ note) only, the id stays in Shape Data (default true: id line first)
+show_id?:   false = a block's text is its name (+ note) only, the id stays in Shape Data (default true: id line first);
+            blocks = the id line on blocks only, an outside box shows its name alone
 style?:     the look, read from a reference drawing with `block style` (every key optional):
             {rounding: inches, line_color: "#rrggbb", line_weight: pt, font_size: pt, label_size: pt (edge labels), edge_weight: pt (bus_weight: pt, default twice that), arrow: Visio EndArrow,
              control_color: "#rrggbb", control_pattern: Visio LinePattern, container_fills: ["#rrggbb" per nesting depth],
              classes: {name: {fill: "#rrggbb", label?: legend text}}}
             a block / container takes `class: name` (its fill; the legend lists the classes used instead of the roles).
-layout?:    large only: grid (default) | lanes. lanes = columns are the hierarchy, rows are the lanes:
+layout?:    small: grid | flow. flow = the positions come from the wiring, `cell` is left out (the default when no block
+            has a `cell`): columns are the layers of the data edges, the longest data chain is the main row, a block off the
+            data path sits by its neighbours (control above, a parallel branch below, safety collectors on the bottom row),
+            an outside box stands level with the blocks it is wired to, a block is as wide as its text, and the edges get
+            stored routes (`routes: fixed`).
+            large: grid (default) | lanes. lanes = columns are the hierarchy, rows are the lanes:
             lanes: [{id, name?, fill?}] global horizontal rows, top to bottom, every one at one height across the page, so a
             data path drawn in one lane reads as one horizontal line. A container is a column (cell = [0, col] among its
             siblings) that spans the lanes its blocks use; `lanes: {lane id: label}` on a container draws its own strip of
-            that lane (the lane's fill) with the label. A block takes `lane: id`, `cell: [row, col]` (row inside the lane,
+            that lane (the lane's fill) with the label; `frameless: true` makes it a group that only sets
+            blocks side by side (no box). A block takes `lane: id`, `cell: [row, col]` (row inside the lane,
             col = the slot in its container, shared with child containers) and optionally `rowspan`; its box is as wide as
             its text. Edges get a stored orthogonal route that passes through no block (`routes: fixed`, the default here;
             `routes: visio` leaves routing to Visio).
@@ -64,7 +71,7 @@ MAX_LABEL = 20
 MAX_LINES = 3
 MAX_CONTAINER_LEVELS = 5       # R14: container levels drawn on one large page (deeper: link a page)
 BANDS_DIRS = ("rows", "columns")
-LAYOUTS = ("grid", "lanes")
+LAYOUTS = ("grid", "lanes", "flow")
 ROUTES = ("visio", "fixed")
 STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "bus_weight", "arrow", "control_color", "control_pattern",
               "container_fills", "classes")
@@ -103,6 +110,8 @@ class Edge:
     flow: str = "data"
     bus: bool = False
     layer: str = "data"
+    color: str = ""                 # "#rrggbb": this edge alone in another colour (a path to point out)
+    weight: float = 0.0             # pt: this edge alone at another weight
 
 
 @dataclass
@@ -116,6 +125,7 @@ class Container:
     lanes: dict = field(default_factory=dict)    # layout: lanes: lane id -> label of this container's own strip of that lane
     cls: str = ""
     dashed: bool = False
+    frameless: bool = False         # layout: lanes: a group that only arranges its blocks side by side, no box drawn
 
 
 @dataclass
@@ -149,6 +159,7 @@ class BlockSpec:
     routes: str = ""              # "" = the layout's default (grid: visio, lanes: fixed)
     show_id: bool = True
     style: dict = field(default_factory=dict)
+    _nocell: list = field(default_factory=list)      # blocks written without a `cell`
     _given: tuple = ()            # large-only keys present in the source (validate refuses them on a small diagram)
 
 
@@ -191,6 +202,7 @@ def from_dict(d: dict) -> BlockSpec:
     sp.layout = str(d.get("layout") or "grid")
     sp.routes = str(d.get("routes") or "")
     sp.show_id = d.get("show_id", True)
+    sp._nocell = [str(b.get("id")) for b in _seq(d, "blocks") if isinstance(b, dict) and "cell" not in b]
     sp.style = d.get("style") or {}
     for ln in _seq(d, "lanes"):
         _map(ln, "lane")
@@ -210,13 +222,13 @@ def from_dict(d: dict) -> BlockSpec:
         sp.containers.append(Container(
             cid, str(c.get("name") or cid), c.get("parent"), c.get("band"),
             _cell(c.get("cell", [0, 0]), f"container {cid}"), str(c.get("link") or ""),
-            c.get("lanes") or {}, str(c.get("class") or ""), bool(c.get("dashed", False))))
+            c.get("lanes") or {}, str(c.get("class") or ""), bool(c.get("dashed", False)), bool(c.get("frameless", False))))
     for b in _seq(d, "blocks"):
         _map(b, "block")
         bid = str(_req(b, "id", "block"))
         sp.blocks.append(Block(
             bid, str(b.get("name") or bid), str(b.get("note") or ""), str(b.get("role", "datapath")),
-            _cell(_req(b, "cell", f"block {bid}"), f"block {bid}"), bool(b.get("shared", False)),
+            _cell(b.get("cell", [0, 0]), f"block {bid}"), bool(b.get("shared", False)),
             str(b.get("gated") or ""), str(b.get("link") or ""), b.get("parent"),
             (str(b["lane"]) if b.get("lane") is not None else None), str(b.get("class") or ""), b.get("rowspan", 1)))
     for o in _seq(d, "outside"):
@@ -230,7 +242,7 @@ def from_dict(d: dict) -> BlockSpec:
         flow = str(e.get("kind", "data"))
         sp.edges.append(Edge(str(_req(e, "from", what)), str(_req(e, "to", what)),
                              str(e.get("label") or ""), flow, bool(e.get("bus", False)),
-                             str(e.get("layer", flow))))
+                             str(e.get("layer", flow)), str(e.get("color") or ""), e.get("weight") or 0.0))
     sp.domains = _seq(d, "domains")
     return sp
 
@@ -295,22 +307,33 @@ def validate(sp: BlockSpec) -> BlockSpec:
         if any(b.parent for b in sp.blocks):
             raise SpecError("small diagram blocks cannot have a parent")
         for k in sp._given:
-            raise SpecError(f"'{k}' is large only (a small diagram has no bands and always shows its control layer)")
+            if k not in ("layout", "routes"):
+                raise SpecError(f"'{k}' is large only (a small diagram has no bands and always shows its control layer)")
+        if sp.layout == "lanes":
+            raise SpecError("'layout: lanes' is large only (small: grid | flow)")
+        if sp.layout == "grid" and "layout" not in sp._given and sp.blocks and len(sp._nocell) == len(sp.blocks):
+            sp.layout = "flow"            # no block has a cell: the positions come from the wiring
     else:
         if sp.outside or sp.frame:
             raise SpecError("large diagram cannot have outside boxes / frame")
+        if sp.layout == "flow":
+            raise SpecError("'layout: flow' is small only (large: grid | lanes)")
     if sp.bands_dir not in BANDS_DIRS:
         raise SpecError(f"bands_dir must be rows|columns, got {sp.bands_dir!r}")
     if not isinstance(sp.show_control, bool):
         raise SpecError(f"show_control must be true|false, got {sp.show_control!r}")
-    if not isinstance(sp.show_id, bool):
-        raise SpecError(f"show_id must be true|false, got {sp.show_id!r}")
+    if sp.show_id not in (True, False, "blocks"):
+        raise SpecError(f"show_id must be true|false|blocks, got {sp.show_id!r}")
     if sp.layout not in LAYOUTS:
-        raise SpecError(f"layout must be grid|lanes, got {sp.layout!r}")
+        raise SpecError(f"layout must be grid|lanes|flow, got {sp.layout!r}")
     if sp.routes and sp.routes not in ROUTES:
         raise SpecError(f"routes must be visio|fixed, got {sp.routes!r}")
-    if sp.routes == "fixed" and sp.layout != "lanes":
-        raise SpecError("routes: fixed needs layout: lanes")
+    if sp.routes == "fixed" and sp.layout == "grid":
+        raise SpecError("routes: fixed needs layout: lanes (large) or flow (small)")
+    if sp.layout != "flow" and sp._nocell:
+        raise SpecError(f"block {sp._nocell[0]}: missing 'cell' (only layout: flow places blocks by itself)")
+    if sp.layout == "flow" and len(sp._nocell) != len(sp.blocks):
+        raise SpecError("layout: flow places every block from the wiring: leave 'cell' out of every block")
     _validate_style(sp)
     lanes_on = sp.layout == "lanes"
     lane_ids = [ln.id for ln in sp.lanes]
@@ -350,6 +373,8 @@ def validate(sp: BlockSpec) -> BlockSpec:
                 raise SpecError(f"block {b.id}: rowspan must be a positive integer, got {b.rowspan!r}")
         elif b.lane is not None or b.rowspan != 1:
             raise SpecError(f"block {b.id}: lane / rowspan need layout: lanes")
+        if sp.layout == "flow":
+            continue
         for r in range(b.cell[0], b.cell[0] + (b.rowspan if lanes_on else 1)):
             key = (b.parent, b.lane, (r, b.cell[1]))
             if key in seen_cells:
@@ -421,4 +446,8 @@ def validate(sp: BlockSpec) -> BlockSpec:
             raise SpecError(f"{what}: kind must be data|control, got {e.flow!r}")
         if e.layer not in LAYERS:
             raise SpecError(f"{what}: unknown layer {e.layer!r}")
+        if e.color and not _is_color(e.color):
+            raise SpecError(f"{what}: color must be \"#rrggbb\", got {e.color!r}")
+        if isinstance(e.weight, bool) or not isinstance(e.weight, (int, float)) or e.weight < 0:
+            raise SpecError(f"{what}: weight must be a number of points, got {e.weight!r}")
     return sp

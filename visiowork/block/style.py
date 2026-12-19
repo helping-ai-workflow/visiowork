@@ -39,6 +39,29 @@ def _local(path: str, index: int) -> tuple:
     return top(rnd), top(size)
 
 
+def headings(path: str, index: int) -> list:
+    """Texts that sit INSIDE a group (a Visio container keeps its name in a heading sub-shape): the names of the page's containers,
+    which a top-level read of the page does not see. In page order, without repeats."""
+    with zipfile.ZipFile(path) as z:
+        pages = ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page")
+        rels = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("visio/pages/_rels/pages.xml.rels"))}
+        root = ET.fromstring(z.read("visio/pages/" + rels[pages[index - 1].find(V + "Rel").get(REL)]))
+    out: list = []
+
+    def walk(shapes, depth):
+        for s in shapes:
+            t = s.find(V + "Text")
+            text = " ".join("".join(t.itertext()).split()) if t is not None else ""
+            if depth and text and text not in out:
+                out.append(text)
+            sub = s.find(V + "Shapes")
+            if sub is not None:
+                walk(sub.findall(V + "Shape"), depth + 1)
+    box = root.find(V + "Shapes")
+    walk(box.findall(V + "Shape") if box is not None else [], 0)
+    return out
+
+
 def _hex(v) -> str | None:
     return v.lower() if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) else None
 
@@ -83,6 +106,9 @@ def extract(path: str, pg) -> dict:
                 examples[f].append(t[:24])
     if big:              # outermost (largest) first: the fill of each nesting depth
         out["container_fills"] = [f for f, _ in sorted(big.items(), key=lambda kv: -kv[1])]
+    names = headings(path, pg.index)
+    if names:
+        out["_headings"] = names
     if small:
         out["classes"] = {f"c{i + 1}": {"fill": f, "_count": n, "_examples": examples.get(f, [])}
                           for i, (f, n) in enumerate(small.most_common())}
@@ -102,4 +128,6 @@ def to_yaml(st: dict) -> str:
         for name, c in st["classes"].items():
             eg = "; ".join(c["_examples"])
             lines.append(f'    {name}: {{fill: "{c["fill"]}"}}    # {c["_count"]} boxes' + (f": {eg}" if eg else ""))
+    if st.get("_headings"):
+        lines.append("# container names on the reference page (kept in group headings): " + ", ".join(st["_headings"]))
     return "\n".join(lines) + "\n"
