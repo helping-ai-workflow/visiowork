@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 from visiowork.vsdx.evaluate import EvalError, evaluate
-from visiowork.vsdx.xml import V, find_cell, num
+from visiowork.vsdx.xml import V, find_cell, num, section, set_cell
 
 _SEC = {"prop": "Property", "user": "User", "char": "Character", "para": "Paragraph", "connections": "Connection",
         "controls": "Control", "actions": "Actions", "geometry": "Geometry", "fields": "Field", "scratch": "Scratch",
@@ -766,6 +766,7 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
         return d
 
     from visiowork.vsdx.route import route
+    fixed = getattr(ev.P.doc, "fixed_routes", {}).get(s)
     net = ""
     for sec in s.findall(V + "Section"):
         if sec.get("N") == "Property":
@@ -777,7 +778,10 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
     foreign = [box for box, nets in dots if net not in nets]       # other nets' dots: never routed through
     sig = re.sub(r"\s*\[[^\]]*\]$", "", net).strip()          # `toggle_s [fb]` is a piece of `toggle_s`: not another net
     others = [seg for n, segs in (taken or {}).items() if re.sub(r"\s*\[[^\]]*\]$", "", n).strip() != sig for seg in segs]
-    pts = route(a, z, direction(mb), direction(me), list(obstacles) + foreign, mine, others)
+    if fixed:               # the builder's own route (block `routes: fixed`): begin / end sit on its end points
+        pts = [a] + list(fixed[0][1:-1]) + [z]
+    else:
+        pts = route(a, z, direction(mb), direction(me), list(obstacles) + foreign, mine, others)
     mine += list(zip(pts, pts[1:]))
     if paths is not None:
         paths[sid] = list(pts)
@@ -799,6 +803,16 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
             for r in msec.findall(V + "Row"):
                 if int(r.get("IX", "0")) > len(pts):
                     ET.SubElement(sec, V + "Row", {"T": r.get("T", "LineTo"), "IX": r.get("IX"), "Del": "1"})
+    if fixed and fixed[1]:          # the label beside the route, where the builder found room
+        lx, ly = num(round(fixed[1][0] - ox, 6)), num(round(fixed[1][1] - oy, 6))
+        ctl = section(s, "Control")
+        r = next((x for x in ctl.findall(V + "Row") if x.get("N") == "TextPosition"), None)
+        if r is None:
+            r = ET.SubElement(ctl, V + "Row", {"N": "TextPosition"})
+        for n, v in (("X", lx), ("Y", ly)):
+            set_cell(r, n, float(v))
+        for n, v in (("TxtPinX", lx), ("TxtPinY", ly)):
+            set_cell(s, n, float(v), "Inh")
     stats.written += 1
 
 

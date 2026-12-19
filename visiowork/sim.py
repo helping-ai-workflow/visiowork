@@ -361,6 +361,9 @@ class FakeVisio:
                 self._make_cell(pg, lane, val, lbl, "", at)
             elif kind in ("send_to_back", "geometry"):
                 pass
+            elif kind == "route":
+                _, s = self._shape(op["shape"], page)
+                s.verts = [tuple(p) for p in op["points"]]
             elif kind == "move":
                 _, s = self._shape(op["shape"], page)
                 s.pin = (op["x"], op["y"])

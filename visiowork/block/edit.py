@@ -48,6 +48,9 @@ class Edit:
         self.pg, self.scope, self.stencil = pg, scope or "", stencil
         self.sh = {sid: s for sid, s in pg.shapes.items() if not self.scope or _g(s, "Scope") == self.scope}
         self.kind = next((_g(s, "BkDiagram") for s in self.sh.values() if _g(s, "BkDiagram")), "small")
+        if any(k in s.data for s in self.sh.values() for k in ("BkLayout", "BkClass", "BkFill", "BkShowId")):
+            raise SpecError("this page was built with `layout: lanes` or a `style`: the edit commands draw the plugin's own look and "
+                            "grid only; change the spec and build it again on an empty page, or edit it in Visio")
         self.o = Ops()
         self.b = B._B(BlockSpec(kind=self.kind), pg.index, stencil, self.scope, (0.0, 0.0), link_pages)
         self.b.o = self.o                      # build.py's helpers append to the same op list

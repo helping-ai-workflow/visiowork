@@ -442,6 +442,14 @@ class Backend:
         self.wave.on_connect(pa, c, a, b)
         return pa, c
 
+    def op_route(self, op):
+        """The connector's stored route (page points) and label centre: recalc writes them as its Geometry / text position once the
+        connector's own frame is known."""
+        _, c = self.shape(op["shape"])
+        if not hasattr(self.doc, "fixed_routes"):
+            self.doc.fixed_routes = {}
+        self.doc.fixed_routes[c] = ([tuple(p) for p in op["points"]], tuple(op["label_at"]) if op.get("label_at") else None)
+
     def apply_line(self, c, op) -> None:
         if "line_weight_pt" in op:
             self.write_formula(c, "LineWeight", f"{_r(op['line_weight_pt'])} pt")

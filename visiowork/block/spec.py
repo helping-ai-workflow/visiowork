@@ -26,6 +26,20 @@ outside:    small only: [{id, name, role: neighbour|service, side: upstream|down
 edges:      [{from, to, label (1..20 chars), kind?: data|control (default data), bus?: bool, layer?: data|control|review
             (default = kind)}]  (R3, R4, R16)
 domains?:   optional clock domains [{id, name, blocks: [block / outside ids]}]; a block is in at most one domain
+show_id?:   false = a block's text is its name (+ note) only, the id stays in Shape Data (default true: id line first)
+style?:     the look, read from a reference drawing with `block style` (every key optional):
+            {rounding: inches, line_color: "#rrggbb", line_weight: pt, font_size: pt, label_size: pt (edge labels), edge_weight: pt, arrow: Visio EndArrow,
+             control_color: "#rrggbb", control_pattern: Visio LinePattern, container_fills: ["#rrggbb" per nesting depth],
+             classes: {name: {fill: "#rrggbb", label?: legend text}}}
+            a block / container takes `class: name` (its fill; the legend lists the classes used instead of the roles).
+layout?:    large only: grid (default) | lanes. lanes = columns are the hierarchy, rows are the lanes:
+            lanes: [{id, name?, fill?}] global horizontal rows, top to bottom, every one at one height across the page, so a
+            data path drawn in one lane reads as one horizontal line. A container is a column (cell = [0, col] among its
+            siblings) that spans the lanes its blocks use; `lanes: {lane id: label}` on a container draws its own strip of
+            that lane (the lane's fill) with the label. A block takes `lane: id`, `cell: [row, col]` (row inside the lane,
+            col = the slot in its container, shared with child containers) and optionally `rowspan`; its box is as wide as
+            its text. Edges get a stored orthogonal route that passes through no block (`routes: fixed`, the default here;
+            `routes: visio` leaves routing to Visio).
 """
 from __future__ import annotations
 
@@ -50,6 +64,11 @@ MAX_LABEL = 20
 MAX_LINES = 3
 MAX_CONTAINER_LEVELS = 5       # R14: container levels drawn on one large page (deeper: link a page)
 BANDS_DIRS = ("rows", "columns")
+LAYOUTS = ("grid", "lanes")
+ROUTES = ("visio", "fixed")
+STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "arrow", "control_color", "control_pattern",
+              "container_fills", "classes")
+LARGE_ONLY = ("bands_dir", "show_control", "layout", "lanes", "routes")
 
 
 @dataclass
@@ -63,6 +82,9 @@ class Block:
     gated: str = ""
     link: str = ""
     parent: Optional[str] = None
+    lane: Optional[str] = None      # layout: lanes
+    cls: str = ""                   # style class (its fill)
+    rowspan: int = 1                # layout: lanes
 
 
 @dataclass
@@ -91,12 +113,22 @@ class Container:
     band: Optional[str] = None
     cell: tuple = (0, 0)
     link: str = ""
+    lanes: dict = field(default_factory=dict)    # layout: lanes: lane id -> label of this container's own strip of that lane
+    cls: str = ""
+    dashed: bool = False
 
 
 @dataclass
 class Band:
     id: str
     name: str
+
+
+@dataclass
+class Lane:
+    id: str
+    name: str = ""
+    fill: str = ""
 
 
 @dataclass
@@ -112,6 +144,11 @@ class BlockSpec:
     domains: list = field(default_factory=list)
     bands_dir: str = "rows"
     show_control: bool = False
+    layout: str = "grid"
+    lanes: list = field(default_factory=list)
+    routes: str = ""              # "" = the layout's default (grid: visio, lanes: fixed)
+    show_id: bool = True
+    style: dict = field(default_factory=dict)
     _given: tuple = ()            # large-only keys present in the source (validate refuses them on a small diagram)
 
 
@@ -150,7 +187,14 @@ def from_dict(d: dict) -> BlockSpec:
     sp = BlockSpec(kind=kind, title=str(d.get("title") or ""))
     sp.bands_dir = str(d.get("bands_dir") or "rows")
     sp.show_control = d.get("show_control", False)
-    sp._given = tuple(k for k in ("bands_dir", "show_control") if k in d)
+    sp._given = tuple(k for k in LARGE_ONLY if k in d)
+    sp.layout = str(d.get("layout") or "grid")
+    sp.routes = str(d.get("routes") or "")
+    sp.show_id = d.get("show_id", True)
+    sp.style = d.get("style") or {}
+    for ln in _seq(d, "lanes"):
+        _map(ln, "lane")
+        sp.lanes.append(Lane(str(_req(ln, "id", "lane")), str(ln.get("name") or ""), str(ln.get("fill") or "")))
     frame = d.get("frame")
     if frame is not None:
         _map(frame, "frame")
@@ -165,14 +209,16 @@ def from_dict(d: dict) -> BlockSpec:
         cid = str(_req(c, "id", "container"))
         sp.containers.append(Container(
             cid, str(c.get("name") or cid), c.get("parent"), c.get("band"),
-            _cell(c.get("cell", [0, 0]), f"container {cid}"), str(c.get("link") or "")))
+            _cell(c.get("cell", [0, 0]), f"container {cid}"), str(c.get("link") or ""),
+            c.get("lanes") or {}, str(c.get("class") or ""), bool(c.get("dashed", False))))
     for b in _seq(d, "blocks"):
         _map(b, "block")
         bid = str(_req(b, "id", "block"))
         sp.blocks.append(Block(
             bid, str(b.get("name") or bid), str(b.get("note") or ""), str(b.get("role", "datapath")),
             _cell(_req(b, "cell", f"block {bid}"), f"block {bid}"), bool(b.get("shared", False)),
-            str(b.get("gated") or ""), str(b.get("link") or ""), b.get("parent")))
+            str(b.get("gated") or ""), str(b.get("link") or ""), b.get("parent"),
+            (str(b["lane"]) if b.get("lane") is not None else None), str(b.get("class") or ""), b.get("rowspan", 1)))
     for o in _seq(d, "outside"):
         _map(o, "outside")
         oid = str(_req(o, "id", "outside"))
@@ -187,6 +233,41 @@ def from_dict(d: dict) -> BlockSpec:
                              str(e.get("layer", flow))))
     sp.domains = _seq(d, "domains")
     return sp
+
+
+def _is_color(v) -> bool:
+    import re
+    return isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None
+
+
+def _validate_style(sp: BlockSpec) -> None:
+    st = sp.style
+    if not isinstance(st, dict):
+        raise SpecError("style must be a mapping")
+    for k in st:
+        if k not in STYLE_KEYS:
+            raise SpecError(f"style: unknown key {k!r} (known: {', '.join(STYLE_KEYS)})")
+    for k in ("rounding", "line_weight", "font_size", "label_size", "edge_weight"):
+        v = st.get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0):
+            raise SpecError(f"style.{k} must be a non-negative number, got {v!r}")
+    for k in ("arrow", "control_pattern"):
+        v = st.get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
+            raise SpecError(f"style.{k} must be a non-negative integer, got {v!r}")
+    for k in ("line_color", "control_color"):
+        if st.get(k) is not None and not _is_color(st[k]):
+            raise SpecError(f"style.{k} must be \"#rrggbb\", got {st[k]!r}")
+    fills = st.get("container_fills")
+    if fills is not None and (not isinstance(fills, list) or not fills or not all(_is_color(f) for f in fills)):
+        raise SpecError("style.container_fills must be a non-empty list of \"#rrggbb\"")
+    classes = st.get("classes")
+    if classes is not None:
+        if not isinstance(classes, dict):
+            raise SpecError("style.classes must be a mapping name -> {fill, label?}")
+        for name, c in classes.items():
+            if not isinstance(c, dict) or not _is_color(c.get("fill")):
+                raise SpecError(f"style.classes.{name}: needs fill \"#rrggbb\"")
 
 
 def load(path) -> BlockSpec:
@@ -222,11 +303,36 @@ def validate(sp: BlockSpec) -> BlockSpec:
         raise SpecError(f"bands_dir must be rows|columns, got {sp.bands_dir!r}")
     if not isinstance(sp.show_control, bool):
         raise SpecError(f"show_control must be true|false, got {sp.show_control!r}")
+    if not isinstance(sp.show_id, bool):
+        raise SpecError(f"show_id must be true|false, got {sp.show_id!r}")
+    if sp.layout not in LAYOUTS:
+        raise SpecError(f"layout must be grid|lanes, got {sp.layout!r}")
+    if sp.routes and sp.routes not in ROUTES:
+        raise SpecError(f"routes must be visio|fixed, got {sp.routes!r}")
+    if sp.routes == "fixed" and sp.layout != "lanes":
+        raise SpecError("routes: fixed needs layout: lanes")
+    _validate_style(sp)
+    lanes_on = sp.layout == "lanes"
+    lane_ids = [ln.id for ln in sp.lanes]
+    if lanes_on:
+        if not sp.lanes:
+            raise SpecError("layout: lanes needs 'lanes' (the rows, top to bottom)")
+        if sp.bands:
+            raise SpecError("layout: lanes has no bands: a partition is a depth-0 container")
+        if sp.domains:
+            raise SpecError("layout: lanes does not draw clock-domain tints")
+        for ln in sp.lanes:
+            if lane_ids.count(ln.id) > 1 or ln.id in ids:
+                raise SpecError(f"duplicate id {ln.id!r} (lane)")
+            if ln.fill and not _is_color(ln.fill):
+                raise SpecError(f"lane {ln.id}: fill must be \"#rrggbb\", got {ln.fill!r}")
+    elif sp.lanes:
+        raise SpecError("'lanes' needs layout: lanes")
     seen_cells = {}
     for b in sp.blocks:
         if b.role not in BLOCK_ROLES:
             raise SpecError(f"block {b.id}: role must be datapath|control|safety, got {b.role!r}")
-        nlines = 1 + len(b.name.split("\n")) + (len(b.note.split("\n")) if b.note else 0)
+        nlines = (1 if sp.show_id else 0) + len(b.name.split("\n")) + (len(b.note.split("\n")) if b.note else 0)
         if nlines > MAX_LINES:
             raise SpecError(f"block {b.id}: label has {nlines} lines, more than {MAX_LINES} "
                             "(id + name + note, R2)")
@@ -235,10 +341,20 @@ def validate(sp: BlockSpec) -> BlockSpec:
         if sp.kind == "large":
             if b.parent not in ids or ids.get(b.parent) != "container":
                 raise SpecError(f"block {b.id}: parent {b.parent!r} is not a container")
-        key = (b.parent, b.cell)
-        if key in seen_cells:
-            raise SpecError(f"blocks {seen_cells[key]} and {b.id} share cell {list(b.cell)}")
-        seen_cells[key] = b.id
+        if b.cls and b.cls not in (sp.style.get("classes") or {}):
+            raise SpecError(f"block {b.id}: class {b.cls!r} is not in style.classes")
+        if lanes_on:
+            if b.lane not in lane_ids:
+                raise SpecError(f"block {b.id}: lane must be one of {'|'.join(lane_ids)}, got {b.lane!r}")
+            if not isinstance(b.rowspan, int) or isinstance(b.rowspan, bool) or b.rowspan < 1:
+                raise SpecError(f"block {b.id}: rowspan must be a positive integer, got {b.rowspan!r}")
+        elif b.lane is not None or b.rowspan != 1:
+            raise SpecError(f"block {b.id}: lane / rowspan need layout: lanes")
+        for r in range(b.cell[0], b.cell[0] + (b.rowspan if lanes_on else 1)):
+            key = (b.parent, b.lane, (r, b.cell[1]))
+            if key in seen_cells:
+                raise SpecError(f"blocks {seen_cells[key]} and {b.id} share cell {[r, b.cell[1]]}")
+            seen_cells[key] = b.id
     for o in sp.outside:
         if o.role not in OUTSIDE_ROLES:
             raise SpecError(f"outside {o.id}: role must be neighbour|service, got {o.role!r}")
@@ -264,6 +380,19 @@ def validate(sp: BlockSpec) -> BlockSpec:
         elif c.band is not None and c.band != cmap[c.parent].band:
             raise SpecError(f"container {c.id}: band {c.band!r} differs from parent's "
                             f"{cmap[c.parent].band!r}; a module box must not span two bands (R15)")
+        if c.cls and c.cls not in (sp.style.get("classes") or {}):
+            raise SpecError(f"container {c.id}: class {c.cls!r} is not in style.classes")
+        if not isinstance(c.lanes, dict) or (c.lanes and not lanes_on):
+            raise SpecError(f"container {c.id}: 'lanes' is a mapping lane id -> label and needs layout: lanes")
+        for k in c.lanes:
+            if str(k) not in lane_ids:
+                raise SpecError(f"container {c.id}: unknown lane {k!r}")
+        if lanes_on:
+            if c.cell[0] != 0:
+                raise SpecError(f"container {c.id}: in layout: lanes a container is a column, cell = [0, col]")
+            taken = [b.id for b in sp.blocks if b.parent == c.parent and b.cell[1] == c.cell[1]] if c.parent else []
+            if taken:
+                raise SpecError(f"container {c.id} and block {taken[0]} share column {c.cell[1]} of {c.parent}")
         key = (c.parent if c.parent else f"band:{c.band}", c.cell)
         if key in seen_cells:
             raise SpecError(f"{seen_cells[key]} and container {c.id} share cell {list(c.cell)}")

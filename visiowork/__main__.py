@@ -441,9 +441,22 @@ def cmd_block_build(a) -> int:
         build.check_page_empty(doc, a.page, a.scope)        # first version only: never draw over an existing diagram
         pages = set(com.page_names(a.doc))
         layers = set(next(p for p in doc.pages if p.index == a.page).layers)       # a second diagram (other --scope) on the page shares them
-    ops = build.block_ops(sp, a.page, _stencil(a), a.scope, (dx, dy), pages, layers)
+    # a stored route is written into the file (--via vsdx); a live Visio routes its own connectors
+    ops = build.block_ops(sp, a.page, _stencil(a), a.scope, (dx, dy), pages, layers, routed=getattr(a, "via", "vsdx") == "vsdx")
     # post-audit: audit.default_rules("block") = the common rules + the B-rules once skills/drawing-block-diagram/rules.yaml exists (Task A4)
     return _emit(a, "block", ops)
+
+
+def cmd_block_style(a) -> int:
+    """The look of a reference drawing as a `style:` block for a block.yaml (the user's own page is the standard, not the plugin's)."""
+    from visiowork.block import style
+    from visiowork.vsdx import read as vread
+    doc = vread.read(a.doc)
+    pg = next((p for p in doc.pages if p.index == a.page), None)
+    if pg is None:
+        raise ValueError(f"page {a.page} does not exist")
+    print(style.to_yaml(style.extract(a.doc, pg)), end="")
+    return 0
 
 
 def _xy(ap, text: str, what: str, ints: bool = False) -> tuple:
@@ -684,6 +697,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--offset", default="0,0", metavar="DX,DY", help="shift the whole diagram by DX,DY inches (default 0,0)")
     p.add_argument("--scope", default="", help="write Shape Data Scope=NAME on every shape of this diagram (default: none)")
     p.add_argument("--dry-run", action="store_true", help="simulate in memory, no COM")
+
+    p = bl.add_parser("style", help="read a reference page's look (rounding, outline, font size, fills by use count, edge look) and print it "
+                                    "as a `style:` block for a block.yaml; the file is only read")
+    p.add_argument("--doc", required=True)
+    p.add_argument("--page", type=int, default=1)
+    p.set_defaults(fn=cmd_block_style, _ap=p)
 
     def edit_cmd(name, fn, help_):
         q = add(bl, name, fn, help_ + " (golden .vsdx edited in place; not saved; audit + PNG follow)", True)
