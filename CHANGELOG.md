@@ -1,6 +1,21 @@
 # Changelog
 
 
+## [0.9.1] - 2026-12-19
+
+### Added
+- **`render --doc D --page N --out X.png [--dpi N] [--raw]`**: the page drawn by LibreOffice, a reader that is neither Visio nor this plugin. It is a second opinion beside `preview` (which draws the document model with the plugin's own code and so cannot see a file that is wrong for other readers), never a replacement, and no other command uses it. It needs `soffice` (or `libreoffice`) and `pdftoppm` on PATH and exits 3 with a message naming the missing one. LibreOffice reads the stored XML and evaluates no formula: a connector Visio has not routed yet is drawn as its master's placeholder, and line jumps, theme effects, exact text metrics and fonts the machine lacks are not there. A temporary copy is corrected for two things libvisio 0.1.7 misreads in files Visio itself saves (`TextBkgnd` 0 painted black; an emptied text showing the master's placeholder text); `--raw` renders the file as it is.
+
+### Fixed
+- **A generated .vsdx is readable outside Visio.** The package's relationship and content-type parts were written with a namespace prefix (`<ns0:Relationship>`). Visio resolves the prefix; LibreOffice matches the element name as written, found no master behind any shape and no page after the first, and drew a generated page as text on an empty sheet (after the stored-value pass: each box as a triangle of its three local rows). They are written with a default namespace now, as Visio writes them. What Visio shows does not change.
+- **A formula built on a theme value keeps its stored value.** `THEMEVAL()` was evaluated as 0, so the Connector style's text background (`THEMEVAL("BackgroundColor")+1`, stored white) was stored as 1 = colour 0 on a span or an arrow that does not clear it: a black box behind its label for every reader that does not recalculate.
+
+### Changed
+- The using-visiowork skill: `render` is the second look at a generated page where LibreOffice is installed; `preview` stays the first.
+
+### Migration
+- None. Regenerate a document to make an existing generated file readable outside Visio; a file Visio has saved once already is.
+
 ## [0.9.0] - 2026-12-19
 
 ### Added

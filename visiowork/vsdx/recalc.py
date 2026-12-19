@@ -76,6 +76,12 @@ def _funcs(ctx) -> dict:
     def zero(*_):
         return 0.0
 
+    def theme(*_):
+        # a theme value is Visio's to give: a formula built on it keeps its stored value. Evaluated as 0 it made the Connector style's
+        # TextBkgnd (THEMEVAL("BackgroundColor")+1, cached white) a stored 1 = colour 0: a black box behind a span / arrow label for
+        # every reader that does not recalculate
+        raise EvalError("unsupported function THEMEVAL")
+
     return {
         "TRIM": lambda s: _s(s).strip(), "LOWER": lambda s: _s(s).lower(), "UPPER": lambda s: _s(s).upper(),
         "LEFT": lambda s, n=1: _s(s)[:max(int(float(n)), 0)], "RIGHT": lambda s, n=1: _s(s)[-int(float(n)):] if int(float(n)) else "",
@@ -98,7 +104,7 @@ def _funcs(ctx) -> dict:
         "ATAN2": lambda y, x: math.atan2(float(y), float(x)), "ATAN": lambda x: math.atan(float(x)),
         "COS": lambda a: math.cos(float(a)), "SIN": lambda a: math.sin(float(a)), "TAN": lambda a: math.tan(float(a)),
         "PI": lambda: math.pi, "ANG360": lambda a: math.fmod(float(a), 2 * math.pi) % (2 * math.pi),
-        "THEMEVAL": zero, "THEMEGUARD": lambda x: x, "BITAND": lambda a, b: float(int(float(a)) & int(float(b))),
+        "THEMEVAL": theme, "THEMEGUARD": lambda x: x, "BITAND": lambda a, b: float(int(float(a)) & int(float(b))),
         "BITOR": lambda a, b: float(int(float(a)) | int(float(b))), "INDEX": lambda i, s, d=";", *_: (_s(s).split(_s(d)) + [""])[int(float(i))]
         if 0 <= int(float(i)) < len(_s(s).split(_s(d))) else "",
     }

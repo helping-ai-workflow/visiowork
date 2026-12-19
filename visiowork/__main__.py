@@ -567,6 +567,23 @@ def cmd_preview(a) -> int:
     return 0
 
 
+def cmd_render(a) -> int:
+    from visiowork import render
+    out = a.out or os.path.join(_outdir(), f"visiowork-render-p{a.page}-{_tag()}.png")
+    try:
+        render.render(a.doc, a.page, out, a.dpi, a.raw)
+    except render.Unavailable as e:
+        print(f"render: {e}", file=sys.stderr)
+        return 3
+    except (render.RenderError, ValueError, OSError) as e:
+        print(f"render: {e}", file=sys.stderr)
+        return 2
+    print(f"render: {out}")
+    print("note: drawn by LibreOffice from the stored XML (a second opinion beside `preview`, not what Visio shows): connectors Visio "
+          "has not routed yet, line jumps and exact text metrics are not there")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="visiowork", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
@@ -780,6 +797,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--page", type=int, default=1)
     p.add_argument("--out", help="output .svg (default, no dependencies) or .png (needs Pillow); default: an .svg in the out dir")
     p.add_argument("--dpi", type=float, default=100.0, help="PNG pixels per inch")
+    p = add(sub, "render", cmd_render, "draw a page with LibreOffice (a reader that is not Visio): a second opinion beside `preview`; "
+                                       "exit 3 when LibreOffice / pdftoppm is not installed")
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument("--out", help="output .png; default: a .png in the out dir")
+    p.add_argument("--dpi", type=float, default=100.0, help="PNG pixels per inch")
+    p.add_argument("--raw", action="store_true",
+                   help="render the file as it is (by default a temporary copy is corrected for two cells libvisio 0.1.7 misreads in "
+                        "Visio's own files: TextBkgnd 0 drawn black, an empty text showing the master's placeholder)")
     p = add(sub, "export", cmd_export, "export a page as PNG")
     p.add_argument("--page", type=int, default=1)
     p.add_argument("--png", nargs="?", const=True, default=True, metavar="OUT", help="output file (default: Temp dir)")
