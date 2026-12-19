@@ -1,8 +1,7 @@
 """Preview a page as SVG / PNG without Visio or LibreOffice: an APPROXIMATION drawn from the document model (issue #26 item 7).
 
-A .vsdx generated with `--via vsdx` holds the formulas Visio evaluates on open, with the masters' cached values beside them: LibreOffice
-renders those stale caches (a nearly empty page), and an agent in a container cannot open Visio. The preview therefore does not replay
-Visio's geometry. It draws what the page means, from what the generator wrote and what the model can compute:
+A .vsdx generated with `--via vsdx` holds the formulas Visio evaluates on open, and an agent in a container cannot open Visio. The
+preview does not replay Visio's geometry (LibreOffice draws the stored one: `visiowork render`, a second opinion where it is installed). It draws what the page means, from what the generator wrote and what the model can compute:
 
 * schematic: Module containers dashed and tinted by DomainColor (theme `domains`), domain regions / black boxes / text boxes from their
   own cells, ports as arrow tags and parts (gates, flip-flops, sync cells) as simple glyphs in their domain colour with their Inst,
