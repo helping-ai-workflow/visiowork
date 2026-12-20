@@ -1360,3 +1360,31 @@ def test_the_vertical_pair_page_passes_check_without_a_label_warning(tmp_path):
         doc.unlink(missing_ok=True)
         r = cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1", "--router", router)
         assert r.returncode == 0 and "check: PASS" in r.stdout and "D011" not in r.stdout, r.stdout[-600:]
+
+
+# ---------------------------------------------------------------- acceptance round 3: the pair 0.3 in apart, the left side taken
+def _pair_case(strict):
+    """Numbers of a reported page, moved to the origin: check_unit over pipe_mux with a 0.5 in gap, the two wires of the pair 0.3 in
+    apart, a 16-char and a 12-char label; everything left of the left wire is taken (another edge's label and what stands there)."""
+    upper, lower = (6.1, 5.0, 1.2, 0.7), (5.75, 3.8, 1.9, 0.7)
+    down, up_ = [(6.4, 5.0), (6.4, 4.5)], [(6.7, 4.5), (6.7, 5.0)]
+    side = [(7.65, 4.15), (8.5, 4.15)]
+    taken_left = (5.2, 4.5, 1.15, 0.5)                       # reaches the left wire's own spot (x 6.35)
+    wires = [seg for pts in (down, up_, side) for seg in zip(pts, pts[1:])]
+    h = 7 * 1.45 / 72
+    at = R.place_labels([(down, 1.0, h), (up_, 0.725, h)], [upper, lower, taken_left, (7.938, 4.196, 0.275, 0.15)], wires, strict=strict)
+    return at, [(at[0][0] - 0.5, at[0][1] - h / 2, 1.0, h), (at[1][0] - 0.3625, at[1][1] - h / 2, 0.725, h)], (down, up_), (upper, lower)
+
+
+@pytest.mark.parametrize("strict", [True, False], ids=["page with pins", "plain page"])
+def test_both_labels_of_a_pair_fit_on_the_free_side_one_above_the_other(strict):
+    """The only free room is right of the right wire, 0.5 in high: both labels stand there, the left wire's label beyond its
+    partner's wire (0.4 in from its own), the two at different heights with a gap between them."""
+    at, (ra, rb), (down, up_), (upper, lower) = _pair_case(strict)
+    for r in (ra, rb):
+        block = (r[0] - 0.05, r[1], r[2] + 0.1, r[3])                                     # the whole text block
+        assert block[0] >= 6.7 and not hits(down, block) and not hits(up_, block), r      # right of both wires, on neither
+        assert 4.5 <= r[1] and r[1] + r[3] <= 5.0                                         # inside the gap between the two blocks
+        assert not over(r, upper) and not over(r, lower)
+    assert not over((ra[0], ra[1] - 0.03, ra[2], ra[3] + 0.06), rb), (ra, rb)             # 0.03 in between the two at least
+    assert ra[0] - 6.4 <= R.FAR + 1e-9                                                    # the far one: no further than FAR from its own wire

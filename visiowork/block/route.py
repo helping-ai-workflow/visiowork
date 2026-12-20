@@ -361,10 +361,15 @@ def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=(
                 now, best = n, ((n, 0), cx, cy, r)
                 if not n:
                     break
+        if best[0] == (0, 0) and best[3] is not None and abs(best[1] - pts[0][0]) > w / 2 + 0.05 + 1e-6:
+            taken.append((best[3][0], best[3][1] - FAR_GAP, best[3][2], best[3][3] + 2 * FAR_GAP))
+            return (round(best[1], 4), round(best[2], 4))
     return done()
 
 
-FAR = 0.3            # a label beside a vertical piece: at most this far from its own wire (beyond the wire next to it)
+FAR = 0.5            # a label beside a vertical hop: at most this far from its own wire (beyond the wire next to it: a pair's
+                     # wires stand up to 0.3 in apart, the text block starts 0.05 in beyond the partner's)
+FAR_GAP = 0.05       # kept free above / under a label placed out there: its partner's label stands at another height
 
 
 def _far_spots(pts: list, w: float, h: float, wires=()):
@@ -376,8 +381,11 @@ def _far_spots(pts: list, w: float, h: float, wires=()):
     for (ax, ay), (bx, by) in zip(pts, pts[1:]):
         if abs(ax - bx) > 1e-9 or abs(ay - by) < h:
             continue
-        lo, hi = min(ay, by) + h / 2, max(ay, by) - h / 2
-        ys = sorted({round(lo + (hi - lo) * f, 4) for f in (0.5, 0.25, 0.75, 0.0, 1.0)}, key=lambda v: abs(v - (lo + hi) / 2))
+        lo, hi = min(ay, by) + h / 2 + 0.03, max(ay, by) - h / 2 - 0.03
+        if hi < lo:
+            lo = hi = (ay + by) / 2
+        # the ends of the hop first: the partner's label, which stands right beside its own wire, takes the middle or the other end
+        ys = list(dict.fromkeys(round(lo + (hi - lo) * f, 4) for f in (0.0, 1.0, 0.5, 0.25, 0.75)))
         for k in range(2, int(round(FAR / 0.05)) + 1):
             for cy in ys:
                 for cx in (ax + w / 2 + 0.05 * k, ax - w / 2 - 0.05 * k):
