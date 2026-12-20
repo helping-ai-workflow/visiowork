@@ -699,19 +699,20 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     solid = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)]
 
     def score(routes, at) -> tuple:
-        """(labels on a block, pairs of labels that overlap or touch, labels under a wire): what `check` reports as an error, a
-        warning, a warning. Judged on the labels' whole text blocks, as `check` sees them."""
-        rs = [(at[n][0] - (lsize[i][0] + 0.1) / 2, at[n][1] - lsize[i][1] / 2 - 0.005, lsize[i][0] + 0.1, lsize[i][1] + 0.01) for n, i in enumerate(keys)]
+        """(labels on a block, pairs of labels that overlap, pairs that overlap or touch, labels under a wire): what `check`
+        reports as an error, a warning, (nearly) a warning, a warning. Judged on the labels' whole text blocks, as `check` sees them."""
+        rs = [(at[n][0] - (lsize[i][0] + 0.1) / 2, at[n][1] - lsize[i][1] / 2, lsize[i][0] + 0.1, lsize[i][1]) for n, i in enumerate(keys)]
 
         def over(a, q, tol=0.0) -> bool:
             return a[0] < q[0] + q[2] - tol and q[0] < a[0] + a[2] - tol and a[1] < q[1] + q[3] - tol and q[1] < a[1] + a[3] - tol
         on_block = sum(1 for r in rs if any(over(r, q, 0.02) for q in solid))
         pairs = sum(1 for n, r in enumerate(rs) for q in rs[n + 1:] if over(r, q))
-        return on_block, pairs, len(crossed(routes, at))
+        near = sum(1 for n, r in enumerate(rs) for q in rs[n + 1:] if over((r[0], r[1] - 0.01, r[2], r[3] + 0.02), q))
+        return on_block, pairs, near, len(crossed(routes, at))
 
     def better(new: tuple, old: tuple) -> bool:
         """Fewer labels under a wire, and not one more on a block or on another label: never a warning traded for an error."""
-        return new[0] <= old[0] and new[1] <= old[1] and new[2] < old[2]
+        return new[0] <= old[0] and new[1] <= old[1] and new[2] <= old[2] and new[3] < old[3]
     at, wires = place(routes)
     for _ in range(3):
         # An edge whose wire still runs through another edge's label (no spot beside that label's own wire is clear) gives way:
