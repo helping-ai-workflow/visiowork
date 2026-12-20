@@ -3,6 +3,8 @@ name: ci
 # a branch push without a PR runs nothing (open a PR, or start the workflow by hand). A new push to the same PR cancels the run
 # still going for the older commit. (Actions minutes are capped: a push and its PR used to run the same commit twice.)
 # The tests run in parallel across the runner's cores (pytest-xdist).
+# Actions are pinned by full commit SHA (a tag can be moved), the release as a trailing comment. To bump one, read the SHA from
+# the action's repository (`git ls-remote https://github.com/actions/<name> 'refs/tags/v*'`; an annotated tag: its `^{}` line).
 on:
   pull_request:
   workflow_dispatch:
@@ -13,8 +15,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
