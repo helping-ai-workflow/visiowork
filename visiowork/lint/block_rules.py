@@ -449,11 +449,64 @@ def _contains(o, i) -> bool:
     return i[0] >= o[0] - INSIDE_TOL and i[1] >= o[1] - INSIDE_TOL and i[2] <= o[2] + INSIDE_TOL and i[3] <= o[3] + INSIDE_TOL
 
 
+PORT_MASTER = {"PortIn": "in", "PortOut": "out", "PortInOut": "inout"}
+PORT_END_TOL = 0.05
+
+
+def _port_rules(p, holders: list) -> list:
+    """A port (BkKind port) has exactly one wire (a BkEdge connector with BkPort = its id) and that wire ends on the symbol; its
+    BkDir is its master's; `at` a frame / container (BkAt) it stands outside that box, on its declared side (BkSide). A boundary
+    has both of its names (the texts <id>.left / <id>.right)."""
+    out = []
+    ends = _ends(p)
+    box = {bid: (sid, r) for sid, _, bid, r in holders}
+    for sid, s in sorted(p.shapes.items()):
+        if s.one_d:
+            continue
+        bid = _g(s, "BkId")
+        if _kind(s) == "boundary":
+            for side in ("left", "right"):
+                if not any(not t.one_d and (_g(t, "BkId") == f"{bid}.{side}" or _g(t, "BkId").startswith(f"{bid}.{side}.")) and (t.text or "").strip()
+                           for t in p.shapes.values()):
+                    out.append(_v(f"boundary {bid!r} (shape {sid}) has no {side} name: a boundary shows the two names it separates", [sid], p.index))
+            continue
+        if _kind(s) != "port":
+            continue
+        m = (s.master or "").split(".")[0]
+        if m in PORT_MASTER and _g(s, "BkDir") != PORT_MASTER[m]:
+            out.append(_v(f"port {bid!r} (shape {sid}): BkDir {_g(s, 'BkDir')!r} is not its master's ({m} = {PORT_MASTER[m]})", [sid], p.index))
+        wires = [e for e in p.shapes.values() if _is_edge(e) and _g(e, "BkPort") == bid]
+        if len(wires) != 1:
+            out.append(_v(f"port {bid!r} (shape {sid}) has {'no wire' if not wires else f'{len(wires)} wires'}: a port has exactly one wire, "
+                          "from its symbol to its box", [sid] + [e.id for e in wires], p.index))
+        x0, y0, x1, y1 = s.bbox()
+        for e in wires:
+            glued = [c.end for c in ends.get(e.id, {}).values() if c.to_id == sid]
+            pt = None if not e.verts else (e.verts[0] if "begin" in glued else e.verts[-1] if "end" in glued else None)
+            if not glued:
+                out.append(_v(f"port {bid!r} (shape {sid}): its wire {e.id} is not glued to the symbol", [sid, e.id], p.index))
+            elif pt is not None and not (x0 - PORT_END_TOL <= pt[0] <= x1 + PORT_END_TOL and y0 - PORT_END_TOL <= pt[1] <= y1 + PORT_END_TOL):
+                out.append(_v(f"port {bid!r} (shape {sid}): its wire {e.id} does not end on the symbol (the wire ends at "
+                              f"({pt[0]:.2f}, {pt[1]:.2f})): move the symbol back onto the end of its stub", [sid, e.id], p.index))
+        at, side = _g(s, "BkAt"), _g(s, "BkSide")
+        if at in box:
+            hid, r = box[at]
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            on = {"left": x1 <= r[0] + OVERLAP_TOL and r[1] <= cy <= r[3], "right": x0 >= r[2] - OVERLAP_TOL and r[1] <= cy <= r[3],
+                  "top": y0 >= r[3] - OVERLAP_TOL and r[0] <= cx <= r[2], "bottom": y1 <= r[1] + OVERLAP_TOL and r[0] <= cx <= r[2]}
+            if side in on and not on[side]:
+                out.append(_v(f"port {bid!r} (shape {sid}) is a port of {at!r}: it stands outside that box, on its {side} side "
+                              "(the signal crosses that edge)", [sid, hid], p.index))
+            elif side not in on and _overlap((x0, y0, x1, y1), r):
+                out.append(_v(f"port {bid!r} (shape {sid}) is a port of {at!r}: it stands outside that box", [sid, hid], p.index))
+    return out
+
+
 def b016(doc, ctx: LintCtx):
     """No two of block / outside box / port symbol / legend / title overlap; frame / containers overlap none of outside / legend /
     title and no other container unless nested; every block lies inside its (innermost) frame / container. A boundary line
     (BkKind boundary) separates: no block, outside box or port symbol lies across it, and no edge runs along it (an edge crosses
-    it at right angles)."""
+    it at right angles). Ports and boundaries: `_port_rules`."""
     out = []
     for _, p in _pages(doc, ctx):
         flat, holders, bands = [], [], []
@@ -485,6 +538,7 @@ def b016(doc, ctx: LintCtx):
                         out.append(_v(f"edge {eid} ({_label(e)}) runs along boundary {_g(s, 'BkId')!r} (shape {sid}): cross it at a right angle",
                                       [eid, sid], p.index))
                         break
+        out += _port_rules(p, holders)
         for i, a in enumerate(flat):
             for b in flat[i + 1:]:
                 if _overlap(a[3], b[3]):

@@ -54,9 +54,10 @@ router?:    who draws the stored routes (`routes: fixed` only): ports (default) 
                     block whose left / right carry data, then the search runs between the ports.
 ports?:     layout: flow | lanes. A port is a signal end that has NO box on this page (it leaves the drawn area), or whose peer box
             is on the page but far away (more than about a third of the page): never invent a box for it, never draw the long wire.
-            [{id, name?: 1..3 lines of <= 20 chars (default: the id), dir: in|out|inout, at: block | container | frame id,
+            [{id, name?: 1..3 lines of <= 20 chars (default: the id), dir: in|out|inout (required), at: block | container | frame id,
               side?: left|right|top|bottom (default: in / inout left, out right), peer?: text such as "from pulse_b",
-              kind?: data|control (default data), bus?: bool, to?: block id (only with `at` a container / frame)}]
+              kind?: data|control (default data), bus?: bool, to?: block id (only with `at` a container / frame)}]; any other
+            key is refused.
             Drawn with the stencil's PortIn / PortOut / PortInOut master on a 0.5 in stub that ends on its own connection point of
             `at`; the name beside the symbol, `peer` as a second smaller line. `at` a block: the symbol stands beside that side of
             the block; several ports of one side are spread in declaration order (top to bottom, left to right), no two closer
@@ -78,7 +79,12 @@ boundaries?: layout: flow | lanes. A labelled line between two regions of one co
             top of every lane it crosses). The layout widens the gap so both texts fit. Routes cross the line; none runs along it.
 jumps?:     routes: fixed only: arc (default) | gap | none. The line jumps Visio draws where two stored routes cross: horizontal
             wires jump over vertical ones. Written as cells on the page sheet and on every routed connector; the stored geometry
-            has no arcs (Visio draws its own).
+            has no arcs (Visio draws its own). NOT verified in Visio, and `arc` is expected to equal what a page already gets
+            from the template. To try another setting without a new release, give the raw cells instead of a mode:
+            jumps: {page: {LineJumpCode: 1, LineJumpStyle: 1}, connector: {ConLineJumpCode: 2, ConLineJumpStyle: 1}}
+            (page: LineJumpCode, LineJumpStyle, LineJumpFactorX / Y, PageLineJumpDirX / Y; connector: ConLineJumpCode,
+            ConLineJumpStyle, ConLineJumpDirX / Y, ConFixedCode). Exactly these cells are written; a group left out is not touched
+            (a routed connector keeps ConFixedCode 2 unless `connector` says otherwise).
 """
 from __future__ import annotations
 
@@ -110,6 +116,11 @@ JUMPS = ("arc", "gap", "none")
 PORT_DIRS = ("in", "out", "inout")
 PORT_SIDES = ("left", "right", "top", "bottom")
 MAX_PORT_LINES = 3
+PORT_KEYS = ("id", "name", "dir", "at", "side", "peer", "kind", "bus", "to")
+BOUNDARY_KEYS = ("id", "in", "between", "after", "lanes", "left", "right")
+# the line-jump cells of Microsoft's ShapeSheet reference a raw `jumps:` mapping may set (Page Layout / Shape Layout sections)
+JUMP_PAGE_CELLS = ("LineJumpCode", "LineJumpStyle", "LineJumpFactorX", "LineJumpFactorY", "PageLineJumpDirX", "PageLineJumpDirY")
+JUMP_CONNECTOR_CELLS = ("ConLineJumpCode", "ConLineJumpStyle", "ConLineJumpDirX", "ConLineJumpDirY", "ConFixedCode")
 STYLE_KEYS = ("rounding", "line_color", "line_weight", "font_size", "label_size", "edge_weight", "bus_weight", "arrow", "control_color", "control_pattern",
               "container_fills", "classes")
 LARGE_ONLY = ("bands_dir", "show_control", "layout", "lanes", "routes")
@@ -223,7 +234,8 @@ class BlockSpec:
     style: dict = field(default_factory=dict)
     ports: list = field(default_factory=list)
     boundaries: list = field(default_factory=list)
-    jumps: str = ""               # "" = arc (routes: fixed only)
+    jumps: str = ""               # "" = arc (routes: fixed only); "raw" = jump_cells
+    jump_cells: dict = field(default_factory=dict)      # raw: {"page": {cell: number}, "connector": {cell: number}}
     _nocell: list = field(default_factory=list)      # blocks written without a `cell`
     _given: tuple = ()            # large-only keys present in the source (validate refuses them on a small diagram)
 
@@ -254,6 +266,12 @@ def _req(d, key, what):
     if not isinstance(d, dict) or key not in d or d[key] in (None, ""):
         raise SpecError(f"{what}: missing '{key}'")
     return d[key]
+
+
+def _known(d: dict, keys: tuple, what: str) -> None:
+    extra = [str(k) for k in d if k not in keys]
+    if extra:
+        raise SpecError(f"{what}: unknown key(s) {', '.join(extra)} (known: {', '.join(keys)})")
 
 
 def from_dict(d: dict) -> BlockSpec:
@@ -310,16 +328,26 @@ def from_dict(d: dict) -> BlockSpec:
                              str(e.get("label") or ""), flow, bool(e.get("bus", False)),
                              str(e.get("layer", flow)), str(e.get("color") or ""), e.get("weight") or 0.0))
     sp.domains = _seq(d, "domains")
-    sp.jumps = str(d.get("jumps") or "")
+    j = d.get("jumps")
+    if isinstance(j, dict):
+        sp.jumps, sp.jump_cells = "raw", j
+    elif j is None:
+        sp.jumps = ""
+    elif isinstance(j, str) and j:
+        sp.jumps = j
+    else:                                 # YAML reads `off` / `no` as false: never silently the default
+        raise SpecError(f"jumps must be arc|gap|none (or a mapping of raw cells), got {j!r}: to turn line jumps off use `jumps: none`")
     for p in _seq(d, "ports"):
         _map(p, "port")
         pid = str(_req(p, "id", "port"))
-        sp.ports.append(Port(pid, str(p.get("name") or pid), str(p.get("dir", "in")), str(_req(p, "at", f"port {pid}")),
+        _known(p, PORT_KEYS, f"port {pid}")
+        sp.ports.append(Port(pid, str(p.get("name") or pid), str(_req(p, "dir", f"port {pid}")), str(_req(p, "at", f"port {pid}")),
                              str(p.get("side") or ""), str(p.get("peer") or ""), str(p.get("kind", "data")), bool(p.get("bus", False)),
                              (str(p["to"]) if p.get("to") is not None else None)))
     for x in _seq(d, "boundaries"):
         _map(x, "boundary")
         xid = str(_req(x, "id", "boundary"))
+        _known(x, BOUNDARY_KEYS, f"boundary {xid}")
         bt = x.get("between")
         if bt is not None and (not isinstance(bt, list) or len(bt) != 2):
             raise SpecError(f"boundary {xid}: between must be [block id, block id], got {bt!r}")
@@ -373,8 +401,20 @@ def _validate_style(sp: BlockSpec) -> None:
 def _validate_ports(sp: BlockSpec, ids: dict, cmap: dict, lane_ids: list) -> None:
     """ports / boundaries / jumps (see the module docstring)."""
     fixed = (sp.routes or ("fixed" if sp.layout in ("lanes", "flow") else "visio")) == "fixed"
-    if sp.jumps and sp.jumps not in JUMPS:
-        raise SpecError(f"jumps must be arc|gap|none, got {sp.jumps!r}")
+    if sp.jumps == "raw":
+        if not sp.jump_cells:
+            raise SpecError("jumps: give `page` and / or `connector` (each a mapping cell -> number)")
+        for group, cells in sp.jump_cells.items():
+            if group not in ("page", "connector"):
+                raise SpecError(f"jumps: unknown group {group!r} (page | connector)")
+            known = JUMP_PAGE_CELLS if group == "page" else JUMP_CONNECTOR_CELLS
+            for k, v in _map(cells, f"jumps.{group}").items():
+                if k not in known:
+                    raise SpecError(f"jumps: unknown {group} cell {k!r} (known: {', '.join(known)})")
+                if isinstance(v, bool) or not isinstance(v, (int, float)):
+                    raise SpecError(f"jumps.{group}.{k} must be a number, got {v!r}")
+    elif sp.jumps and sp.jumps not in JUMPS:
+        raise SpecError(f"jumps must be arc|gap|none (or a mapping of raw cells), got {sp.jumps!r}")
     if sp.jumps and not fixed:
         raise SpecError("jumps needs routes: fixed (layout: lanes or flow): with routes: visio the page keeps Visio's own setting")
     if (sp.ports or sp.boundaries) and sp.layout not in ("flow", "lanes"):

@@ -238,6 +238,16 @@ def _free(want: float, lo: float, hi: float, half: float, taken: list) -> float:
     return _snap(want)
 
 
+def _next(start: float, step: float, lo: float, hi: float, half: float, taken: list):
+    """The first free spot from `start` on, going one way (step < 0: down / left); None when the edge has none left that way."""
+    v = start
+    while lo - 1e-9 <= v <= hi + 1e-9:
+        if not any(v + half + 0.1 > a + 1e-9 and v - half - 0.1 < b - 1e-9 for a, b in taken):
+            return _snap(v)
+        v += step
+    return None
+
+
 def place_ports(sp: BlockSpec, rect: dict) -> dict:
     """port id -> PortGeo, from the layout's rectangles (id -> (x, y, w, h), y up)."""
     if not sp.ports:
@@ -257,6 +267,7 @@ def place_ports(sp: BlockSpec, rect: dict) -> dict:
             on_block[p.id] = v
     out: dict = {}
     edge_taken: dict = {}               # (at id, side) -> [(a, b)] taken along that edge
+    cursor: dict = {}                   # (at id, side) -> where the last free port of that edge stands
     outside = [rect[o.id] for o in sp.outside]
     for p in sorted(sp.ports, key=lambda p: p.to is None):       # the ports level with their block first, the free ones fill in
         s = SIDE[port_side(p)]
@@ -270,10 +281,14 @@ def place_ports(sp: BlockSpec, rect: dict) -> dict:
                 taken += [(o[1], o[1] + o[3]) for o in outside if (o[0] < x) == (s == "W")]
             lo, hi = ((y + 0.15, y + h - 0.15) if s in "WE" else (x + 0.15, x + w - 0.15))
             if p.to is not None:
-                want = on_block[p.id]
-            else:
-                want = (y + h - 0.5 - half) if s in "WE" else (x + 0.3 + half)
-            v = _free(want, lo + half, hi - half, half, taken)
+                v = _free(on_block[p.id], lo + half, hi - half, half, taken)
+            else:                       # a free port: the next spot from the top (under the title strip) / from the left, as declared
+                start, step = ((y + h - 0.5 - half, -0.05) if s in "WE" else (x + 0.3 + half, 0.05))
+                start = cursor[(p.at, s)] if (p.at, s) in cursor else start
+                v = _next(start, step, lo + half, hi - half, half, taken)
+                if v is None:           # the edge is full that way: the nearest spot there is
+                    v = _free(start, lo + half, hi - half, half, taken)
+                cursor[(p.at, s)] = v
             taken.append((v - half, v + half))
         tip = {"W": (x, v), "E": (x + w, v), "N": (v, y + h), "S": (v, y)}[s]
         out[p.id] = _geo(sp, p, s, tip)

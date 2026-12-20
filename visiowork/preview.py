@@ -880,6 +880,7 @@ def _wire(P: _Page, sc: Scene, s, e: dict) -> None:
     edge = bool(_g(s, "BkEdge"))               # a block-diagram edge: its arrow head and its label where the file stores it
     pat = _num(st.get("LinePattern"), _num(P.vals(s.id).get("LinePattern"), 1))
     sc.add(k="poly", pts=pts, stroke=col, w=w, tag="wire", label=_g(s, "Net"), routed=routed, dash=edge and pat >= 2, pattern=int(pat),
+           sid=s.id, edge=_g(s, "BkLabel") if edge else "", port=_g(s, "BkPort"),
            arrow=edge and _num(st.get("EndArrow"), _num(P.vals(s.id).get("EndArrow"))) != 0 and pts[0] != pts[-1])
     lab = (s.text or "").strip() if edge and routed and s.verts else ""       # an unrouted connector's label has no place yet
     if lab:

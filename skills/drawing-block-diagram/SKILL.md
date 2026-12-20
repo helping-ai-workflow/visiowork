@@ -37,7 +37,7 @@ Prerequisite: `using-visiowork` (golden rules, lifecycle).
 - **On a `layout: lanes` page a signal that enters or leaves a module is a boundary pin of that module**: `at:` the module's container, `to:` the block that uses it, on the top edge for the upper lanes and the bottom edge for the lower ones (left / right for a signal that travels with the data flow). `at:` a block is for a block with no enclosing container on the page, or for a small `layout: flow` page. Never stack control ports on the top / bottom of blocks inside a lane: one such port makes that whole lane 0.8 in taller (1.0 in with `peer:`; it reuses the 0.3 in lane pad or the 0.5 in row gap) across the page and pushes the horizontal data paths apart; on a container edge the room is taken once, outside the module.
 - One source that feeds several consumers through synchronisers is drawn as one source, the synchroniser boxes, then the consumers; not as one port per consumer.
 - An edge never names a port, and a port or a block never stands across a boundary (lint B016).
-- `jumps: arc | gap | none` (stored routes only, default arc): the line jumps Visio draws where two wires cross, horizontal over vertical.
+- `jumps: arc | gap | none` (stored routes only, default arc): the line jumps Visio draws where two wires cross, horizontal over vertical. Unverified in Visio; `arc` equals the template's own setting. When the user reports no jumps, try the raw cells (`jumps: {page: {...}, connector: {...}}`, see the spec docstring) on a test page instead of guessing. YAML `off` / `no` is refused: write `none`.
 
 ## 3. Draft and build
 1. Write `block.yaml` (format: docstring of `visiowork/block/spec.py`); start from `example-small.yaml` / `example-large.yaml` next to this file.

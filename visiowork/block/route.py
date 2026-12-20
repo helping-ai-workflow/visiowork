@@ -28,12 +28,15 @@ class Router:
         """page (W, H); blocks id -> (x, y, w, h); texts: rects better not crossed; solid: rects never entered that are no box of an
         edge (a port's symbol, stub and text), a wire keeps 0.1 in off them; walls: vertical lines (x, y0, y1) no wire runs along
         (a boundary: crossed at right angles only); loose: ids of boxes whose given port may be reached sideways (a port's plug on a
-        container edge: the room behind the edge can be too narrow to arrive head-on)."""
+        container edge: the room behind the edge can be too narrow to arrive head-on). Such a plug is no obstacle of its own
+        (it lies in its port's solid): grown like a block it would push a wire that passes the edge beside it off its track."""
         self.loose = set(loose)
         self.W, self.H = _c(page[0]) + 1, _c(page[1]) + 1
         self.blocks = {k: (_c(x), _c(y), _c(x + w), _c(y + h)) for k, (x, y, w, h) in blocks.items()}
         self.hard = bytearray(self.W * self.H)
-        for x0, y0, x1, y1 in self.blocks.values():
+        for k, (x0, y0, x1, y1) in self.blocks.items():
+            if k in self.loose:
+                continue
             for y in range(max(0, y0 - CLEAR + 1), min(self.H, y1 + CLEAR)):
                 a, b = max(0, x0 - CLEAR + 1), min(self.W, x1 + CLEAR)
                 self.hard[y * self.W + a:y * self.W + b] = b"\x01" * (b - a)

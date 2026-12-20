@@ -24,7 +24,7 @@ from . import lanes as L
 from . import ports as P
 from . import route as R
 from .layout import BAND_LABEL_H, BLOCK_H, BLOCK_W, GAP, GGAP, GRAND_H, GRAND_W, MARGIN, TITLE, Layout, place
-from .spec import BlockSpec, SpecError
+from .spec import BlockSpec, SpecError, port_side
 
 STENCIL = "visiowork.vssx"
 FILL = {"datapath": "#f39e87", "control": "#ece6db", "safety": "#e1eee8", "neighbour": "#f9cec3",
@@ -215,8 +215,8 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
         b.ports = X.place_ports(sp, b.rect)
     if not scope:      # the page is this diagram's alone: fit it (PNG export crops to the page)
         o.add("set_page_size", page=page, width=round(lay.page[0] + b.dx, 4), height=round(lay.page[1] + b.dy, 4))
-        if jump_mode(sp, routed):
-            o.add("set_page_cells", page=page, cells=page_jump_cells(jump_mode(sp, routed)))
+        if jump_mode(sp, routed) and page_jump_cells(jump_mode(sp, routed), sp.jump_cells):
+            o.add("set_page_cells", page=page, cells=page_jump_cells(jump_mode(sp, routed), sp.jump_cells))
     vis = visible_layers(sp)
     for name in LAYERS:
         if name in layers:
@@ -269,14 +269,18 @@ def jump_mode(sp: BlockSpec, routed: bool = True) -> str:
     return (sp.jumps or "arc") if (routed and fixed_routes(sp)) else ""
 
 
-def page_jump_cells(mode: str) -> dict:
+def page_jump_cells(mode: str, raw=None) -> dict:
+    if mode == "raw":             # the cells the spec gives, as given (an experiment in Visio)
+        return dict((raw or {}).get("page") or {})
     if mode == "none":
         return {"LineJumpCode": 0}
     return {"LineJumpCode": 1, "LineJumpStyle": JUMP_STYLE[mode], "LineJumpFactorX": 0.66666666666667, "LineJumpFactorY": 0.66666666666667,
             "PageLineJumpDirX": 0, "PageLineJumpDirY": 0}
 
 
-def connector_jump_cells(mode: str) -> dict:
+def connector_jump_cells(mode: str, raw=None) -> dict:
+    if mode == "raw":
+        return {k: _num(float(v)) for k, v in ((raw or {}).get("connector") or {}).items()}
     if mode == "none":
         return {"ConLineJumpCode": "1"}
     return {"ConLineJumpCode": "0", "ConLineJumpStyle": str(JUMP_STYLE[mode]), "ConLineJumpDirX": "0", "ConLineJumpDirY": "0"}
@@ -392,7 +396,7 @@ def _ports(b: _B, sp: BlockSpec) -> None:
         rgb = lk.ctl_rgb if p.flow == "control" else DATA_RGB
         x, y, w, h = g.sym
         data = {"Port": "", "BkKind": "port", "BkId": p.id, "BkDiagram": sp.kind, "BkDir": p.dir, "BkPeer": p.peer,
-                "BkAt": p.at, "BkTo": p.to or "", "BkName": enc_text(p.name), "BkFlow": p.flow, **b.sc}
+                "BkAt": p.at, "BkSide": port_side(p), "BkTo": p.to or "", "BkName": enc_text(p.name), "BkFlow": p.flow, **b.sc}
         r = b.port_ref[p.id] = b.o.add("drop", master=f"{b.stencil}!{PORT_MASTER[p.dir]}", page=b.page, x=round(x + w / 2, 4), y=round(y + h / 2, 4),
                                        w=w, h=h, data=data,
                                        cells={"HideText": "1", "LineColor": _rgb(rgb), "LineWeight": f"{_num(lk.thin)} pt", "LinePattern": "1"})
@@ -580,8 +584,11 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)] + list(b.texts)     # what a label never lies on
     obstacles += [r for g in b.ports.values() for r in (g.sym, g.name, g.peer) if r]
     obstacles += [(b.rect[x.id][0] - 0.04, b.rect[x.id][1], 0.08, b.rect[x.id][3]) for x in sp.boundaries]
+    # a port's wire has no label of its own to trade places with: an edge label keeps its whole text block off it
+    obstacles += [(min(p[0], q[0]) - 0.05, min(p[1], q[1]) - 0.05, abs(p[0] - q[0]) + 0.1, abs(p[1] - q[1]) + 0.1)
+                  for pts in b.port_wire.values() for p, q in zip(pts, pts[1:])]
     wires = [seg for pts in list(routes.values()) + list(b.port_wire.values()) for seg in zip(pts, pts[1:])]
-    jump = connector_jump_cells(jump_mode(sp, b.routed)) if jump_mode(sp, b.routed) else {}
+    jump = connector_jump_cells(jump_mode(sp, b.routed), sp.jump_cells) if jump_mode(sp, b.routed) else {}
     lsize = {i: (textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1))
              for i, e in enumerate(sp.edges) if routes.get(i)}
     spots = dict(zip(lsize, R.place_labels([(routes[i], *lsize[i]) for i in lsize], obstacles, wires)))

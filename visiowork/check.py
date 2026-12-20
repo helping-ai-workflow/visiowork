@@ -24,7 +24,7 @@ and reports every defect that must not reach the user. Each rule here comes from
   D008 edge count (error): a lane draws as many edges in the window as its VCD signal has (a short pulse swallowed by quantising, or an
        edge snapped away, changes the count).
   D010 arrows (error): a WaveEdge end glued to a cell corner (on the boundary between two lanes) instead of its mark, mid-row.
-  D011 spans (error / warn): a span fully hidden under a span drawn in front of it; a span / arrow label in the lane-name column; a span
+  D011 spans (error / warn; block pages: an edge label on a block = error, under another wire = warn): a span fully hidden under a span drawn in front of it; a span / arrow label in the lane-name column; a span
        label running past its span over a signal edge (errors); a label over another one, or closer than 0.1 in in one row (warn);
        block diagrams: an edge label lying on a block (error).
   D012 junction dots (error): a dot on a wire of another net (reads as a connection); three or more branches of one net meeting
@@ -1546,6 +1546,24 @@ def _d011_labels(doc, p, src) -> list:
                 ids = [x for x in (t.get("sid"), bid) if x is not None]
                 out.append(_v(f"edge label {t.get('label') or t['s']!r} lies on block {p.shapes[bid].data.get('BkId', bid)}: "
                               "a label sits beside its wire, clear of every block", ids, p.index))
+                break
+    # ... and a wire drawn through an edge label (another edge, or a port's wire) strikes it out
+    wires = [w for w in sc.items if w.get("k") == "poly" and w.get("tag") == "wire" and w.get("routed") and (w.get("edge") or w.get("port"))]
+    for t in labels:
+        if t["tag"] != "txt_edge" or not blocks:
+            continue
+        bx = t["box"]
+        text = (bx[0] + 0.05, bx[1] + 0.02, bx[2] - 0.05, bx[3] - 0.02)          # the text itself, inside its block's margins
+        for w in wires:
+            if w.get("sid") == t.get("sid") or text[0] >= text[2]:
+                continue
+            if any(min(a[0], b[0]) < text[2] and max(a[0], b[0]) > text[0] and min(a[1], b[1]) < text[3] and max(a[1], b[1]) > text[1]
+                   for a, b in zip(w["pts"], w["pts"][1:])):
+                whose = f"port {w['port']} ({w['edge']})" if w.get("port") else f"edge {w['edge']!r}"
+                v = _v(f"edge label {t.get('label') or t['s']!r} lies under the wire of {whose}: a label stands clear of every wire",
+                       [x for x in (t.get("sid"), w.get("sid")) if x is not None], p.index)
+                v.severity = "warn"
+                out.append(v)
                 break
     for i, a in enumerate(labels):
         for b in labels[i + 1:]:
