@@ -307,6 +307,8 @@ class Plan:
                 fixed = trial
                 kept.add(e[0])
         pos = _spread(lo, hi, len(ends), fixed) or _spread(lo, hi, len(ends), {}) or _crowded(lo, hi, len(ends))
+        if self.held:                 # a held end stays where it is given, whatever a text in front of its side takes from the side
+            pos = [self.held[e][1] if e in self.held else c for e, c in zip(ends, pos)]
         return pos, kept
 
     def _settle(self, want: dict) -> dict:

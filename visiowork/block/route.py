@@ -283,17 +283,27 @@ def _head_spots(pts: list, w: float, h: float):
                 yield cx, cy
 
 
-def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=()) -> tuple:
+def _wire_hits(r, wires, close=()) -> int:
+    """Pieces of `wires` that enter rect r, plus pieces of `close` that come within 0.05 in of it sideways (the text block's margin)."""
+    pad = (r[0] - 0.05, r[1], r[2] + 0.1, r[3])
+    return sum(1 for a, b in wires if _seg_hits(a, b, r)) + sum(1 for a, b in close if _seg_hits(a, b, pad))
+
+
+def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=(), close=(), strict=False) -> tuple:
     """Centre of a w x h label beside the route: above / below a horizontal piece, right / left of a vertical one.
     Never on a block or a page text (`blocks`: every rect a label must keep off) or on a label placed before (`taken`) while the
     route has a spot clear of them; among those, a spot no edge crosses (`wires`: every route's pieces), else the fewest.
     A route up to LONG: on its longest piece. A longer one: at the sink end, the whole label within HEAD of the arrow head, so a
     reader at the block sees what arrives there (one label per wire: a connector has one text, and that text is its BkLabel); where
-    the head has no clear spot, the nearest clear one further back."""
+    the head has no clear spot, the nearest clear one further back.
+    `strict` (a page with ports / boundaries): a wire under the label counts like a block under it, so a label is never laid on
+    one wire (its antiparallel partner's) to keep off another; `close`: wires kept off the label's whole text block (a port's wire)."""
     solid = list(blocks)
 
     def clashes(r) -> tuple:
         n = sum(1 for b in solid + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
+        if strict:
+            return (n + _wire_hits(r, wires, close), 0)
         return (n, sum(1 for a, b in wires if _seg_hits(a, b, r)))
     best = None
 
@@ -352,12 +362,16 @@ def _all_spots(pts: list, w: float, h: float):
         yield from _spots(seg, w, h)
 
 
-def place_labels(items: list, blocks: list, wires=()) -> list:
+def place_labels(items: list, blocks: list, wires=(), close=(), strict=False) -> list:
     """Label centres for [(route points, label width, height)], in that order: each by `label_spot` with the ones before it in
     place; then every two labels that still overlap are placed again TOGETHER (two short edges side by side each want the same
     spot: one goes left of the pair, one right, or they are staggered along their wires), each still beside its own wire."""
     taken: list = []
-    at = [label_spot(pts, w, h, blocks, taken, wires) for pts, w, h in items]
+    own = [set(zip(pts, pts[1:])) for pts, _, _ in items]
+
+    def others(i):                                   # strict: every wire but the label's own
+        return [seg for seg in wires if seg not in own[i]] if strict else wires
+    at = [label_spot(pts, w, h, blocks, taken, others(i), close, strict) for i, (pts, w, h) in enumerate(items)]
 
     def rect(i, c):
         return (c[0] - items[i][1] / 2, c[1] - items[i][2] / 2, items[i][1], items[i][2])
@@ -372,6 +386,8 @@ def place_labels(items: list, blocks: list, wires=()) -> list:
 
             def cost(k, c):
                 r = rect(k, c)
+                if strict:
+                    return (sum(1 for b in rest if over(r, b)) + _wire_hits(r, others(k), close), 0, abs(c[0] - at[k][0]) + abs(c[1] - at[k][1]))
                 return (sum(1 for b in rest if over(r, b)), sum(1 for p, q in wires if _seg_hits(p, q, r)),
                         abs(c[0] - at[k][0]) + abs(c[1] - at[k][1]))
             ci = sorted(((cost(i, c), c) for c in _all_spots(*items[i])), key=lambda t: t[0])[:40]

@@ -171,6 +171,7 @@ class _B:
         self.ports: dict = {}        # port id -> extra.PortGeo (absolute)
         self.port_ref: dict = {}     # port id -> drop ref of its symbol
         self.port_wire: dict = {}    # port id -> page points of its wire (symbol end .. the edge / the block)
+        self.route_ctx: dict = {}    # what the routes were searched in (to route a port's wire again round the labels)
 
     def box(self, bid, kind, rect, text="", cells=None, role=None, extra=None, diagram=True, layer=None) -> str:
         x, y, w, h = rect
@@ -541,6 +542,8 @@ def _routes(b: _B, sp: BlockSpec) -> dict:
             if other in blocks and any(o.id == other for o in sp.outside):
                 framed[i] = F.frame_route(b.rect[fid], b.rect[other], to_frame=e.dst == fid)
     b.engine = route_engine(sp, b.router)
+    b.route_ctx = {"page": page, "blocks": dict(blocks), "texts": texts, "solid": more.get("solid", []), "walls": more.get("walls", []),
+                   "loose": more.get("loose", ())}
     if b.engine == "ports":
         # the frame's own edges are drawn already: their end on the outside box is a port like any other, their track is taken
         pins, lines = [], []
@@ -559,6 +562,23 @@ def _routes(b: _B, sp: BlockSpec) -> dict:
             b.port_wire[p.id] = _clean((pts + [g.start]) if p.dir == "out" else ([g.start] + pts))
     out.update(framed)
     return out
+
+
+def _reroute_port(b: _B, sp: BlockSpec, p, keep_off: list, taken: list):
+    """The wire of `to` port p routed again from its point on the edge of `at` to its block, round `keep_off` (the edge labels)
+    and at a distance from the wires `taken`; None when there is no such way."""
+    ctx, g = b.route_ctx, b.ports[p.id]
+    if not ctx:
+        return None
+    plug = f"port:{p.id}"
+    r = R.Router(ctx["page"], ctx["blocks"], ctx["texts"], list(ctx["solid"]) + list(keep_off), ctx["walls"], ctx["loose"])
+    R.take(r, taken)
+    port = (R._c(g.tip[0]), R._c(g.tip[1]), "ENWS".index({"W": "E", "E": "W", "N": "S", "S": "N"}[g.side]))
+    data = p.flow == "data"
+    pts = r.route(p.to, plug, data, None, port) if p.dir == "out" else r.route(plug, p.to, data, port, None)
+    if not pts or (pts[-1] if p.dir == "out" else pts[0]) != g.tip:
+        return None
+    return _clean((pts + [g.start]) if p.dir == "out" else ([g.start] + pts))
 
 
 def _clean(pts: list) -> list:
@@ -586,14 +606,43 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     # kept off the whole block (0.05 in more for the line, which a centred label of a hop across it would otherwise straddle)
     obstacles += [(r[0] - 0.05, r[1], r[2] + 0.1, r[3]) for g in b.ports.values() for r in (g.sym, g.name, g.peer) if r]
     obstacles += [(b.rect[x.id][0] - 0.1, b.rect[x.id][1], 0.2, b.rect[x.id][3]) for x in sp.boundaries]
-    # a port's wire has no label of its own to trade places with: an edge label keeps its whole text block off it
-    obstacles += [(min(p[0], q[0]) - 0.05, min(p[1], q[1]) - 0.05, abs(p[0] - q[0]) + 0.1, abs(p[1] - q[1]) + 0.1)
-                  for pts in b.port_wire.values() for p, q in zip(pts, pts[1:])]
     wires = [seg for pts in list(routes.values()) + list(b.port_wire.values()) for seg in zip(pts, pts[1:])]
     jump = connector_jump_cells(jump_mode(sp, b.routed), sp.jump_cells) if jump_mode(sp, b.routed) else {}
     lsize = {i: (textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1))
              for i, e in enumerate(sp.edges) if routes.get(i)}
-    spots = dict(zip(lsize, R.place_labels([(routes[i], *lsize[i]) for i in lsize], obstacles, wires)))
+    items = [(routes[i], *lsize[i]) for i in lsize]
+    if sp.ports or sp.boundaries:
+        # every other wire counts like a block (never on a partner's wire to keep off a port's); a port's wire, which has no label
+        # of its own to trade places with, is kept off the label's whole text block
+        # A label stands where it would without the `to` ports' wires (they are the ones that can move); a `to` wire that then
+        # runs through a label's text block is routed again, round every label; if that leaves one under a wire after all (no
+        # way round), the labels are placed once more against every wire as it is.
+        edge_wires = [seg for pts in routes.values() for seg in zip([tuple(q) for q in pts], [tuple(q) for q in pts[1:]])]
+        titems = [([tuple(q) for q in pts], w, h) for pts, w, h in items]
+        to_ports = [p for p in sp.ports if p.to is not None and p.id in b.port_wire]
+
+        def segs(skip=None, only_fixed=False):
+            return [seg for pid, pts in b.port_wire.items() if pid != skip and not (only_fixed and any(p.id == pid for p in to_ports))
+                    for seg in zip(pts, pts[1:])]
+
+        def blocks_of(at) -> list:                    # the labels' whole text blocks
+            return [(at[n][0] - (w + 0.1) / 2, at[n][1] - h / 2, w + 0.1, h) for n, (_, w, h) in enumerate(titems)]
+
+        def under(pts, rects) -> bool:
+            return any(R._seg_hits(p, q, r) for p, q in zip(pts, pts[1:]) for r in rects)
+        at = R.place_labels(titems, obstacles, edge_wires, close=segs(only_fixed=True), strict=True)
+        rects = blocks_of(at)
+        for p in to_ports:
+            if under(b.port_wire[p.id], rects):
+                again = _reroute_port(b, sp, p, rects, edge_wires + segs(skip=p.id))
+                if again and not under(again, rects):
+                    b.port_wire[p.id] = again
+        if any(under(b.port_wire[p.id], rects) for p in to_ports):
+            at = R.place_labels(titems, obstacles, edge_wires, close=segs(), strict=True)
+        spots = dict(zip(lsize, at))
+        wires = edge_wires + segs()
+    else:
+        spots = dict(zip(lsize, R.place_labels(items, obstacles, wires)))
     for i, e in enumerate(sp.edges):
         ctl = e.flow == "control"
         rgb = e.color or (lk.ctl_rgb if ctl else DATA_RGB)

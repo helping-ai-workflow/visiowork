@@ -1138,14 +1138,15 @@ def test_check_warns_when_a_wire_runs_through_an_edge_label(tmp_path, monkeypatc
     from visiowork.vsdx import deliver
     from visiowork.vsdx.interp import Backend
     ports = [{"id": "p2", "name": "obs", "dir": "out", "at": "core", "side": "bottom", "to": "c0"}]
-    s, lay, edges, wires, _ = _routes_of(REV_LANES, ports, "ports")
-    a, b = max(zip(wires["p2"], wires["p2"][1:]), key=lambda q: abs(q[0][1] - q[1][1]))    # its longest vertical piece
-    spot = (a[0], round((a[1] + b[1]) / 2, 4))
     clean = tmp_path / "clean.vsdx"
     spec = tmp_path / "d.yaml"
     spec.write_text(yaml.safe_dump({**yaml.safe_load(REV_LANES), "ports": ports}))
     assert "D011" not in cli("block", "build", "--doc", str(clean), "--spec", str(spec), "--page", "1").stdout
-    monkeypatch.setattr(R, "place_labels", lambda items, blocks, wires=(): [spot] + [(0.5 + 0.6 * k, 0.3) for k in range(len(items) - 1)])
+    monkeypatch.setattr(B, "_reroute_port", lambda *a, **kw: None)                 # the port's wire has no other way ...
+    s, lay, edges, wires, _ = _routes_of(REV_LANES, ports, "ports")
+    a, b = max(zip(wires["p2"], wires["p2"][1:]), key=lambda q: abs(q[0][1] - q[1][1]))    # its longest vertical piece
+    spot = (a[0], round((a[1] + b[1]) / 2, 4))
+    monkeypatch.setattr(R, "place_labels", lambda items, blocks, wires=(), **kw: [spot] + [(0.5 + 0.6 * k, 0.3) for k in range(len(items) - 1)])
     doc = tmp_path / "d.vsdx"
     d = deliver.open_doc(str(doc))
     deliver.target_page(d, 1)
@@ -1182,3 +1183,96 @@ def test_a_label_block_keeps_clear_of_a_boundary_line_and_of_every_port(name, te
         for r in (g.sym, g.name, g.peer):
             for bx in boxes:
                 assert r is None or not over(bx, r), (g.port.id, bx, r)
+
+
+# ---------------------------------------------------------------- acceptance round: a label under the wire of its antiparallel partner
+ANTI = """
+kind: large
+layout: lanes
+show_id: false
+show_control: true
+lanes: [{id: ctl}, {id: main}]
+containers:
+  - {id: core, name: pipe_core, cell: [0, 0]}
+blocks:
+  - {id: s0, name: xfer_a, role: datapath, parent: core, lane: main, cell: [0, 0]}
+  - {id: s1, name: pulse_a, role: datapath, parent: core, lane: main, cell: [0, 1]}
+  - {id: c0, name: regs_core, role: control, parent: core, lane: ctl, cell: [0, 0]}
+  - {id: c1, name: check_unit, role: control, parent: core, lane: ctl, cell: [0, 1]}
+edges:
+  - {from: s0, to: s1, label: data, bus: true}
+"""
+
+
+def _pin(n, name, dir_, side, to):
+    return {"id": f"p{n}", "name": name, "dir": dir_, "at": "core", "side": side, "to": to, "kind": "control"}
+
+
+ANTI_PAGES = [
+    ("ports", ('c0', 'c1'), ('pause_request_tx', 'done_ack'), True,
+     [_pin(0, "irq_event", "in", "right", "s1"), _pin(1, "irq_event", "out", "bottom", "c1"), _pin(2, "irq_event", "out", "bottom", "c1"), _pin(3, "ts", "out", "right", "c0")]),
+    ("ports", ('s0', 's1'), ('pause_request_tx', 'ack'), True,
+     [_pin(0, "ts", "out", "top", "s0"), _pin(1, "tick", "out", "left", "c1"), _pin(2, "irq_event", "in", "left", "s1")]),
+    ("ports", ('s0', 's1'), ('req', 'done_ack'), True,
+     [_pin(0, "tick", "out", "top", "c0"), _pin(1, "tick", "out", "right", "s0"), _pin(2, "ts", "in", "top", "c1"), _pin(3, "irq_event", "in", "bottom", "s1")]),
+    ("ports", ('s0', 's1'), ('a', 'pause_grant_status'), True,
+     [_pin(0, "tick", "in", "right", "s0"), _pin(1, "tick", "out", "left", "c0"), _pin(2, "irq_event", "in", "right", "c1")]),
+    ("ports", ('s0', 's1'), ('req', 'done_ack'), True,
+     [_pin(0, "tick", "in", "left", "s1"), _pin(1, "irq_event", "in", "bottom", "s0"), _pin(2, "irq_event", "out", "bottom", "c1"), _pin(3, "ts", "in", "right", "c0")]),
+]
+
+
+def _under(text, upd, router):
+    """[(label, the wire it lies under)]: an edge label's text (its block less the 0.05 in margins) crossed by another wire."""
+    s = sp(text, **upd)
+    ops = B.block_ops(s, link_pages=set(), router=router).ops
+    ref = {o["ref"]: o for o in ops}
+    rs = [(ref[o["shape"]]["data"], [tuple(p) for p in o["points"]], o.get("label_at"), o.get("label_w")) for o in ops if o["kind"] == "route"]
+    bad = []
+    for d, pts, at, w in rs:
+        if at:
+            box = (at[0] - w / 2 + 0.05, at[1] - 0.05, w - 0.1, 0.10)
+            bad += [(d["BkLabel"], d2.get("BkPort") or d2["BkLabel"]) for d2, p2, _, _ in rs if p2 is not pts and hits(p2, box)]
+    return bad
+
+
+@pytest.mark.parametrize("router,pair,labels,data,ports", ANTI_PAGES, ids=[f"{a[1][0]}{a[1][1]}-{a[2][1]}-{len(a[4])}pins" for a in ANTI_PAGES])
+def test_a_label_is_not_put_on_the_wire_of_its_antiparallel_partner(router, pair, labels, data, ports):
+    """Two control edges run a -> b and b -> a between two neighbouring blocks of one lane; boundary pins stand on the container
+    edge and their wires pass close by. On each of these pages one edge's label lay on its partner's wire before (it was kept
+    off the pin's wire only). A label counts every other wire like a block, and a pin's wire that would then run through a label
+    is routed again, round it."""
+    d = yaml.safe_load(ANTI)
+    edges = (d["edges"] if data else []) + [{"from": pair[0], "to": pair[1], "label": labels[0], "kind": "control"},
+                                            {"from": pair[1], "to": pair[0], "label": labels[1], "kind": "control"}]
+    s = sp(ANTI, edges=edges, ports=ports)
+    assert _under(ANTI, {"edges": edges, "ports": ports}, router) == []
+    ops = B.block_ops(s, link_pages=set(), router=router)
+    assert sum(1 for o in ops.ops if o["kind"] == "route") == len(edges) + len(ports)
+    for o in ops.ops:                                                    # a wire routed again is still orthogonal
+        if o["kind"] == "route":
+            pts = o["points"]
+            assert all((a[0] == b[0]) != (a[1] == b[1]) for a, b in zip(pts, pts[1:]))
+    v = FakeVisio()
+    v.apply(ops, 1)
+    assert errors(v) == []
+
+
+@pytest.mark.parametrize("router", ROUTERS)
+def test_every_pin_of_a_big_page_gets_its_stored_wire(router):
+    """44 blocks, a pin on the top edge of every stage (to its first block, under the stage's title) and one on the bottom edge: a
+    title in front of the pin's edge point must not move the wire's start off the point (it was left without a stored route)."""
+    d = yaml.safe_load(TR.big())
+    d["ports"] = [{"id": f"p{k}", "name": f"sig_{k}", "dir": "in", "at": f"stage_{k}", "side": "top", "to": f"t{k}_0", "kind": "control", "peer": "from regs_core"}
+                  for k in range(7)] + [{"id": f"q{k}", "name": f"out_{k}", "dir": "out", "at": f"stage_{k}", "side": "bottom", "to": f"r{k}_1"} for k in range(7)]
+    d["boundaries"] = [{"id": "cut", "in": "pipe_core", "after": 1, "left": "clk_a", "right": "clk_b"}]
+    s = S.from_dict(d)
+    S.validate(s)
+    ops = B.block_ops(s, link_pages=set(), router=router)
+    ref = {o["ref"]: o for o in ops.ops}
+    stored = {ref[o["shape"]]["data"].get("BkPort") for o in ops.ops if o["kind"] == "route"} - {None}
+    assert stored == {p.id for p in s.ports}
+    assert _under(TR.big(), {"ports": d["ports"], "boundaries": d["boundaries"]}, router) == []
+    v = FakeVisio()
+    v.apply(ops, 1)
+    assert errors(v) == []
