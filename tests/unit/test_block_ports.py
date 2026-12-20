@@ -1155,3 +1155,30 @@ def test_check_warns_when_a_wire_runs_through_an_edge_label(tmp_path, monkeypatc
     deliver.write(d, str(doc), 1, None)
     got = [v for v in C.check(str(doc)).violations if v.rule == "D011" and "under the wire" in v.message]
     assert len(got) == 1 and got[0].severity == "warn" and "obs" in got[0].message, [v.message for v in C.check(str(doc)).violations]
+
+
+# ---------------------------------------------------------------- review round (A5): a label's whole block clear of a boundary line and of a port
+A5_PAGES = [("lanes between", REV_LANES, {"boundaries": [{"id": "x0", "in": "core", "between": ["s0", "s1"], "left": "clk_a", "right": "clk_b"}]}),
+            ("flow after 0", REV_FLOW, {"boundaries": [{"id": "x0", "in": "frame", "after": 0, "left": "clk_a", "right": "clk_b"}]}),
+            ("flow 7 ports", REV_FLOW, {"ports": [{"id": f"p{n}", "name": f"sig_{n}", "dir": "in", "at": "b1", "side": "left"} for n in range(7)]}),
+            ("PORT_LANES", PORT_LANES, {}), ("PORT_FLOW", PORT_FLOW, {})]
+
+
+@pytest.mark.parametrize("router", ROUTERS)
+@pytest.mark.parametrize("name,text,upd", A5_PAGES, ids=[a[0] for a in A5_PAGES])
+def test_a_label_block_keeps_clear_of_a_boundary_line_and_of_every_port(name, text, upd, router):
+    """A straight hop that crosses a boundary has the line in the middle of its gap: a centred label would straddle it. The label
+    stands on one side, its whole text block (label_w wide) at least 0.03 in off the dashed line, and off every port symbol / text."""
+    s = sp(text, **upd)
+    lay = L.place(s)
+    ops = B.block_ops(s, link_pages=set(), router=router).ops
+    boxes = [(o["label_at"][0] - o["label_w"] / 2, o["label_at"][1] - 0.07, o["label_w"], 0.14) for o in ops if o["kind"] == "route" and o.get("label_at")]
+    assert len(boxes) == len(s.edges)
+    for x in s.boundaries:
+        lx, y, _, h = lay.rect[x.id]
+        for bx in boxes:
+            assert not over(bx, (lx - 0.03, y, 0.06, h)), (x.id, bx, lx)
+    for g in lay.ports.values():
+        for r in (g.sym, g.name, g.peer):
+            for bx in boxes:
+                assert r is None or not over(bx, r), (g.port.id, bx, r)

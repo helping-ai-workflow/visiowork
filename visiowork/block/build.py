@@ -582,8 +582,10 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     routes = _routes(b, sp)
     fcp = {} if routes and sp.layout == "flow" else _frame_cps(b, sp)      # flow: each frame edge has its own point, on its route
     obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)] + list(b.texts)     # what a label never lies on
-    obstacles += [r for g in b.ports.values() for r in (g.sym, g.name, g.peer) if r]
-    obstacles += [(b.rect[x.id][0] - 0.04, b.rect[x.id][1], 0.08, b.rect[x.id][3]) for x in sp.boundaries]
+    # a label is judged by its bare text; its stored text block is 0.05 in wider on each side: a port and a boundary line are
+    # kept off the whole block (0.05 in more for the line, which a centred label of a hop across it would otherwise straddle)
+    obstacles += [(r[0] - 0.05, r[1], r[2] + 0.1, r[3]) for g in b.ports.values() for r in (g.sym, g.name, g.peer) if r]
+    obstacles += [(b.rect[x.id][0] - 0.1, b.rect[x.id][1], 0.2, b.rect[x.id][3]) for x in sp.boundaries]
     # a port's wire has no label of its own to trade places with: an edge label keeps its whole text block off it
     obstacles += [(min(p[0], q[0]) - 0.05, min(p[1], q[1]) - 0.05, abs(p[0] - q[0]) + 0.1, abs(p[1] - q[1]) + 0.1)
                   for pts in b.port_wire.values() for p, q in zip(pts, pts[1:])]
