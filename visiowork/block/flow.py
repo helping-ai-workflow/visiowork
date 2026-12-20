@@ -154,8 +154,12 @@ def place_flow(sp: BlockSpec) -> Layout:
     above = [max([room(i, "top") for i, (r, _) in cells.items() if r == k], default=0.0) for k in range(nrows)]
     below = [max([room(i, "bottom") for i, (r, _) in cells.items() if r == k], default=0.0) for k in range(nrows)]
 
+    def lack(v: float, have: float) -> float:
+        """A port reuses the room that is there (the frame's margin, the row gap): the rows move by what is missing."""
+        return round(max(0.0, v - have), 4) if v else 0.0
+
     def before(r: int) -> float:
-        return sum(above[:r + 1]) + sum(below[:r])
+        return lack(above[0], MARGIN) + sum(lack(below[q] + above[q + 1], ROW_GAP) for q in range(r))
     cuts: dict = {}                         # column k -> [boundary] in the gap after it
     for x in sp.boundaries:
         if x.after is not None:
@@ -198,7 +202,7 @@ def place_flow(sp: BlockSpec) -> Layout:
     fx = PAGE_M + ((ow + lgap) if left else room(fid, "left"))
     fy = PAGE_M + (0.6 if sp.title else 0.0) + room(fid, "top")
     fw = up(max(2 * MARGIN + sum(col_w) + sum(gaps) + pad_l + pad_r, textw.text_w(sp.frame["name"], 10) + 0.4))
-    fh = TITLE + 2 * MARGIN + nrows * row_h + (nrows - 1) * ROW_GAP + sum(above) + sum(below)
+    fh = TITLE + 2 * MARGIN + nrows * row_h + (nrows - 1) * ROW_GAP + before(nrows - 1) + lack(below[nrows - 1], MARGIN)
     xs = []
     x = fx + MARGIN + pad_l
     for k in range(ncols):

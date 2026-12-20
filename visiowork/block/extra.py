@@ -104,8 +104,13 @@ def need(sp: BlockSpec) -> dict:
     """block id -> (least width, least height) its ports ask of it (a side long enough for its ports and an edge in its middle)."""
     wired = {x for e in sp.edges for x in (e.src, e.dst)}
     out: dict = {}
+    own = {b.id for b in sp.blocks}
     for (bid, side), ps in _arrivals(sp).items():
-        n = _up(_need_len(len(ps), max(h for _, h in ps), bid in wired), 0.1)
+        half = max(h for _, h in ps)
+        n = _need_len(len(ps), half, bid in wired)
+        if side in ("top", "bottom") and any(p.at in own for p, _ in ps):
+            n += 2 * half - 0.2          # as wide as its ports' texts: a text above / under a block never reaches past its corners
+        n = _up(n, 0.1)
         w, h = out.get(bid, (0.0, 0.0))
         out[bid] = (w, max(h, n)) if side in ("left", "right") else (max(w, n), h)
     return out

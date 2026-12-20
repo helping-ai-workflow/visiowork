@@ -76,9 +76,14 @@ def place_lanes(sp: BlockSpec) -> Layout:
             above[ka] = max(above.get(ka, 0.0), room(b.id, "top"))
             below[kb] = max(below.get(kb, 0.0), room(b.id, "bottom"))
 
+    # a port reuses the room that is there: the lane pad above the first / under the last row (never a strip label's band), the
+    # gap between two rows; the lane grows by what is missing
+    def lack(v: float, have: float) -> float:
+        return round(max(0.0, v - have), 4) if v else 0.0
+
     def before(i: int, r: int) -> float:
-        """Port room above row r of lane i (its own, and all of the rows over it)."""
-        return sum(above.get((i, q), 0.0) + below.get((i, q), 0.0) for q in range(r)) + above.get((i, r), 0.0)
+        """What the rows of lane i down to row r are pushed down by, for the ports on top of / under their blocks."""
+        return lack(above.get((i, 0), 0.0), LANE_PAD) + sum(lack(below.get((i, q), 0.0) + above.get((i, q + 1), 0.0), ROW_GAP) for q in range(r))
 
     # ---- lane span of every container (first .. last lane index it reaches)
     span: dict = {}
@@ -125,7 +130,7 @@ def place_lanes(sp: BlockSpec) -> Layout:
         lane_top.append(round(y, 4))
         n = max(rows[i], 1)
         y += LANE_PAD + (STRIP_T if labelled[i] else 0.0) + n * row_h + (n - 1) * ROW_GAP + LANE_PAD
-        y += sum(v for (li, _), v in list(above.items()) + list(below.items()) if li == i)
+        y += before(i, n - 1) + lack(below.get((i, n - 1), 0.0), LANE_PAD)
         lane_bot.append(round(y, 4))
         y += max((bot_stack[c.id] + room(c.id, "bottom") for c in sp.containers if span[c.id][1] == i), default=0.0) + LANE_GAP
     bottom = y - LANE_GAP

@@ -701,3 +701,132 @@ def test_the_new_op_validates_against_the_schema():
     jsonschema.validate(json.loads(o.to_json()), schema)
     with pytest.raises(ValueError):
         o.add("set_page_cells", page=1)
+
+
+# ---------------------------------------------------------------- a port on the top / bottom of a block reuses the room already there
+def _tick(pid, at, side="top", **kw):
+    return {"id": pid, "name": "tick", "dir": "in", "at": at, "side": side, "kind": "control", **kw}
+
+
+def _placed(text, ports):
+    d = yaml.safe_load(text)
+    d["ports"] = ports
+    s = S.from_dict(d)
+    S.validate(s)
+    return s, L.place(s)
+
+
+def test_the_room_a_top_port_asks_for():
+    """stub 0.5 + symbol 0.3 + gap 0.05 + name (8 pt x 1.3 / 72 = 0.144) + peer (7 pt x 1.3 / 72 = 0.126) + 0.1 clear, rounded up to
+    0.1 in: 1.1 in with a name, 1.3 in with a peer."""
+    s, _ = _placed(TR.LONG, [_tick("a", "s2"), _tick("b", "s3", peer="from regs_core")])
+    assert X.rooms(s) == {("s2", "top"): 1.1, ("s3", "top"): 1.3}
+
+
+@pytest.mark.parametrize("ports,grow,why", [
+    ([_tick("a", "s2")], 0.8, "1.1 - the 0.3 in lane pad above the first row"),
+    ([_tick("a", "s2", peer="from regs_core")], 1.0, "1.3 - 0.3"),
+    ([_tick("a", "s2", "bottom", peer="from regs_core")], 1.0, "1.3 - the 0.3 in lane pad under the last row"),
+    ([_tick("a", "s1", peer="from regs_core"), _tick("b", "s2", peer="from regs_core"), _tick("c", "s3")], 1.0, "one row: the tallest port, once"),
+    ([_tick("a", "s2", peer="from regs_core"), _tick("b", "c0", peer="from regs_core")], 2.0, "one top port in each of the two lanes"),
+    ([_tick("a", "s2", peer="x"), _tick("b", "s2", "bottom", peer="x")], 2.0, "top and bottom: 1.0 each"),
+])
+def test_a_lane_grows_only_by_what_its_pad_lacks(ports, grow, why):
+    base = L.place(sp(TR.LONG)).page[1]
+    assert base == 6.6
+    _, lay = _placed(TR.LONG, ports)
+    assert lay.page[1] == pytest.approx(base + grow), why
+
+
+def test_a_port_between_two_rows_uses_the_row_gap():
+    """LANES: t1 (row 0) and t1b (row 1) of lane tx; its room here is 1.3 in (10 pt name, 9 pt peer), the row gap is 0.5 in."""
+    from visiowork.block import lanes as LN
+    base = L.place(sp(TL.LANES)).page[1]
+    s, lay = _placed(TL.LANES, [_tick("a", "t1b", peer="x")])
+    assert X.rooms(s)[("t1b", "top")] == 1.3
+    assert lay.page[1] == pytest.approx(base + 1.3 - LN.ROW_GAP)                       # + 0.8
+    assert lay.rect["t1"][1] - (lay.rect["t1b"][1] + lay.rect["t1b"][3]) == pytest.approx(1.3)       # the gap is the port's room
+    _, lay = _placed(TL.LANES, [_tick("a", "t1", "bottom", peer="x")])
+    assert lay.page[1] == pytest.approx(base + 1.3 - LN.ROW_GAP)
+    _, lay = _placed(TL.LANES, [_tick("a", "t1", "bottom", peer="x"), _tick("b", "t1b", peer="x")])
+    assert lay.page[1] == pytest.approx(base + 2 * 1.3 - LN.ROW_GAP)                   # one from above, one from below: both rooms, less the gap
+
+
+def test_under_a_strip_label_a_port_reuses_the_pad_but_not_the_label_band():
+    """Lane tx of LANES has strip labels (a 0.3 in band at its top). The port takes the 0.3 in pad under the band, never the band:
+    its text could lie on a label there. So + 1.3 - 0.3 = 1.0."""
+    from visiowork.block import lanes as LN
+    base = L.place(sp(TL.LANES)).page[1]
+    s, lay = _placed(TL.LANES, [_tick("a", "t1", peer="x")])
+    assert lay.page[1] == pytest.approx(base + 1.3 - LN.LANE_PAD)
+    g = lay.ports["a"]
+    sx, sy, sw, sh = lay.rect["stage_a.tx"]
+    assert g.name[1] + g.name[3] <= sy + sh - LN.STRIP_T - 0.05 + 1e-9                 # under the label band
+
+
+def test_a_flow_row_grows_only_by_what_the_frame_margin_and_row_gap_lack():
+    from visiowork.block import flow as FL
+    from visiowork.block.layout import MARGIN
+    base = L.place(sp(TF.FLOW))
+    assert base.cells["HWP_4"][0] == 0 and base.cells["HWP_2"][0] == 1
+    s, lay = _placed(TF.FLOW, [_tick("a", "HWP_4", peer="x")])
+    room = X.rooms(s)[("HWP_4", "top")]
+    assert room == 1.3 and lay.page[1] == pytest.approx(base.page[1] + room - MARGIN)          # first row: the 0.4 in margin under the title
+    s, lay = _placed(TF.FLOW, [_tick("a", "HWP_0", peer="x")])
+    assert lay.page[1] == pytest.approx(base.page[1] + 1.3 - FL.ROW_GAP)                       # between two rows: the 0.6 in row gap
+
+
+@pytest.mark.parametrize("text,ports", [
+    (TL.LANES, [_tick("a", "t1", peer="from regs_core"), _tick("b", "t1b", peer="from regs_core"), _tick("c", "r2", "bottom", peer="to regs_core"),
+                _tick("d", "cfg_a", name="a_rather_long_name", peer="from somewhere_far_away")]),
+    (TR.LONG, [_tick("a", "s2", peer="from regs_core"), _tick("b", "c0", peer="from regs_core"), _tick("c", "s0", "bottom")]),
+    (TF.FLOW, [_tick("a", "HWP_4", peer="from regs_core"), _tick("b", "HWP_0", peer="x"), _tick("c", "HWP_3", "bottom", peer="x")]),
+])
+def test_a_port_text_keeps_clear_of_labels_titles_lane_edges_and_blocks(text, ports):
+    s, lay = _placed(text, ports)
+    CLEAR = 0.05
+
+    def grown(r):
+        return (r[0] - CLEAR + 1e-6, r[1] - CLEAR + 1e-6, r[2] + 2 * CLEAR - 2e-6, r[3] + 2 * CLEAR - 2e-6)
+    keep_off = B.text_rects(s, lay.rect, lay.strips) + [lay.rect[x.id] for x in list(s.blocks) + list(s.outside)]
+    lanes_y = sorted({round(lay.rect[sid][1] + e, 4) for sid, *_ in lay.strips for e in (0.0, lay.rect[sid][3])})
+    for p in s.ports:
+        g = lay.ports[p.id]
+        for r in (g.name, g.peer):
+            if r is None:
+                continue
+            for q in keep_off:
+                assert not over(grown(r), q), (p.id, r, q)
+            for y in lanes_y:                                                           # a lane's top / bottom edge
+                assert not (r[1] - CLEAR < y < r[1] + r[3] + CLEAR), (p.id, y)
+            if s.frame:
+                fx, fy, fw, fh = lay.rect[s.frame["id"]]
+                assert fy + CLEAR <= r[1] and r[1] + r[3] <= fy + fh - CLEAR
+    v = FakeVisio()
+    v.apply(B.block_ops(s, link_pages=set()), 1)
+    assert errors(v) == []
+
+
+def test_a_block_is_as_wide_as_the_text_of_the_port_on_top_of_it():
+    s, lay = _placed(TR.LONG, [_tick("a", "c0", name="a_rather_long_name", peer="from somewhere_far_away")])
+    g, (x, y, w, h) = lay.ports["a"], lay.rect["c0"]
+    assert x <= g.name[0] and g.name[0] + g.name[2] <= x + w                            # so it never reaches into the gap beside the block
+
+
+CONTAINER_ONLY = {("lanes", "ports"): (148, "1720426a716890b07c286682b88a267634a5ad963393e748b75e2026a03c3e5b"),
+                  ("lanes", "maze"): (146, "ce87c69655bd2e12532354de970b252d8690d99fdbc0f96713104590e7a19971"),
+                  ("flow", "ports"): (177, "5591ffd43b4e5afe14a615ff0e28a8a5b820fdffd729886f045fbc31808a72cd"),
+                  ("flow", "maze"): (176, "cc33f52f8043aeab46ca689cb69283c721e13b4a74249d76bdbb837102921fdb")}
+
+
+@pytest.mark.parametrize("name,router", CASES)
+def test_a_page_whose_ports_all_stand_on_container_edges_is_unchanged(name, router):
+    """Recorded before the room of a block's top / bottom port was changed (sha256 of the ops as JSON, sorted keys): PORT_LANES /
+    PORT_FLOW without their ports `at:` a block."""
+    d = yaml.safe_load(SPECS[name])
+    blocks = {b["id"] for b in d["blocks"]}
+    d["ports"] = [p for p in d["ports"] if p["at"] not in blocks]
+    s = S.from_dict(d)
+    S.validate(s)
+    ops = B.block_ops(s, link_pages=set(), router=router).ops
+    assert (len(ops), hashlib.sha256(json.dumps(ops, sort_keys=True).encode()).hexdigest()) == CONTAINER_ONLY[(name, router)]

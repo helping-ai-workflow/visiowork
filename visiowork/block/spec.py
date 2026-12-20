@@ -67,7 +67,7 @@ ports?:     layout: flow | lanes. A port is a signal end that has NO box on this
             a port: a port is wired by its own `at` / `to`.
             Use: on a lanes page a signal that enters or leaves a module is a boundary pin of it: `at:` the module's container, `to:`
             its block (top edge for the upper lanes, bottom edge for the lower ones); a port on the top / bottom of a block
-            inside a lane makes that whole lane taller (1.1 in, 1.3 in with `peer`), so `at:` a block is for a block without an
+            inside a lane makes that whole lane taller (it needs 1.1 in, 1.3 in with `peer`, less the lane pad / row gap already there), so `at:` a block is for a block without an
             enclosing container, or for a flow page.
 boundaries?: layout: flow | lanes. A labelled line between two regions of one container: a clock-domain crossing is a boundary,
             never a box. [{id, in: container | frame id, between: [block id, block id] | after: slot / column index,
