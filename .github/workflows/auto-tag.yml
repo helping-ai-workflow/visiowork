@@ -8,6 +8,8 @@
 # and the top CHANGELOG.md heading names that version, tag the pushed commit
 # as vX.Y.Z. An [Unreleased] heading on top means "not a release": no tag.
 name: auto-tag
+# Actions are pinned by full commit SHA (a tag can be moved), the release as a trailing comment. To bump one, read the SHA from
+# the action's repository (`git ls-remote https://github.com/actions/<name> 'refs/tags/v*'`; an annotated tag: its `^{}` line).
 on:
   push:
     branches: [main]
@@ -20,7 +22,7 @@ jobs:
   tag:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Tag the release version if it is new
         env:
           VERSION_CMD: python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json", encoding="utf-8"))["version"])'
