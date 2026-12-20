@@ -345,10 +345,47 @@ def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=(
         mx, my = (ax + bx) / 2, (ay + by) / 2
         for cx, cy in (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if abs(ay - by) < 1e-9 else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
             judge(cx, cy)
+    if sum(best[0]):
+        # No spot right beside the route is clear of everything (a short vertical hop with its antiparallel partner 0.1 in beside
+        # it and a busy block under it: left of the pair runs another wire, right of its own wire runs the partner). Beside a
+        # vertical piece the label may stand a little further out, beyond the wire next to its own (still within FAR of its own
+        # wire), so the two labels of such a pair stand one above the other on the free side, clear of both wires.
+        def lies_on(r) -> int:
+            return (sum(1 for b in solid + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
+                    + (_wire_hits(r, wires, close) if strict else sum(1 for a, b in wires if _seg_hits(a, b, r))))
+        now = lies_on(best[3])
+        for cx, cy in _far_spots(pts, w, h, list(wires) + list(close)):
+            r = (cx - w / 2, cy - h / 2, w, h)
+            n = lies_on(r)
+            if n < now:
+                now, best = n, ((n, 0), cx, cy, r)
+                if not n:
+                    break
     return done()
 
 
-def _all_spots(pts: list, w: float, h: float):
+FAR = 0.3            # a label beside a vertical piece: at most this far from its own wire (beyond the wire next to it)
+
+
+def _far_spots(pts: list, w: float, h: float, wires=()):
+    """Label centres beside a route that is one straight vertical piece, further out than `_spots` puts them: 0.1 .. FAR from the
+    wire, right then left, the nearest first; along the piece from its middle outwards. Only spots whose whole text block (0.05 in
+    wider on each side than the text) is clear of every wire: out there the label stands beside other wires than its own."""
+    if len(pts) != 2:                 # one straight vertical hop only: a longer route has other pieces to carry its label
+        return
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        if abs(ax - bx) > 1e-9 or abs(ay - by) < h:
+            continue
+        lo, hi = min(ay, by) + h / 2, max(ay, by) - h / 2
+        ys = sorted({round(lo + (hi - lo) * f, 4) for f in (0.5, 0.25, 0.75, 0.0, 1.0)}, key=lambda v: abs(v - (lo + hi) / 2))
+        for k in range(2, int(round(FAR / 0.05)) + 1):
+            for cy in ys:
+                for cx in (ax + w / 2 + 0.05 * k, ax - w / 2 - 0.05 * k):
+                    if not any(_seg_hits(p, q, (cx - w / 2 - 0.05, cy - h / 2, w + 0.1, h)) for p, q in wires if (p, q) != (pts[0], pts[1])):
+                        yield cx, cy
+
+
+def _all_spots(pts: list, w: float, h: float, wires=()):
     """Every label centre beside a route: each piece's middle, then every 0.1 in along each piece."""
     for (ax, ay), (bx, by) in zip(pts, pts[1:]):
         mx, my = (ax + bx) / 2, (ay + by) / 2
@@ -360,6 +397,7 @@ def _all_spots(pts: list, w: float, h: float):
             yield mx - w / 2 - 0.05, my
     for seg in zip(pts, pts[1:]):
         yield from _spots(seg, w, h)
+    yield from _far_spots(pts, w, h, wires)
 
 
 def place_labels(items: list, blocks: list, wires=(), close=(), strict=False) -> list:
@@ -390,8 +428,8 @@ def place_labels(items: list, blocks: list, wires=(), close=(), strict=False) ->
                     return (sum(1 for b in rest if over(r, b)) + _wire_hits(r, others(k), close), 0, abs(c[0] - at[k][0]) + abs(c[1] - at[k][1]))
                 return (sum(1 for b in rest if over(r, b)), sum(1 for p, q in wires if _seg_hits(p, q, r)),
                         abs(c[0] - at[k][0]) + abs(c[1] - at[k][1]))
-            ci = sorted(((cost(i, c), c) for c in _all_spots(*items[i])), key=lambda t: t[0])[:40]
-            cj = sorted(((cost(j, c), c) for c in _all_spots(*items[j])), key=lambda t: t[0])[:40]
+            ci = sorted(((cost(i, c), c) for c in _all_spots(*items[i], list(wires) + list(close))), key=lambda t: t[0])[:40]
+            cj = sorted(((cost(j, c), c) for c in _all_spots(*items[j], list(wires) + list(close))), key=lambda t: t[0])[:40]
             best = None
             for (hi, wi, di), a in ci:
                 for (hj, wj, dj), b in cj:

@@ -1276,3 +1276,87 @@ def test_every_pin_of_a_big_page_gets_its_stored_wire(router):
     v = FakeVisio()
     v.apply(ops, 1)
     assert errors(v) == []
+
+
+# ---------------------------------------------------------------- acceptance round 2: a vertical antiparallel pair over a busy block
+# check_unit stands directly above pipe_mux; select_path_mode runs down, path_is_idle runs up (a short vertical hop, the two wires
+# 0.1 .. 0.25 in apart). pipe_mux is busy: three buses from the left, one out, a control edge and a bus from below.
+VERT = """
+kind: large
+layout: lanes
+show_id: false
+show_control: true
+lanes: [{id: svc}, {id: main}]
+containers:
+  - {id: core, name: pipe_core, cell: [0, 0]}
+  - {id: aux, name: link_core, cell: [0, 1]}
+blocks:
+  - {id: a0, name: xfer_a, role: datapath, parent: core, lane: main, cell: [0, 0]}
+  - {id: a1, name: xfer_b, role: datapath, parent: core, lane: main, cell: [1, 0]}
+  - {id: a2, name: pulse_a, role: datapath, parent: core, lane: main, cell: [0, 1]}
+  - {id: idle, name: idle_src, role: datapath, parent: core, lane: main, cell: [2, 1]}
+  - {id: x, name: check_unit, role: control, parent: core, lane: main, cell: [0, 2]}
+  - {id: y, name: pipe_mux, role: datapath, parent: core, lane: main, cell: [1, 2]}
+  - {id: z, name: pulse_b, role: datapath, parent: core, lane: main, cell: [1, 3]}
+  - {id: far, name: regs_core, role: control, parent: core, lane: main, cell: [2, 3]}
+  - {id: svc0, name: alarm_hub, role: control, parent: aux, lane: svc, cell: [0, 0]}
+edges:
+  - {from: x, to: y, label: select_path_mode, kind: control}
+  - {from: y, to: x, label: path_is_idle, kind: control}
+  - {from: a0, to: y, label: data_a, bus: true}
+  - {from: a1, to: y, label: data_b, bus: true}
+  - {from: a2, to: y, label: data_c, bus: true}
+  - {from: y, to: z, label: data, bus: true}
+  - {from: far, to: y, label: force_idle_request, kind: control}
+  - {from: idle, to: y, label: idle_code, bus: true}
+  - {from: svc0, to: x, label: enable, kind: control}
+"""
+
+
+def _label_faults(text, upd, router):
+    """[(label, "under", wire) | (label, "overlaps", label)] of a page: a label's text crossed by another wire, two texts overlapping."""
+    s = sp(text, **upd)
+    ops = B.block_ops(s, link_pages=set(), router=router).ops
+    ref = {o["ref"]: o for o in ops}
+    rs = [(ref[o["shape"]]["data"], [tuple(p) for p in o["points"]], o.get("label_at"), o.get("label_w")) for o in ops if o["kind"] == "route"]
+    bad, boxes = [], []
+    for d, pts, at, w in rs:
+        if at:
+            box = (at[0] - w / 2 + 0.05, at[1] - 0.05, w - 0.1, 0.10)
+            boxes.append((d["BkLabel"], box, pts))
+            bad += [(d["BkLabel"], "under", d2.get("BkPort") or d2["BkLabel"]) for d2, p2, _, _ in rs if p2 is not pts and hits(p2, box)]
+    bad += [(a, "overlaps", b) for i, (a, ra, _) in enumerate(boxes) for b, rb, _ in boxes[i + 1:] if over(ra, rb)]
+    return bad, {name: (box, pts) for name, box, pts in boxes}
+
+
+VERT_PINS = [_pin(n, f"sig_{n}", "in" if n % 2 else "out", ["top", "bottom", "left", "right"][n % 4], ["a0", "a1", "a2", "idle", "z", "far"][n % 6]) for n in range(8)]
+VERT_CUT = [{"id": "cut", "in": "core", "after": 0, "left": "clk_a", "right": "clk_b"}]
+
+
+@pytest.mark.parametrize("router", ROUTERS)
+@pytest.mark.parametrize("upd", [{}, {"ports": VERT_PINS}, {"ports": VERT_PINS, "boundaries": VERT_CUT}], ids=["plain", "pins", "pins+boundary"])
+def test_the_labels_of_a_vertical_antiparallel_pair_stand_clear_of_both_wires_and_of_each_other(upd, router):
+    """Right beside its own wire each label would lie on its partner's wire (or on a bus that runs left of the pair). A label of a
+    straight vertical hop may stand up to 0.3 in from its own wire, beyond the wire next to it: the two stand one above the
+    other on the free side."""
+    bad, boxes = _label_faults(VERT, upd, router)
+    assert bad == []
+    (ra, wa), (rb, wb) = boxes["select_path_mode"], boxes["path_is_idle"]
+    assert not over((ra[0] - 0.02, ra[1] - 0.02, ra[2] + 0.04, ra[3] + 0.04), rb)             # a gap between the two
+    for r, own, other in ((ra, wa, wb), (rb, wb, wa)):
+        assert TR.box_to_route(r, own) <= R.FAR + 0.05 + 1e-9                               # still its own wire's label
+        assert TR.box_to_route(r, other) >= 0.04                                            # and off the partner's wire
+        assert min(own[0][1], own[1][1]) <= r[1] and r[1] + r[3] <= max(own[0][1], own[1][1])   # level with its hop
+    s = sp(VERT, **upd)
+    v = FakeVisio()
+    v.apply(B.block_ops(s, link_pages=set(), router=router), 1)
+    assert errors(v) == []
+
+
+def test_the_vertical_pair_page_passes_check_without_a_label_warning(tmp_path):
+    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
+    spec.write_text(yaml.safe_dump({**yaml.safe_load(VERT), "ports": VERT_PINS, "boundaries": VERT_CUT}))
+    for router in ROUTERS:
+        doc.unlink(missing_ok=True)
+        r = cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1", "--router", router)
+        assert r.returncode == 0 and "check: PASS" in r.stdout and "D011" not in r.stdout, r.stdout[-600:]
