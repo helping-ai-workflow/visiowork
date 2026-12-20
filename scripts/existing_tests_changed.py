@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """List every EXISTING test file the current branch changed, with what it took out (CLAUDE.md, "Existing tests").
 
-    python3 scripts/existing_tests_changed.py [--base origin/main] [--repo .]
+    python3 scripts/existing_tests_changed.py [--base origin/main] [--repo DIR]
+
+The checkout that is judged is the one the command is run in (a `git worktree` too), wherever this script lies; --repo names
+another one.
 
 A test file is "existing" when it is on the merge base of HEAD and the base ref. For each one the branch (the commits of
 HEAD, not the working tree) modified, deleted or renamed, one line: the status, the path, and how many of the REMOVED lines
@@ -86,13 +89,22 @@ def report(base, mb, rows):
     return "\n".join(out)
 
 
+def default_repo():
+    """The checkout the command is run in (git finds its top level; in a worktree .git is a file), else the script's own."""
+    try:
+        return git(".", "rev-parse", "--show-toplevel").strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return str(pathlib.Path(__file__).resolve().parents[1])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default="origin/main", help="the ref the branch is judged against (default: origin/main)")
-    ap.add_argument("--repo", default=str(pathlib.Path(__file__).resolve().parents[1]), help="the repository (default: this one)")
+    ap.add_argument("--repo", help="the checkout to judge (default: the one the command is run in, a git worktree included; "
+                                   "outside any repository, the one this script lies in)")
     a = ap.parse_args(argv)
     try:
-        mb, rows = changed(a.repo, a.base)
+        mb, rows = changed(a.repo or default_repo(), a.base)
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         err = getattr(e, "stderr", b"") or b""
         print(f"cannot compare with {a.base}: {err.decode('utf-8', 'replace').strip() or e}", file=sys.stderr)

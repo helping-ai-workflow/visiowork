@@ -176,3 +176,29 @@ def test_cli_unknown_base_exits_2(tmp_path):
     p = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--base", "no_such_ref"], capture_output=True, text=True)
     assert p.returncode == 2
     assert "cannot compare with no_such_ref" in p.stderr
+
+
+def test_cli_without_repo_judges_the_worktree_it_is_run_in(tmp_path):
+    """Run from inside a `git worktree` (its .git is a file), with the script living somewhere else and no --repo:
+    the checkout that is judged is the one the command is run in, found by git itself."""
+    repo = make_repo(tmp_path)
+    git(repo, "checkout", "-q", "main")
+    wt = tmp_path / "wt"
+    git(repo, "worktree", "add", "-q", str(wt), "topic")
+    assert (wt / ".git").is_file()
+    git(wt, "rm", "-q", "tests/unit/test_pulse_b.py")
+    commit(wt, "delete in the worktree")
+    elsewhere = tmp_path / "elsewhere" / "scripts"
+    elsewhere.mkdir(parents=True)
+    copy = elsewhere / SCRIPT.name
+    copy.write_bytes(SCRIPT.read_bytes())
+    for cwd in (wt, wt / "tests" / "unit"):
+        p = subprocess.run([sys.executable, str(copy), "--base", "main"], cwd=cwd, capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+        assert p.stdout.splitlines()[1].startswith("D tests/unit/test_pulse_b.py  removed: assert:1 ")
+
+
+def test_cli_outside_any_repository_falls_back_to_the_scripts_own_checkout(tmp_path):
+    p = subprocess.run([sys.executable, str(SCRIPT), "--base", "HEAD"], cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.startswith("existing test files changed against HEAD (merge base ") and p.stdout.rstrip().endswith(": none")
