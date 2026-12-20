@@ -12,6 +12,7 @@
 - Lint: `port` and `boundary` are known kinds (B001), their ids are unique (B007), a port symbol overlaps no block / box / legend (B016) and no edge runs through it (B005); B016 also reports a block, outside box or port that lies across a boundary line and an edge that runs along one.
 
 ### Changed
+- **An edge gives way to a label** (every flow / lanes page, both routers): where no spot beside a label's own wire is clear and another edge's wire runs through the label, that edge is routed again round the labels, between its own two connection points (an end may take another spot of its box when a label stands right in front of it; router `ports` only a spot 0.1 in from every other end). Kept only when fewer labels lie under a wire afterwards. This changes a page built with 0.10 only where it had a label under a wire: of the recorded pages, one edge of one page.
 - **A flow / lanes page built from an old spec gets the line-jump cells** (the page sheet and every routed connector). Nothing else of it changes: shapes, places, routes, labels and connection points are the ops of 0.10.0, op for op (a test compares them with recorded hashes).
 - The skill: a signal whose other end is not on the page is a port, never an invented box; a signal whose peer is far away (more than about a third of the page) is a port with `peer:` at each end instead of a long wire; a clock-domain crossing is a boundary, never a box.
 - The skill, rule of use for ports on a lanes page: a signal that enters or leaves a module is a boundary pin of that module (`at:` its container, `to:` the block, top edge for the upper lanes, bottom edge for the lower ones); `at:` a block is for a block without an enclosing container or for a flow page, because a port on the top / bottom of a block makes its whole lane 0.8 to 1.0 in taller. One source feeding several consumers through synchronisers is one source, the synchroniser boxes, the consumers: not one port per consumer.
@@ -22,6 +23,7 @@
 - `render`: the temporary copy hides a Geometry section an instance deletes from its master (libvisio still drew the master's), so a shape that draws its own path is shown as stored.
 
 ### Known limits
+- Some pages keep a D011 warning "label under the wire": where the crossing wire has no way round the label. On 60 random small pages (4 to 12 blocks, 12 to 25 edges, outside boxes, frame edges) 3 pages keep one with router `ports` (24 before the give-way step) and 2 with `maze` (17 before). With router `ports` an end is never moved closer than 0.1 in to another end to get round a label.
 - Two port wires can share a short piece of one track (0.05 in) and one of them gets small staircase jogs, where a `to` block stands behind another block (router `ports`); `check` does not report it.
 - Two boundaries in one gap are built with their names on top of each other (`check` D004 reports the overlap); the spec does not refuse it.
 - A boundary whose `lanes:` name a lane in which neither of its `between:` blocks stands is built without a message.

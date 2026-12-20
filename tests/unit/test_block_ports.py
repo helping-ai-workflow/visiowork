@@ -642,7 +642,10 @@ GOLDEN = json.loads((ROOT / "tests" / "fixtures" / "block_ops_0_10" / "hashes.js
 @pytest.mark.parametrize("key", sorted(GOLDEN))
 def test_a_spec_without_the_new_keys_builds_as_0_10_did(key):
     """hashes.json: the ops 0.10.0 wrote for the existing fixtures (count, sha256 of `norm`). 0.11.0 adds the line-jump cells to
-    stored routes and nothing else: the same shapes, places, routes, labels and connection points, op for op."""
+    stored routes and nothing else: the same shapes, places, routes, labels and connection points, op for op.
+    One entry is NOT 0.10.0's (owner's ruling, 2026-12-20): long/maze. In 0.10.0 that page had the label "bypass_data" under the
+    wire of edge "hold_req"; the crossing edge now gives way (its route runs 0.4 in higher, y 3.55 -> 3.95, its label with it).
+    Everything else of that page is as 0.10.0 wrote it; `test_long_maze_differs_from_0_10_in_one_edge_only` pins that."""
     name, router = key.split("/")
     ops = B.block_ops(sp(OLD[name]), link_pages=set(), router="" if router == "visio" else router).ops
     count, sha = GOLDEN[key]
@@ -1388,3 +1391,52 @@ def test_both_labels_of_a_pair_fit_on_the_free_side_one_above_the_other(strict):
         assert not over(r, upper) and not over(r, lower)
     assert not over((ra[0], ra[1] - 0.03, ra[2], ra[3] + 0.06), rb), (ra, rb)             # 0.03 in between the two at least
     assert ra[0] - 6.4 <= R.FAR + 1e-9                                                    # the far one: no further than FAR from its own wire
+
+
+# ---------------------------------------------------------------- acceptance round 4: small (flow) pages without ports
+SMALL_PAGES = ROOT / "tests" / "fixtures" / "block_small_pages"
+
+
+@pytest.mark.parametrize("page,router", [("stacked_column", "maze"), ("stacked_column", "ports"), ("nine_blocks", "ports"), ("nine_blocks", "maze")])
+def test_no_label_under_a_wire_on_an_ordinary_small_page(page, router):
+    """Two made-up small pages (flow layout, outside boxes, edges to / from the frame, no ports): `stacked_column` had labels
+    under a wire with router maze, `nine_blocks` with router ports. Where no spot beside a label's own wire is clear, the edge
+    whose wire runs through the label gives way: it is routed again round the labels."""
+    text = yaml.safe_dump(json.loads((SMALL_PAGES / f"{page}.json").read_text()))
+    bad, _ = _label_faults(text, {}, router)
+    assert [x for x in bad if x[1] == "under"] == []
+    s = sp(text)
+    ops = B.block_ops(s, link_pages=set(), router=router)
+    routes = [o["points"] for o in ops.ops if o["kind"] == "route"]
+    assert len(routes) == len(s.edges)
+    rects = [L.place(s).rect[x.id] for x in list(s.blocks) + list(s.outside)]
+    for pts in routes:                                                   # a wire routed again is orthogonal and enters no block
+        pts = [tuple(q) for q in pts]
+        assert all((a[0] == b[0]) != (a[1] == b[1]) for a, b in zip(pts, pts[1:]))
+        assert not any(hits(pts, (x + 0.02, y + 0.02, w - 0.04, h - 0.04)) for x, y, w, h in rects)
+    v = FakeVisio()
+    v.apply(ops, 1)
+    assert errors(v) == []
+
+
+def test_router_ports_keeps_every_end_on_its_own_port_when_an_edge_gives_way():
+    for page in ("stacked_column", "nine_blocks"):
+        s = sp(yaml.safe_dump(json.loads((SMALL_PAGES / f"{page}.json").read_text())))
+        ops = B.block_ops(s, link_pages=set(), router="ports").ops
+        lay = L.place(s)
+        rows = [(e, [tuple(p) for p in o["points"]], None, None) for e, o in zip(s.edges, [o for o in ops if o["kind"] == "route"])]
+        inner = {x.id for x in s.blocks}                    # (two edges of one outside box to the frame share its point, as in 0.10)
+        for key, ends in TR.by_side(s, lay, rows).items():
+            at = sorted(a for a, _ in ends)
+            assert key[0] not in inner or all(b - a >= 0.1 - 1e-6 for a, b in zip(at, at[1:])), (page, key, at)
+
+
+def test_long_maze_differs_from_0_10_in_one_edge_only():
+    """The one recorded page that changed (see hashes.json / the test above): edge hold_req and its label, nothing else."""
+    ops = B.block_ops(sp(TR.LONG), link_pages=set(), router="maze").ops
+    ref = {o["ref"]: o for o in ops}
+    routes = {ref[o["shape"]]["data"]["BkLabel"]: o for o in ops if o["kind"] == "route"}
+    assert routes["hold_req"]["points"] == [[9.2, 3.3], [9.2, 3.95], [1.3, 3.95], [1.3, 3.3]]        # 0.10.0: y 3.55
+    assert routes["hold_req"]["label_at"] == [1.6475, 4.0505]                                        # 0.10.0: 3.6505
+    assert _label_faults(TR.LONG, {}, "maze")[0] == []                                               # 0.10.0: bypass_data under hold_req
+    assert _label_faults(TR.LONG, {}, "ports")[0] == [("data", "under", "tap")]                      # as 0.10.0: no way round with own ports

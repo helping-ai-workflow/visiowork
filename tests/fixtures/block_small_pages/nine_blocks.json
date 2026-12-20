@@ -1,0 +1,214 @@
+{
+ "blocks": [
+  {
+   "id": "u0",
+   "name": "unit_xxxxxxxxxxxxxx",
+   "role": "control"
+  },
+  {
+   "id": "u1",
+   "name": "unit_xxxxxx",
+   "role": "safety"
+  },
+  {
+   "id": "u2",
+   "name": "unit_xxxx",
+   "role": "safety"
+  },
+  {
+   "id": "u3",
+   "name": "unit_xxxxxxxxxxxxxx",
+   "role": "datapath"
+  },
+  {
+   "id": "u4",
+   "name": "unit_xxxxxxxxxxx",
+   "role": "control"
+  },
+  {
+   "id": "u5",
+   "name": "unit_xxxxxxxxxxxxxx",
+   "role": "datapath"
+  },
+  {
+   "id": "u6",
+   "name": "unit_xxxxxxxxxxxxxx",
+   "role": "safety"
+  },
+  {
+   "id": "u7",
+   "name": "unit_xxx",
+   "role": "safety"
+  },
+  {
+   "id": "u8",
+   "name": "unit_xxxxxxxxxxxxx",
+   "role": "safety"
+  }
+ ],
+ "edges": [
+  {
+   "from": "frame",
+   "kind": "control",
+   "label": "sxxxxxxxxxxxxx",
+   "to": "e0"
+  },
+  {
+   "bus": true,
+   "from": "u5",
+   "label": "sxxxxxxxxxxxxxxxxx",
+   "to": "e1"
+  },
+  {
+   "from": "frame",
+   "kind": "control",
+   "label": "sxxxxx",
+   "to": "e2"
+  },
+  {
+   "from": "e3",
+   "kind": "control",
+   "label": "sxxxxxxxx",
+   "to": "frame"
+  },
+  {
+   "bus": true,
+   "from": "u2",
+   "label": "sxxxxxxxxxxxxxxx",
+   "to": "u3"
+  },
+  {
+   "bus": true,
+   "from": "u5",
+   "label": "sxxxxxx",
+   "to": "u6"
+  },
+  {
+   "bus": true,
+   "from": "u6",
+   "label": "sxxxx",
+   "to": "u7"
+  },
+  {
+   "bus": true,
+   "from": "u7",
+   "label": "sxxxx",
+   "to": "u8"
+  },
+  {
+   "from": "u6",
+   "kind": "control",
+   "label": "sxxxxxxxxxxxxxx",
+   "to": "u8"
+  },
+  {
+   "from": "u6",
+   "kind": "control",
+   "label": "sxxxxxxxxxxxx",
+   "to": "u0"
+  },
+  {
+   "from": "u5",
+   "kind": "control",
+   "label": "sxxxxxxxxxxx",
+   "to": "u8"
+  },
+  {
+   "from": "u5",
+   "label": "sxxxxxxxxxx",
+   "to": "u3"
+  },
+  {
+   "from": "u1",
+   "kind": "control",
+   "label": "sxxxxxxxxxxx",
+   "to": "u0"
+  },
+  {
+   "from": "u8",
+   "kind": "control",
+   "label": "sxxxxx",
+   "to": "u7"
+  },
+  {
+   "from": "u1",
+   "kind": "control",
+   "label": "sxxxxx",
+   "to": "u3"
+  },
+  {
+   "from": "u4",
+   "kind": "control",
+   "label": "sxxxxx",
+   "to": "u1"
+  },
+  {
+   "from": "u7",
+   "label": "sxxxxxxxx",
+   "to": "u1"
+  },
+  {
+   "from": "u6",
+   "kind": "control",
+   "label": "sxxxxxxxxxxxx",
+   "to": "u5"
+  },
+  {
+   "from": "u5",
+   "kind": "control",
+   "label": "sxxx",
+   "to": "u0"
+  },
+  {
+   "from": "u3",
+   "kind": "control",
+   "label": "sxxxxxxxx",
+   "to": "u2"
+  },
+  {
+   "from": "u5",
+   "label": "sxxxxxxxxxxxxxx",
+   "to": "u1"
+  },
+  {
+   "from": "u6",
+   "kind": "control",
+   "label": "sxxxxxxxx",
+   "to": "u3"
+  },
+  {
+   "from": "u4",
+   "label": "sxxxxxxxxxxxxxx",
+   "to": "u8"
+  }
+ ],
+ "kind": "small",
+ "outside": [
+  {
+   "id": "e0",
+   "name": "ext xxxx",
+   "role": "service",
+   "side": "service"
+  },
+  {
+   "id": "e1",
+   "name": "ext xxxxxxxxx",
+   "role": "neighbour",
+   "side": "downstream"
+  },
+  {
+   "id": "e2",
+   "name": "ext xxx",
+   "role": "service",
+   "side": "service"
+  },
+  {
+   "id": "e3",
+   "name": "ext xxxx",
+   "role": "service",
+   "side": "topleft"
+  }
+ ],
+ "show_id": "blocks",
+ "title": "page"
+}
