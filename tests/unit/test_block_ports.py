@@ -1440,3 +1440,19 @@ def test_long_maze_differs_from_0_10_in_one_edge_only():
     assert routes["hold_req"]["label_at"] == [1.6475, 4.0505]                                        # 0.10.0: 3.6505
     assert _label_faults(TR.LONG, {}, "maze")[0] == []                                               # 0.10.0: bypass_data under hold_req
     assert _label_faults(TR.LONG, {}, "ports")[0] == [("data", "under", "tap")]                      # as 0.10.0: no way round with own ports
+
+
+# ---------------------------------------------------------------- acceptance round 5: giving way never trades a warning for an error
+@pytest.mark.parametrize("router", ROUTERS)
+def test_giving_way_never_puts_a_label_on_a_block(tmp_path, router):
+    """`seven_gated` (7 blocks, 7 outside boxes, 18 edges): it passed `check` with three labels under a wire before the give-way
+    step, and failed after it with a label ON a block (D011 error) and two labels overlapping. A route is only replaced when no
+    label ends on a block or on another label because of it."""
+    text = yaml.safe_dump(json.loads((SMALL_PAGES / "seven_gated.json").read_text()))
+    spec, doc = tmp_path / "d.yaml", tmp_path / "d.vsdx"
+    spec.write_text(text)
+    r = cli("block", "build", "--doc", str(doc), "--spec", str(spec), "--page", "1", "--router", router)
+    assert r.returncode == 0 and "check: FAIL" not in r.stdout and " error x" not in r.stdout, r.stdout[-700:]
+    assert "lies on block" not in r.stdout and "overlap" not in r.stdout
+    bad, _ = _label_faults(text, {}, router)
+    assert [x for x in bad if x[1] == "overlaps"] == []

@@ -662,7 +662,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
             at = R.place_labels([(routes[i], *lsize[i]) for i in keys], obstacles, [seg for pts in routes.values() for seg in zip(pts, pts[1:])])
             if _labels_under(items, at, edge_wires):
                 again = R.place_labels(items, obstacles, edge_wires, strict=True)
-                if _labels_under(items, again, edge_wires) < _labels_under(items, at, edge_wires):
+                if better(score(routes, again), score(routes, at)):
                     at = again
             return at, edge_wires
         # Ports / boundaries: every other wire counts like a block (never on a partner's wire to keep off a port's). A label
@@ -696,31 +696,52 @@ def _edges(b: _B, sp: BlockSpec) -> set:
             r = (at[n][0] - w / 2, at[n][1] - h / 2, w, h)
             out += [(i, j) for j, pts in routes.items() if j != i and any(R._seg_hits(p, q, r) for p, q in zip(pts, pts[1:]))]
         return out
+    solid = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)]
+
+    def score(routes, at) -> tuple:
+        """(labels on a block, pairs of labels that overlap or touch, labels under a wire): what `check` reports as an error, a
+        warning, a warning. Judged on the labels' whole text blocks, as `check` sees them."""
+        rs = [(at[n][0] - (lsize[i][0] + 0.1) / 2, at[n][1] - lsize[i][1] / 2 - 0.005, lsize[i][0] + 0.1, lsize[i][1] + 0.01) for n, i in enumerate(keys)]
+
+        def over(a, q, tol=0.0) -> bool:
+            return a[0] < q[0] + q[2] - tol and q[0] < a[0] + a[2] - tol and a[1] < q[1] + q[3] - tol and q[1] < a[1] + a[3] - tol
+        on_block = sum(1 for r in rs if any(over(r, q, 0.02) for q in solid))
+        pairs = sum(1 for n, r in enumerate(rs) for q in rs[n + 1:] if over(r, q))
+        return on_block, pairs, len(crossed(routes, at))
+
+    def better(new: tuple, old: tuple) -> bool:
+        """Fewer labels under a wire, and not one more on a block or on another label: never a warning traded for an error."""
+        return new[0] <= old[0] and new[1] <= old[1] and new[2] < old[2]
     at, wires = place(routes)
     for _ in range(3):
         # An edge whose wire still runs through another edge's label (no spot beside that label's own wire is clear) gives way:
         # it is routed again between its two points, round every label but its own, and the labels are placed anew. Kept only
-        # when fewer labels lie under a wire afterwards.
+        # when fewer labels lie under a wire afterwards and none more on a block or on another label (`better`).
         bad = crossed(routes, at)
         if not bad:
             break
-        trial = dict(routes)
-        for j in dict.fromkeys(j for _, j in bad):
+        def reroute(base: dict, j: int) -> dict:
             rects = [(at[n][0] - (lsize[i][0] + 0.1) / 2, at[n][1] - lsize[i][1] / 2, lsize[i][0] + 0.1, lsize[i][1]) for n, i in enumerate(keys) if i != j]
-            others = [seg for k, pts in trial.items() if k != j for seg in zip(pts, pts[1:])] + [seg for pts in b.port_wire.values() for seg in zip(pts, pts[1:])]
-            again = _reroute_edge(b, sp, j, trial[j], rects, others)
-            if again:
-                trial[j] = again
-        if trial == routes:
-            break
-        keep = dict(b.port_wire)
-        at2, wires2 = place(trial)
-        if len(crossed(trial, at2)) < len(bad):
-            routes.clear()
-            routes.update(trial)
-            at, wires = at2, wires2
-        else:
-            b.port_wire = keep
+            others = [seg for k, pts in base.items() if k != j for seg in zip(pts, pts[1:])] + [seg for pts in b.port_wire.values() for seg in zip(pts, pts[1:])]
+            again = _reroute_edge(b, sp, j, base[j], rects, others)
+            return {**base, j: again} if again else base
+        offenders = list(dict.fromkeys(j for _, j in bad))
+        trial = dict(routes)
+        for j in offenders:
+            trial = reroute(trial, j)
+        tries = [trial] + ([reroute(routes, j) for j in offenders] if len(offenders) > 1 else [])     # all of them; else one alone
+        now, keep, done = score(routes, at), dict(b.port_wire), False
+        for cand in tries:
+            if cand == routes:
+                continue
+            at2, wires2 = place(cand)
+            if better(score(cand, at2), now):
+                routes.clear()
+                routes.update(cand)
+                at, wires, done = at2, wires2, True
+                break
+            b.port_wire = dict(keep)
+        if not done:
             break
     spots = dict(zip(keys, at))
     for i, e in enumerate(sp.edges):
