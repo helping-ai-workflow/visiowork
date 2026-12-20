@@ -11,6 +11,7 @@
 ### Changed
 - **A flow / lanes page built from an old spec gets the line-jump cells** (the page sheet and every routed connector). Nothing else of it changes: shapes, places, routes, labels and connection points are the ops of 0.10.0, op for op (a test compares them with recorded hashes).
 - The skill: a signal whose other end is not on the page is a port, never an invented box; a signal whose peer is far away (more than about a third of the page) is a port with `peer:` at each end instead of a long wire; a clock-domain crossing is a boundary, never a box.
+- The skill, rule of use for ports on a lanes page: a signal that enters or leaves a module is a boundary pin of that module (`at:` its container, `to:` the block, top edge for the upper lanes, bottom edge for the lower ones); `at:` a block is for a block without an enclosing container or for a flow page, because a port on the top / bottom of a block makes its whole lane 1.1 to 1.3 in taller. One source feeding several consumers through synchronisers is one source, the synchroniser boxes, the consumers: not one port per consumer.
 
 ### Fixed
 - **`preview` draws a block edge in its stored line pattern**: a control edge stored dashed (pattern 2) was drawn solid. A legend's line sample is drawn as the one line it is, in its pattern.
