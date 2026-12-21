@@ -91,15 +91,28 @@ class Router:
             return []
         return [(cx, cy, s if out else (s + 2) % 4, 0, (px, py))]
 
-    def route(self, src: str, dst: str, data: bool = True, a_port=None, z_port=None) -> list:
+    def route(self, src: str, dst: str, data: bool = True, a_port=None, z_port=None, a_side=None, z_side=None, avoid=(),
+              max_len: float = 0.0) -> list:
         """Page points src -> dst, or [] when no path exists. `a_port` / `z_port`: the end is given (perimeter cell x, y, side index
-        into DIRS = the side's outward direction) instead of chosen along the way."""
+        into DIRS = the side's outward direction) instead of chosen along the way. For an end that is chosen: `a_side` / `z_side`
+        (index into DIRS) keeps it on that side of its box; `avoid` [(cell x, cell y)]: other wires' ends, from which it keeps
+        two cells (0.1 in) along its side. `max_len` (inches): no route longer than this (the search drops a way as soon as it
+        cannot end within it; among the ways it keeps to a cell only the cheapest is followed, so a way within the length
+        can be missed where a cheaper, longer one reaches the same cell first)."""
         a, z = self.blocks[src], self.blocks[dst]
         acx, zcx = (a[0] + a[2]) / 2, (z[0] + z[2]) / 2
         flow = 0 if (a[0] < z[2] and z[0] < a[2]) else (1 if zcx > acx else -1)       # overlapping in x: a vertical hop
         starts = self._port(a_port, True) if a_port else self._ports(a, flow, data, True)
         goals: dict = {}
         ends = self._port(z_port, False) if z_port else self._ports(z, flow, data, False)
+
+        def free(t) -> bool:
+            px, py = t[4]
+            return not any((px == qx and abs(py - qy) < 2) or (py == qy and abs(px - qx) < 2) for qx, qy in avoid)
+        if not a_port:
+            starts = [t for t in starts if (a_side is None or t[2] == a_side) and free(t)]
+        if not z_port:
+            ends = [t for t in ends if (z_side is None or (t[2] + 2) % 4 == z_side) and free(t)]
         if z_port and dst in self.loose:
             ends = [(cx, cy, dd, cost, p) for cx, cy, d, cost, p in ends for dd in (d, (d + 1) % 4, (d + 3) % 4)]
         for cx, cy, d, cost, p in ends:
@@ -115,11 +128,14 @@ class Router:
         W, hard, soft, (uh, uv) = self.W, self.hard, self.soft, self.used
         wall = self.wall
         best, prev, heap = {}, {}, []
+        room = int(max_len / STEP + 1e-6) - 2 * CLEAR if max_len else 0       # cells between the two stubs
+        steps: dict = {}
         for cx, cy, d, cost, p in starts:
             k = (cy * W + cx) * 4 + d
             if cost < best.get(k, 1e18):
                 best[k] = cost
                 prev[k] = ("start", p)
+                steps[k] = 0
                 heapq.heappush(heap, (cost + h(cx, cy), cost, k))
         end = None
         while heap:
@@ -148,6 +164,8 @@ class Router:
                 horiz = dx != 0
                 if wall is not None and not horiz and wall[nc]:
                     continue
+                if max_len and steps[k] + 1 + h(nx, ny) > room:
+                    continue
                 same, cross = (uh, uv) if horiz else (uv, uh)
                 c = g + 1 + (BEND if nd != d else 0)
                 if same[nc]:
@@ -164,6 +182,8 @@ class Router:
                 if c < best.get(nk, 1e18):
                     best[nk] = c
                     prev[nk] = k
+                    if max_len:
+                        steps[nk] = steps[k] + 1
                     heapq.heappush(heap, (c + h(nx, ny), c, nk))
         if end is None:
             return []
@@ -208,6 +228,28 @@ def take(r: Router, lines) -> None:
         elif ax == bx and 0 <= ax < r.W:
             for y in range(max(0, min(ay, by)), min(r.H - 1, max(ay, by)) + 1):
                 r.used[1][y * r.W + ax] = 1
+
+
+def fence(r: Router, rect: tuple) -> None:
+    """No wire outside rect (x, y, w, h) or on its outline: a route that is searched again stays in its container."""
+    x0, y0, x1, y1 = _c(rect[0]), _c(rect[1]), _c(rect[0] + rect[2]), _c(rect[1] + rect[3])
+    for y in range(r.H):
+        if y <= y0 or y >= y1:
+            r.hard[y * r.W:(y + 1) * r.W] = b"\x01" * r.W
+            continue
+        a, b = max(0, min(r.W, x0 + 1)), max(0, min(r.W, x1))
+        r.hard[y * r.W:y * r.W + a] = b"\x01" * a
+        r.hard[y * r.W + b:(y + 1) * r.W] = b"\x01" * (r.W - b)
+
+
+def harden(r: Router, boxes) -> None:
+    """No wire through the inside of these boxes (x0, y0, x1, y1): texts a route that is searched again must not cross."""
+    for x0, y0, x1, y1 in boxes:
+        xs = [x for x in range(max(0, _c(x0) - 1), min(r.W, _c(x1) + 2)) if x0 + 0.005 < x * STEP < x1 - 0.005]
+        for y in range(max(0, _c(y0) - 1), min(r.H, _c(y1) + 2)):
+            if y0 + 0.005 < y * STEP < y1 - 0.005:
+                for x in xs:
+                    r.hard[y * r.W + x] = 1
 
 
 def route_all(page: tuple, blocks: dict, edges: list, texts=(), solid=(), walls=(), lines=(), held=None, loose=()) -> dict:

@@ -16,6 +16,7 @@ from visiowork import audit as audit_mod
 from visiowork import preview as pv
 from visiowork.block import build as B
 from visiowork.block import extra as X
+from visiowork.block import judge as J
 from visiowork.block import layout as L
 from visiowork.block import route as R
 from visiowork.block import spec as S
@@ -1145,7 +1146,7 @@ def test_check_warns_when_a_wire_runs_through_an_edge_label(tmp_path, monkeypatc
     spec = tmp_path / "d.yaml"
     spec.write_text(yaml.safe_dump({**yaml.safe_load(REV_LANES), "ports": ports}))
     assert "D011" not in cli("block", "build", "--doc", str(clean), "--spec", str(spec), "--page", "1").stdout
-    monkeypatch.setattr(B, "_reroute_port", lambda *a, **kw: None)                 # the port's wire has no other way ...
+    monkeypatch.setattr(B, "GIVE_WAY", False)                                      # the port's wire does not give way ...
     s, lay, edges, wires, _ = _routes_of(REV_LANES, ports, "ports")
     a, b = max(zip(wires["p2"], wires["p2"][1:]), key=lambda q: abs(q[0][1] - q[1][1]))    # its longest vertical piece
     spot = (a[0], round((a[1] + b[1]) / 2, 4))
@@ -1225,18 +1226,15 @@ ANTI_PAGES = [
 ]
 
 
+def _wire_name(pic, k):
+    return k[len("port:"):] if isinstance(k, str) else pic.labels[k][0]
+
+
 def _under(text, upd, router):
-    """[(label, the wire it lies under)]: an edge label's text (its block less the 0.05 in margins) crossed by another wire."""
-    s = sp(text, **upd)
-    ops = B.block_ops(s, link_pages=set(), router=router).ops
-    ref = {o["ref"]: o for o in ops}
-    rs = [(ref[o["shape"]]["data"], [tuple(p) for p in o["points"]], o.get("label_at"), o.get("label_w")) for o in ops if o["kind"] == "route"]
-    bad = []
-    for d, pts, at, w in rs:
-        if at:
-            box = (at[0] - w / 2 + 0.05, at[1] - 0.05, w - 0.1, 0.10)
-            bad += [(d["BkLabel"], d2.get("BkPort") or d2["BkLabel"]) for d2, p2, _, _ in rs if p2 is not pts and hits(p2, box)]
-    return bad
+    """[(label, the wire it lies under)]: an edge label's text (its block less the 0.05 in margins, as high as its font makes it:
+    judge.Picture.rect) crossed by another wire."""
+    pic = J.from_ops(B.block_ops(sp(text, **upd), link_pages=set(), router=router).ops)
+    return [(pic.labels[i][0], _wire_name(pic, k)) for i, k in J.measure(pic, wires=False)["under"]]
 
 
 @pytest.mark.parametrize("router,pair,labels,data,ports", ANTI_PAGES, ids=[f"{a[1][0]}{a[1][1]}-{a[2][1]}-{len(a[4])}pins" for a in ANTI_PAGES])
@@ -1249,7 +1247,12 @@ def test_a_label_is_not_put_on_the_wire_of_its_antiparallel_partner(router, pair
     edges = (d["edges"] if data else []) + [{"from": pair[0], "to": pair[1], "label": labels[0], "kind": "control"},
                                             {"from": pair[1], "to": pair[0], "label": labels[1], "kind": "control"}]
     s = sp(ANTI, edges=edges, ports=ports)
-    assert _under(ANTI, {"edges": edges, "ports": ports}, router) == []
+    # Review 2 (R4): on the first page the pin p2's only way round the labels has a 0.05 in jog and ends 0.05 in from pin p1's
+    # end on regs_core, and the edge's own ways round cross one more wire: none is taken. The label then touches its partner's
+    # wire with the 0.03 in margin of its text (no glyph: `check` reports nothing); on the other four nothing lies under a wire.
+    left = [("pause_request_tx", "done_ack")] if (pair, len(ports)) == (("c0", "c1"), 4) else []
+    assert _under(ANTI, {"edges": edges, "ports": ports}, router) == left
+    assert J.measure(J.from_ops(B.block_ops(s, link_pages=set(), router=router).ops), wires=False)["check_under"] == []
     ops = B.block_ops(s, link_pages=set(), router=router)
     assert sum(1 for o in ops.ops if o["kind"] == "route") == len(edges) + len(ports)
     for o in ops.ops:                                                    # a wire routed again is still orthogonal
@@ -1317,19 +1320,13 @@ edges:
 
 
 def _label_faults(text, upd, router):
-    """[(label, "under", wire) | (label, "overlaps", label)] of a page: a label's text crossed by another wire, two texts overlapping."""
-    s = sp(text, **upd)
-    ops = B.block_ops(s, link_pages=set(), router=router).ops
-    ref = {o["ref"]: o for o in ops}
-    rs = [(ref[o["shape"]]["data"], [tuple(p) for p in o["points"]], o.get("label_at"), o.get("label_w")) for o in ops if o["kind"] == "route"]
-    bad, boxes = [], []
-    for d, pts, at, w in rs:
-        if at:
-            box = (at[0] - w / 2 + 0.05, at[1] - 0.05, w - 0.1, 0.10)
-            boxes.append((d["BkLabel"], box, pts))
-            bad += [(d["BkLabel"], "under", d2.get("BkPort") or d2["BkLabel"]) for d2, p2, _, _ in rs if p2 is not pts and hits(p2, box)]
-    bad += [(a, "overlaps", b) for i, (a, ra, _) in enumerate(boxes) for b, rb, _ in boxes[i + 1:] if over(ra, rb)]
-    return bad, {name: (box, pts) for name, box, pts in boxes}
+    """[(label, "under", wire) | (label, "overlaps", label)] of a page: a label's text crossed by another wire, two texts
+    overlapping; and {label: (its text's box, its route)}. The text as high as its font makes it (judge.Picture.rect)."""
+    pic = J.from_ops(B.block_ops(sp(text, **upd), link_pages=set(), router=router).ops)
+    bad = [(pic.labels[i][0], "under", _wire_name(pic, k)) for i, k in J.measure(pic, wires=False)["under"]]
+    keys = list(pic.labels)
+    bad += [(pic.labels[i][0], "overlaps", pic.labels[j][0]) for n, i in enumerate(keys) for j in keys[n + 1:] if over(pic.rect(i, "text"), pic.rect(j, "text"))]
+    return bad, {pic.labels[i][0]: (pic.rect(i, "text"), pic.wires[i]) for i in keys}
 
 
 VERT_PINS = [_pin(n, f"sig_{n}", "in" if n % 2 else "out", ["top", "bottom", "left", "right"][n % 4], ["a0", "a1", "a2", "idle", "z", "far"][n % 6]) for n in range(8)]
@@ -1345,7 +1342,9 @@ def test_the_labels_of_a_vertical_antiparallel_pair_stand_clear_of_both_wires_an
     bad, boxes = _label_faults(VERT, upd, router)
     assert bad == []
     (ra, wa), (rb, wb) = boxes["select_path_mode"], boxes["path_is_idle"]
-    assert not over((ra[0] - 0.02, ra[1] - 0.02, ra[2] + 0.04, ra[3] + 0.04), rb)             # a gap between the two
+    # the two do not overlap. (Measured at the real text height since review 2, R7: a 7 pt label is 0.14 in high, not 0.10, and
+    # on the plain page with router maze the two line boxes stand 0.009 in apart, the glyph boxes `check` judges 0.03 in.)
+    assert not over(ra, rb)
     for r, own, other in ((ra, wa, wb), (rb, wb, wa)):
         assert TR.box_to_route(r, own) <= R.FAR + 0.05 + 1e-9                               # still its own wire's label
         assert TR.box_to_route(r, other) >= 0.04                                            # and off the partner's wire
@@ -1401,10 +1400,14 @@ SMALL_PAGES = ROOT / "tests" / "fixtures" / "block_small_pages"
 def test_no_label_under_a_wire_on_an_ordinary_small_page(page, router):
     """Two made-up small pages (flow layout, outside boxes, edges to / from the frame, no ports): `stacked_column` had labels
     under a wire with router maze, `nine_blocks` with router ports. Where no spot beside a label's own wire is clear, the edge
-    whose wire runs through the label gives way: it is routed again round the labels."""
+    whose wire runs through the label gives way: it is routed again round the labels.
+    Review 2 (R2): `nine_blocks` with router ports keeps its one label under a wire. The crossing edge is 11.0 in long; its
+    ways round the label are 16.2 in (its two ends kept) and 12.85 in (an end moved), more than the 1.5 in a way round may
+    add, and the one way within that length has 0.05 in jogs. It is left as the router drew it; `check` warns (D011)."""
     text = yaml.safe_dump(json.loads((SMALL_PAGES / f"{page}.json").read_text()))
     bad, _ = _label_faults(text, {}, router)
-    assert [x for x in bad if x[1] == "under"] == []
+    left = [("sxxxxxxxxxxxxxx", "under", "sxxxxxxxxxxxxxxxxx")] if (page, router) == ("nine_blocks", "ports") else []
+    assert [x for x in bad if x[1] == "under"] == left
     s = sp(text)
     ops = B.block_ops(s, link_pages=set(), router=router)
     routes = [o["points"] for o in ops.ops if o["kind"] == "route"]

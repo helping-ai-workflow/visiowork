@@ -20,6 +20,7 @@ from visiowork.schem.build import theme
 
 from . import extra as X
 from . import flow as F
+from . import judge as J
 from . import lanes as L
 from . import ports as P
 from . import route as R
@@ -173,6 +174,7 @@ class _B:
         self.port_ref: dict = {}     # port id -> drop ref of its symbol
         self.port_wire: dict = {}    # port id -> page points of its wire (symbol end .. the edge / the block)
         self.route_ctx: dict = {}    # what the routes were searched in (to route a port's wire again round the labels)
+        self.tail = None             # draws what follows the edges (legend, title) on a builder: their texts are judged too
 
     def box(self, bid, kind, rect, text="", cells=None, role=None, extra=None, diagram=True, layer=None) -> str:
         x, y, w, h = rect
@@ -249,12 +251,17 @@ def block_ops(sp: BlockSpec, page: int = 1, stencil: str = STENCIL, scope: str =
     _ports(b, sp)
     if sp.frame or (sp.containers and not b.look.cfills and any(not c.cls for c in sp.containers)):
         roles_used.add("frame")
-    styles = _edges(b, sp)
-    _legend(b, lay, roles_used, styles, shared, gated, classes_used)
-    if sp.title:
-        W = lay.page[0]
-        b.box("title", "note", (b.dx + W / 2 - 3.0, b.dy + lay.page[1] - 0.45, 6.0, 0.35), sp.title,
-              _box_cells(size="14 pt"))
+    styles = {(e.flow, e.bus) for e in sp.edges} | {(p.flow, p.bus) for p in sp.ports}
+
+    def tail(bb: _B) -> None:
+        _legend(bb, lay, roles_used, styles, shared, gated, classes_used)
+        if sp.title:
+            W = lay.page[0]
+            bb.box("title", "note", (bb.dx + W / 2 - 3.0, bb.dy + lay.page[1] - 0.45, 6.0, 0.35), sp.title,
+                   _box_cells(size="14 pt"))
+    b.tail = tail
+    _edges(b, sp)
+    tail(b)
     o.router = b.engine
     return o
 
@@ -565,51 +572,82 @@ def _routes(b: _B, sp: BlockSpec) -> dict:
     return out
 
 
-def _reroute_edge(b: _B, sp: BlockSpec, i: int, pts: list, keep_off: list, taken: list):
-    """Edge i routed again round `keep_off` (the other edges' labels): between the two points its route has now, left and entered
-    the same way; where a label stands right in front of one of them, that end may take another spot of its box. None when it
-    is no edge between two boxes or there is no such way."""
+def _again(b: _B, keep_off: list, taken: list, within=None, texts=()) -> "R.Router":
+    """The router a wire is searched again in: the page as its first route saw it, plus `keep_off` (label text blocks, never
+    entered), the wires `taken`, `within` (the container it stays in) and `texts` (text boxes it must not run through)."""
+    ctx = b.route_ctx
+    r = R.Router(ctx["page"], ctx["blocks"], ctx["texts"], list(ctx["solid"]) + list(keep_off), ctx["walls"], ctx["loose"])
+    R.take(r, taken)
+    if within is not None:
+        R.fence(r, within)
+    R.harden(r, texts)
+    return r
+
+
+def _budget(first: list) -> float:
+    """How long a wire may be when it is searched again: judge's limit on the route the router first gave it."""
+    n = J.route_len(first)
+    return min(n * J.LONGER, n + J.MORE_IN)
+
+
+def _end_port(at, nxt) -> tuple:
+    """(perimeter cell x, y, index into DIRS of the way the wire leaves the box) of a route's end `at`, its next point `nxt`."""
+    d = ((1 if nxt[0] > at[0] else -1), 0) if abs(nxt[1] - at[1]) < 1e-9 else (0, (1 if nxt[1] > at[1] else -1))
+    return (R._c(at[0]), R._c(at[1]), R.DIRS.index(d))
+
+
+def _reroute_edge(b: _B, sp: BlockSpec, i: int, pts: list, keep_off: list, taken: list, within=None, texts=(), budget: float = 0.0):
+    """Edge i searched again round `keep_off` (the other edges' labels): every other way it could go, the one that changes
+    least first. Between the two points its route has now, left and entered the same way; else an end takes another spot on
+    its own side of its box; last, any side. Nothing when it is no edge between two boxes or there is no such way. The
+    caller judges each (judge.worse: an end that moved keeps 0.1 in from every other wire end, with both routers)."""
     ctx, e = b.route_ctx, sp.edges[i]
     if not ctx or e.src not in ctx["blocks"] or e.dst not in ctx["blocks"] or len(pts) < 2:
-        return None
-
-    def port(at, nxt) -> tuple:
-        d = ((1 if nxt[0] > at[0] else -1), 0) if abs(nxt[1] - at[1]) < 1e-9 else (0, (1 if nxt[1] > at[1] else -1))
-        return (R._c(at[0]), R._c(at[1]), R.DIRS.index(d))
-    r = R.Router(ctx["page"], ctx["blocks"], ctx["texts"], list(ctx["solid"]) + list(keep_off), ctx["walls"], ctx["loose"])
-    R.take(r, taken)
-    pa, pz = port(pts[0], pts[1]), port(pts[-1], pts[-2])
-    ends = [q for seg in taken for q in seg]
-
-    def own_port(q) -> bool:
-        """Router `ports`: an end that moved still has its own port, 0.1 in from every other wire end on that line of its box."""
-        return b.engine != "ports" or not any((abs(q[0] - o[0]) < 1e-6 and abs(q[1] - o[1]) < 0.1 - 1e-6) or (abs(q[1] - o[1]) < 1e-6 and abs(q[0] - o[0]) < 0.1 - 1e-6)
-                                               for o in ends)
-    for a_port, z_port in ((pa, pz), (None, pz), (pa, None), (None, None)):      # its own two points first; else an end may move along its box
-        out = r.route(e.src, e.dst, e.flow == "data", a_port, z_port)
-        if out and (a_port or own_port(out[0])) and (z_port or own_port(out[-1])):
-            return [tuple(q) for q in out]
-        if out:                       # not taken: its cells are free again for the next try
-            r = R.Router(ctx["page"], ctx["blocks"], ctx["texts"], list(ctx["solid"]) + list(keep_off), ctx["walls"], ctx["loose"])
-            R.take(r, taken)
-    return None
+        return
+    pa, pz = _end_port(pts[0], pts[1]), _end_port(pts[-1], pts[-2])
+    seen = {tuple(tuple(q) for q in pts)}
+    for a_port, z_port, a_side, z_side in ((pa, pz, None, None), (None, pz, pa[2], None), (pa, None, None, pz[2]), (None, None, pa[2], pz[2]),
+                                           (None, pz, None, None), (pa, None, None, None), (None, None, None, None)):
+        for room in (0.0, budget):                    # the router's own choice; where that is too long, the best way within the length
+            out = _again(b, keep_off, taken, within, texts).route(e.src, e.dst, e.flow == "data", a_port, z_port, a_side, z_side, max_len=room)
+            out = tuple(tuple(q) for q in out)
+            if out and out not in seen:
+                seen.add(out)
+                yield list(out)
+            if not budget or not out or J.route_len(out) <= budget + 1e-6:
+                break
 
 
-def _reroute_port(b: _B, sp: BlockSpec, p, keep_off: list, taken: list):
-    """The wire of `to` port p routed again from its point on the edge of `at` to its block, round `keep_off` (the edge labels)
-    and at a distance from the wires `taken`; None when there is no such way."""
+def _reroute_port(b: _B, sp: BlockSpec, p, pts: list, keep_off: list, taken: list, within=None, texts=(), budget: float = 0.0):
+    """The wire of `to` port p searched again from its point on the edge of `at` to its block, round `keep_off` (the edge
+    labels) and at a distance from the wires `taken`: every other way, the one that changes least first (its end on the block
+    where it is; else another spot on that side; last, any side). An end that moves is searched 0.1 in from every other wire
+    end; an edge's end is not (it takes the router's spot and judge.worse refuses it when it stands closer): steering it too
+    finds a way on one more page built with 0.10, whose stored routes are to stay as they are.
+    The caller judges each (judge.worse)."""
     ctx, g = b.route_ctx, b.ports[p.id]
-    if not ctx:
-        return None
+    if not ctx or len(pts) < 3:
+        return
     plug = f"port:{p.id}"
-    r = R.Router(ctx["page"], ctx["blocks"], ctx["texts"], list(ctx["solid"]) + list(keep_off), ctx["walls"], ctx["loose"])
-    R.take(r, taken)
     port = (R._c(g.tip[0]), R._c(g.tip[1]), "ENWS".index({"W": "E", "E": "W", "N": "S", "S": "N"}[g.side]))
     data = p.flow == "data"
-    pts = r.route(p.to, plug, data, None, port) if p.dir == "out" else r.route(plug, p.to, data, port, None)
-    if not pts or (pts[-1] if p.dir == "out" else pts[0]) != g.tip:
-        return None
-    return _clean((pts + [g.start]) if p.dir == "out" else ([g.start] + pts))
+    mine = _end_port(pts[0], pts[1]) if p.dir == "out" else _end_port(pts[-1], pts[-2])        # its end on the block
+    avoid = [(R._c(q[0]), R._c(q[1])) for seg in taken for q in seg]
+    stub = abs(g.start[0] - g.tip[0]) + abs(g.start[1] - g.tip[1])
+    seen = {tuple(tuple(q) for q in pts)}
+    for fixed, side in ((mine, None), (None, mine[2]), (None, None)):
+        for room in (0.0, max(budget - stub, 0.01)):  # the router's own choice; where that is too long, the best way within the length
+            r = _again(b, keep_off, taken, within, texts)
+            out = r.route(p.to, plug, data, fixed, port, side, None, avoid, room) if p.dir == "out" else r.route(plug, p.to, data, port, fixed, None, side, avoid, room)
+            if not out or (out[-1] if p.dir == "out" else out[0]) != g.tip:
+                break
+            long = J.route_len(out) + stub > budget + 1e-6
+            out = tuple(_clean((list(out) + [g.start]) if p.dir == "out" else ([g.start] + list(out))))
+            if out not in seen:
+                seen.add(out)
+                yield list(out)
+            if not budget or not long:
+                break
 
 
 def _labels_under(items: list, at: list, wires: list) -> int:
@@ -636,10 +674,9 @@ def _clean(pts: list) -> list:
     return out
 
 
-def _edges(b: _B, sp: BlockSpec) -> set:
+def _edges(b: _B, sp: BlockSpec) -> None:
     o, lk = b.o, b.look
     dom = {x: str(d["id"]) for d in sp.domains for x in d["blocks"]} if len(sp.domains) > 1 else {}
-    styles = set()
     routes = _routes(b, sp)
     fcp = {} if routes and sp.layout == "flow" else _frame_cps(b, sp)      # flow: each frame edge has its own point, on its route
     obstacles = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)] + list(b.texts)     # what a label never lies on
@@ -647,14 +684,48 @@ def _edges(b: _B, sp: BlockSpec) -> set:
     # kept off the whole block (0.05 in more for the line, which a centred label of a hop across it would otherwise straddle)
     obstacles += [(r[0] - 0.05, r[1], r[2] + 0.1, r[3]) for g in b.ports.values() for r in (g.sym, g.name, g.peer) if r]
     obstacles += [(b.rect[x.id][0] - 0.1, b.rect[x.id][1], 0.2, b.rect[x.id][3]) for x in sp.boundaries]
-    wires = [seg for pts in list(routes.values()) + list(b.port_wire.values()) for seg in zip(pts, pts[1:])]
     jump = connector_jump_cells(jump_mode(sp, b.routed), sp.jump_cells) if jump_mode(sp, b.routed) else {}
-    lsize = {i: (textw.text_w(e.label, lk.label_pt) + 0.06, lk.label_pt * 1.45 / 72 * (e.label.count("\n") + 1))
+    lsize = {i: (textw.text_w(e.label, lk.label_pt) + J.LABEL_PAD, lk.label_pt * J.LINE_H / 72 * (e.label.count("\n") + 1))
              for i, e in enumerate(sp.edges) if routes.get(i)}
     keys = list(lsize)
+    first = {**{i: [tuple(q) for q in pts] for i, pts in routes.items()},                      # every wire as the router drew it
+             **{f"port:{k}": [tuple(q) for q in pts] for k, pts in b.port_wire.items()}}
+    seen: dict = {}
 
-    def place(routes) -> tuple:
-        """(label centres in the order of `keys`, every wire piece of the page) for these routes."""
+    def static() -> J.Static:
+        """What no re-route moves, as judge measures it (made once, when a wire first asks to give way)."""
+        if "static" not in seen:
+            rest = _B(sp, b.page, b.stencil, "", (b.dx, b.dy), b.link_pages)                   # the texts drawn after the edges
+            rest.lay, rest.sc = b.lay, b.sc
+            for e in sp.edges:
+                _cdc(rest, dom, e)
+            if b.tail:
+                b.tail(rest)
+            holders = {k: b.rect[k] for k in [c.id for c in sp.containers] + ([sp.frame["id"]] if sp.frame else []) if k in b.ref}
+            seen["static"] = J.Static((b.lay.page[0] + b.dx, b.lay.page[1] + b.dy), {x.id: b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)},
+                                      holders, J.texts_of(b.o.ops) + J.texts_of(rest.o.ops),
+                                      {f"port:{p.id}": p.at for p in sp.ports if p.to is not None and p.at in holders})
+        return seen["static"]
+
+    def pic(routes, pw, at) -> J.Picture:
+        return J.Picture(static(), {**{i: [tuple(q) for q in pts] for i, pts in routes.items()}, **{f"port:{k}": [tuple(q) for q in pts] for k, pts in pw.items()}},
+                         {i: (sp.edges[i].label, lk.label_pt, tuple(at[n])) for n, i in enumerate(keys)})
+
+    def origin(now: J.Picture) -> J.Picture:
+        """The picture before any wire gave way: the router's routes, the labels as first placed (`now`'s until then)."""
+        return seen.get("origin") or J.Picture(static(), first, now.labels)
+
+    def kept(key, now: J.Picture) -> tuple:
+        """(the container wire `key` stays in, the text boxes it must not run through, how long it may be) when it is
+        searched again."""
+        o = origin(now)
+        k = J.home(o, key)
+        pieces = list(zip(first[key], first[key][1:]))
+        return (k if k is not None and J.kept_in(o, key, k) else None,
+                [bx for _, bx in static().texts if not any(J.seg_in(p, q, bx, 0.005) for p, q in pieces)], _budget(first[key]))
+
+    def settle(routes, pw: dict) -> tuple:
+        """(label centres in the order of `keys`, the ports' wires) for these routes."""
         items = [([tuple(q) for q in routes[i]], *lsize[i]) for i in keys]
         edge_wires = [seg for pts in routes.values() for seg in zip([tuple(q) for q in pts], [tuple(q) for q in pts[1:]])]
         if not (sp.ports or sp.boundaries):
@@ -663,31 +734,42 @@ def _edges(b: _B, sp: BlockSpec) -> set:
             at = R.place_labels([(routes[i], *lsize[i]) for i in keys], obstacles, [seg for pts in routes.values() for seg in zip(pts, pts[1:])])
             if _labels_under(items, at, edge_wires):
                 again = R.place_labels(items, obstacles, edge_wires, strict=True)
-                if better(score(routes, again), score(routes, at)):
+                if better(score(routes, pw, again), score(routes, pw, at)):
                     at = again
-            return at, edge_wires
+            return at, pw
         # Ports / boundaries: every other wire counts like a block (never on a partner's wire to keep off a port's). A label
         # stands where it would without the `to` ports' wires (they are the ones that can move); a `to` wire that then runs
-        # through a label's text block is routed again, round every label; if that leaves one under a wire after all (no way
-        # round), the labels are placed once more against every wire as it is.
-        to_ports = [p for p in sp.ports if p.to is not None and p.id in b.port_wire]
+        # through a label's text block is searched again, round every label, and a way is taken when the picture is not worse
+        # for it (judge.worse); if that leaves a label under a wire after all, the labels are placed once more against every
+        # wire as it is.
+        to_ports = [p for p in sp.ports if p.to is not None and p.id in pw]
 
-        def segs(skip=None, only_fixed=False):
-            return [seg for pid, pts in b.port_wire.items() if pid != skip and not (only_fixed and any(p.id == pid for p in to_ports))
+        def segs(pw, skip=None, only_fixed=False):
+            return [seg for pid, pts in pw.items() if pid != skip and not (only_fixed and any(p.id == pid for p in to_ports))
                     for seg in zip(pts, pts[1:])]
 
         def under(pts, rects) -> bool:
             return any(R._seg_hits(p, q, r) for p, q in zip(pts, pts[1:]) for r in rects)
-        at = R.place_labels(items, obstacles, edge_wires, close=segs(only_fixed=True), strict=True)
+        at = R.place_labels(items, obstacles, edge_wires, close=segs(pw, only_fixed=True), strict=True)
         rects = [(at[n][0] - (w + 0.1) / 2, at[n][1] - h / 2, w + 0.1, h) for n, (_, w, h) in enumerate(items)]      # the whole text blocks
+        given = pw
         for p in to_ports:
-            if GIVE_WAY and under(b.port_wire[p.id], rects):
-                again = _reroute_port(b, sp, p, rects, edge_wires + segs(skip=p.id))
-                if again and not under(again, rects):
-                    b.port_wire[p.id] = again
-        if any(under(b.port_wire[p.id], rects) for p in to_ports):
-            at = R.place_labels(items, obstacles, edge_wires, close=segs(), strict=True)
-        return at, edge_wires + segs()
+            if not (GIVE_WAY and under(pw[p.id], rects)):
+                continue
+            old = pic(routes, pw, at)
+            for again in _reroute_port(b, sp, p, pw[p.id], rects, edge_wires + segs(pw, skip=p.id), *kept(f"port:{p.id}", old)):
+                if not under(again, rects) and not J.worse(pic(routes, {**pw, p.id: again}, at), old, origin(old)):
+                    pw = {**pw, p.id: again}
+                    break
+        if any(under(pw[p.id], rects) for p in to_ports):
+            at = R.place_labels(items, obstacles, edge_wires, close=segs(pw), strict=True)
+        if pw is not given:
+            # a pin's wire gave way: only when the page is no worse for it than with every wire where it was and the labels
+            # placed against them (the page without this step)
+            stay = pic(routes, given, R.place_labels(items, obstacles, edge_wires, close=segs(given), strict=True))
+            if J.worse(pic(routes, pw, at), stay, origin(stay)):
+                return [stay.labels[i][2] for i in keys], given
+        return at, pw
 
     def crossed(routes, at) -> list:
         """[(label's edge, the edge whose wire runs through that label's text)]."""
@@ -697,59 +779,68 @@ def _edges(b: _B, sp: BlockSpec) -> set:
             r = (at[n][0] - w / 2, at[n][1] - h / 2, w, h)
             out += [(i, j) for j, pts in routes.items() if j != i and any(R._seg_hits(p, q, r) for p, q in zip(pts, pts[1:]))]
         return out
-    solid = [b.rect[x.id] for x in list(sp.blocks) + list(sp.outside)]
 
-    def score(routes, at) -> tuple:
+    def score(routes, pw, at) -> tuple:
         """(labels on a block, pairs of labels that overlap, pairs that overlap or touch, labels under a wire): what `check`
-        reports as an error, a warning, (nearly) a warning, a warning. Judged on the labels' whole text blocks, as `check` sees them."""
-        rs = [(at[n][0] - (lsize[i][0] + 0.1) / 2, at[n][1] - lsize[i][1] / 2, lsize[i][0] + 0.1, lsize[i][1]) for n, i in enumerate(keys)]
-
-        def over(a, q, tol=0.0) -> bool:
-            return a[0] < q[0] + q[2] - tol and q[0] < a[0] + a[2] - tol and a[1] < q[1] + q[3] - tol and q[1] < a[1] + a[3] - tol
-        on_block = sum(1 for r in rs if any(over(r, q, 0.02) for q in solid))
-        pairs = sum(1 for n, r in enumerate(rs) for q in rs[n + 1:] if over(r, q))
-        near = sum(1 for n, r in enumerate(rs) for q in rs[n + 1:] if over((r[0], r[1] - 0.01, r[2], r[3] + 0.02), q))
-        return on_block, pairs, near, len(crossed(routes, at))
+        reports as an error, a warning, (nearly) a warning, a warning. Judged on the labels' whole text blocks (judge.measure)."""
+        m = J.measure(pic(routes, pw, at), wires=False)
+        return len(m["on_block"]), len(m["overlap"]), len(m["touch"]), len(m["under"])
 
     def better(new: tuple, old: tuple) -> bool:
         """Fewer labels under a wire, and not one more on a block or on another label: never a warning traded for an error."""
         return new[0] <= old[0] and new[1] <= old[1] and new[2] <= old[2] and new[3] < old[3]
-    at, wires = place(routes)
+    at, pw = settle(routes, dict(b.port_wire))
     for _ in range(3 if GIVE_WAY else 0):
         # An edge whose wire still runs through another edge's label (no spot beside that label's own wire is clear) gives way:
-        # it is routed again between its two points, round every label but its own, and the labels are placed anew. Kept only
-        # when fewer labels lie under a wire afterwards and none more on a block or on another label (`better`).
+        # it is searched again round every label but its own, and the labels are placed anew. A way is taken only when fewer
+        # labels lie under a wire for it and the picture is worse in nothing judge.worse measures: labels (on a block, on each
+        # other, off the page, out of their container), what `check` reports (D011, D004), and the wire itself (it stays in its
+        # container, at most 1.5 times and 1.5 in longer than the router's route, no jog, no end closer than 0.1 in to
+        # another, no more wire crossings on the page). The way that changes least is tried first, so an end leaves its spot,
+        # and then its side, only when nothing less removes the finding.
         bad = crossed(routes, at)
         if not bad:
             break
-        def reroute(base: dict, j: int) -> dict:
+        old = pic(routes, pw, at)
+        seen.setdefault("origin", J.Picture(static(), first, old.labels))
+
+        def ways(base: dict, j: int):
+            """Every other route of edge j on the page `base` that is, as a wire, no worse than the one it has."""
             rects = [(at[n][0] - (lsize[i][0] + 0.1) / 2, at[n][1] - lsize[i][1] / 2, lsize[i][0] + 0.1, lsize[i][1]) for n, i in enumerate(keys) if i != j]
-            others = [seg for k, pts in base.items() if k != j for seg in zip(pts, pts[1:])] + [seg for pts in b.port_wire.values() for seg in zip(pts, pts[1:])]
-            again = _reroute_edge(b, sp, j, base[j], rects, others)
-            return {**base, j: again} if again else base
-        offenders = list(dict.fromkeys(j for _, j in bad))
-        trial = dict(routes)
-        for j in offenders:
-            trial = reroute(trial, j)
-        tries = [trial] + ([reroute(routes, j) for j in offenders] if len(offenders) > 1 else [])     # all of them; else one alone
-        now, keep, done = score(routes, at), dict(b.port_wire), False
-        for cand in tries:
+            others = [seg for k, pts in base.items() if k != j for seg in zip(pts, pts[1:])] + [seg for pts in pw.values() for seg in zip(pts, pts[1:])]
+            was = pic(base, pw, at)
+            for again in _reroute_edge(b, sp, j, base[j], rects, others, *kept(j, old)):
+                if not J.worse(pic({**base, j: again}, pw, at), was, seen["origin"], labels=False):
+                    yield again
+
+        def tries():
+            offenders = list(dict.fromkeys(j for _, j in bad))
+            if len(offenders) > 1:                    # all of them, each its first way; then one alone, each of its ways
+                trial = dict(routes)
+                for j in offenders:
+                    trial[j] = next(ways(trial, j), trial[j])
+                yield trial
+            for j in offenders:
+                for again in ways(routes, j):
+                    yield {**routes, j: again}
+        done = False
+        for cand in tries():
             if cand == routes:
                 continue
-            at2, wires2 = place(cand)
-            if better(score(cand, at2), now):
+            at2, pw2 = settle(cand, pw)
+            new = pic(cand, pw2, at2)
+            if J.fewer_under(new, old) and not J.worse(new, old, seen["origin"]):
                 routes.clear()
                 routes.update(cand)
-                at, wires, done = at2, wires2, True
+                at, pw, done = at2, pw2, True
                 break
-            b.port_wire = dict(keep)
         if not done:
             break
+    b.port_wire = pw
     spots = dict(zip(keys, at))
     for i, e in enumerate(sp.edges):
         ctl = e.flow == "control"
         rgb = e.color or (lk.ctl_rgb if ctl else DATA_RGB)
-        styles.add((e.flow, e.bus))
         data = {"BkEdge": 1, "BkLabel": e.label, "BkFlow": e.flow, "BkBus": 1 if e.bus else 0, **b.sc}
         cells = {"Char.Size": f"{_num(lk.label_pt)} pt", "Char.Color": _rgb(rgb), **NO_TEXT_BKGND}     # no label box (0.6.11: no text background)
         from_cp, to_cp, pts = fcp.get((id(e), "src")), fcp.get((id(e), "dst")), routes.get(i)
@@ -770,13 +861,16 @@ def _edges(b: _B, sp: BlockSpec) -> set:
             o.add("route", shape=c, points=[list(p) for p in pts], label_at=list(spots[i]), label_w=round(lsize[i][0] + 0.1, 4))
         if pts and b.engine == "ports":
             _boundary_cps(b, sp, i, pts)
-        if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:
-            m = b.box(f"cdc.{e.src}.{e.dst}", "note", _cdc_rect(b.rect[e.src], b.rect[e.dst]), "CDC",
-                      {**_box_cells("#ffffff", "#c00000", 1, 0.75, "7 pt", color="#c00000", margin=0.01)}, layer=e.layer)
+        _cdc(b, dom, e)
     for n, p in enumerate(sp.ports):
         _port_wire(b, sp, n, p, jump)
-        styles.add((p.flow, p.bus))
-    return styles
+
+
+def _cdc(b: _B, dom: dict, e) -> None:
+    """The CDC marker of an edge between two clock domains."""
+    if dom.get(e.src) and dom.get(e.dst) and dom[e.src] != dom[e.dst]:
+        b.box(f"cdc.{e.src}.{e.dst}", "note", _cdc_rect(b.rect[e.src], b.rect[e.dst]), "CDC",
+              {**_box_cells("#ffffff", "#c00000", 1, 0.75, "7 pt", color="#c00000", margin=0.01)}, layer=e.layer)
 
 
 def _port_wire(b: _B, sp: BlockSpec, n: int, p, jump: dict) -> None:

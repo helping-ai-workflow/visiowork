@@ -4,10 +4,7 @@ Every page here is made up. A page is built twice, with the give-way step and wi
 are measured by visiowork.block.judge, the helper the builder itself accepts a re-route with and whose predicates `check` reports
 with. `judge.worse(on, off)` names every way the first is worse than the second."""
 import json
-import os
 import pathlib
-import subprocess
-import sys
 
 import pytest
 import yaml
@@ -138,31 +135,51 @@ def spec(d):
     return s
 
 
+_ROUTED: dict = {}
+_PICTURES: dict = {}
+
+
+@pytest.fixture(autouse=True)
+def route_once(monkeypatch):
+    """The router's own answer for a page does not depend on the give-way step: each page is routed once for all the builds of
+    it here (with the step, without it, by the command line's own code), which is most of a dense page's build time."""
+    for mod, name in ((B.P, "route_ports"), (B.R, "route_all")):
+        def again(*a, _fn=getattr(mod, name), _name=name, **k):
+            key = (_name, repr(a), repr(sorted(k.items())))
+            if key not in _ROUTED:
+                _ROUTED[key] = _fn(*a, **k)
+            return {i: list(pts) for i, pts in _ROUTED[key].items()}
+        monkeypatch.setattr(mod, name, again)
+
+
 def pictures(d, router, monkeypatch) -> tuple:
     """(the page as built, the page built without the give-way step), both as judge sees them."""
-    on = J.from_ops(B.block_ops(spec(d), link_pages=set(), router=router).ops)
-    with monkeypatch.context() as m:
-        m.setattr(B, "GIVE_WAY", False)
-        off = J.from_ops(B.block_ops(spec(d), link_pages=set(), router=router).ops)
-    return on, off
+    key = (d if isinstance(d, str) else json.dumps(d, sort_keys=True), router)
+    if key not in _PICTURES:
+        on = J.from_ops(B.block_ops(spec(d), link_pages=set(), router=router).ops)
+        with monkeypatch.context() as m:
+            m.setattr(B, "GIVE_WAY", False)
+            off = J.from_ops(B.block_ops(spec(d), link_pages=set(), router=router).ops)
+        _PICTURES[key] = (on, off)
+    return _PICTURES[key]
+
+
+def check_of(tmp_path, d, router, name="d") -> list:
+    """The D011 / D004 findings `check` reports of the page the command line's own `block build` writes (in this process)."""
+    import contextlib
+    import io
+    from visiowork import __main__ as main
+    from visiowork import check as C
+    sp, doc = tmp_path / f"{name}.yaml", tmp_path / f"{name}.vsdx"
+    sp.write_text(d if isinstance(d, str) else yaml.safe_dump(d))
+    with contextlib.redirect_stdout(io.StringIO()):
+        main.main(["page", "add", "--doc", str(doc), "--name", "p"])
+        assert main.main(["block", "build", "--doc", str(doc), "--spec", str(sp), "--page", "1", "--check", "warn", "--router", router]) in (0, 1)
+    return [v for v in C.check(doc, pages=[1]).violations if v.severity in ("error", "warn")]
 
 
 def changed(on, off) -> list:
     return [k for k in on.wires if list(on.wires[k]) != list(off.wires[k])]
-
-
-def cli(*args):
-    return subprocess.run([sys.executable, "-m", "visiowork", *args], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
-
-
-def check_lines(tmp_path, d, router, name="d") -> list:
-    """The `check:` summary lines of the page written by the command line."""
-    sp, doc = tmp_path / f"{name}.yaml", tmp_path / f"{name}.vsdx"
-    sp.write_text(d if isinstance(d, str) else yaml.safe_dump(d))
-    cli("page", "add", "--doc", str(doc), "--name", "p")
-    r = cli("block", "build", "--doc", str(doc), "--spec", str(sp), "--page", "1", "--check", "warn", "--router", router)
-    assert r.returncode in (0, 1), r.stderr[-500:]
-    return [x for x in r.stdout.splitlines() if x.startswith("check: ")]
 
 
 # ---------------------------------------------------------------- R1: a wire stays in its container, a label on the page
@@ -184,7 +201,7 @@ def test_a_wire_that_gives_way_stays_in_its_container_and_its_label_on_the_page(
 
 def test_the_full_page_still_passes_check(tmp_path):
     for router in ROUTERS:
-        assert check_lines(tmp_path, OWN_CONTAINER_FULL, router, router)[0].startswith("check: PASS")
+        assert [v.message for v in check_of(tmp_path, OWN_CONTAINER_FULL, router, router) if v.severity == "error"] == []
 
 
 # ---------------------------------------------------------------- R2: no long way round, no more crossings
@@ -213,9 +230,9 @@ def test_giving_way_never_puts_a_wire_through_a_gate_note(tmp_path, router, monk
     assert J.worse(on, off) == []
     assert J.measure(on)["d004"] <= J.measure(off)["d004"]
     assert J.check_counts(on)[1] <= J.check_counts(off)[1]
-    lines = check_lines(tmp_path, GATE_NOTES, router)
-    assert lines[0].startswith("check: PASS") and not any(" D004 " in x for x in lines), lines
-    assert sum(int(x.split(" warn x")[1].split(":")[0]) for x in lines if " warn x" in x) <= 1, lines       # as without the step: 1
+    found = check_of(tmp_path, GATE_NOTES, router)
+    assert [v.message for v in found if v.severity == "error" or v.rule == "D004"] == []
+    assert len(found) <= 1, [v.message for v in found]                             # as on main: one label warning at most
 
 
 def test_an_end_leaves_its_side_only_where_no_way_on_that_side_removes_the_finding(monkeypatch):
@@ -371,17 +388,8 @@ def test_the_judge_counts_what_check_reports(tmp_path, name, page, router, monke
     for off in (False, True):
         with monkeypatch.context() as m:
             m.setattr(B, "GIVE_WAY", not off)
-            pic = J.from_ops(B.block_ops(spec(page), link_pages=set(), router=router).ops)
-            sp, doc = tmp_path / f"{off}.yaml", tmp_path / f"{off}.vsdx"
-            sp.write_text(page if isinstance(page, str) else yaml.safe_dump(page))
-            from visiowork import __main__ as main
-            from visiowork import check as C
-            import contextlib
-            import io
-            with contextlib.redirect_stdout(io.StringIO()):
-                main.main(["page", "add", "--doc", str(doc), "--name", "p"])
-                main.main(["block", "build", "--doc", str(doc), "--spec", str(sp), "--page", "1", "--check", "warn", "--router", router])
-            vs = [v for v in C.check(doc, pages=[1]).violations if v.rule in ("D011", "D004")]
+            pic = pictures(page, router, monkeypatch)[1 if off else 0]
+            vs = [v for v in check_of(tmp_path, page, router, str(off)) if v.rule in ("D011", "D004")]
         errors = sum(1 for v in vs if v.severity == "error" and "lies on block" in v.message)
         warns = sum(1 for v in vs if v.severity == "warn" and any(t in v.message for t in ("lies under the wire", "overlap", "too close", "a wire runs through text")))
         assert J.check_counts(pic) == (errors, warns), (off, [v.message for v in vs])
