@@ -75,6 +75,8 @@ _SPEC = {
     "delete": (("shape",), (), ("shape",), False),
     "add_page": (("name", "width", "height"), (), (), False),   # name "" keeps Visio's default page name
     "set_page_size": (("page", "width", "height"), (), (), False),   # page: 1-based index, inches
+    # cells of the page's own sheet: name -> number (the line-jump cells of the Page Layout section)
+    "set_page_cells": (("page", "cells"), (), (), False),
 }
 KINDS = tuple(_SPEC)
 # kinds whose name / layer / page_name must be a non-empty string (wave_lane_fill name is optional and may be "")

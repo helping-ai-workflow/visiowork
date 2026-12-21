@@ -54,4 +54,4 @@ Prerequisite: `using-visiowork`.
 - **D016 page fit** (warning): the figure uses less than 60% of the page's width or height.
 - **D007 pages:** every page named, and names unique. Two pages with the same title is an error; a page without a title is a warning.
 
-Rules: `rules.common.yaml` (any figure), `../drawing-logic-schematic/rules.yaml`, `../drawing-timing-waveform/rules.yaml`, `../drawing-block-diagram/rules.yaml` (B001–B016; the block figure is illustrative, so there is no RTL cross-check).
+Rules: `rules.common.yaml` (any figure), `../drawing-logic-schematic/rules.yaml`, `../drawing-timing-waveform/rules.yaml`, `../drawing-block-diagram/rules.yaml` (B001–B016, ports and boundaries included; the block figure is illustrative, so there is no RTL cross-check).

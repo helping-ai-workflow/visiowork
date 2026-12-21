@@ -541,6 +541,34 @@
             "type": "object",
             "properties": {
               "kind": {
+                "const": "set_page_cells"
+              },
+              "ref": {
+                "type": "string",
+                "pattern": "^r[0-9]+$"
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cells": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "page",
+              "cells"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
                 "const": "set_data_deferred"
               },
               "ref": {

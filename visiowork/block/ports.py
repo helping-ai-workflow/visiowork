@@ -64,8 +64,10 @@ class Plan:
     """The ends of every edge on their sides, in order. `pins`: [(box id, side, coordinate along the side in inches, far
     coordinate)] an end that is already drawn there (an edge to the frame itself)."""
 
-    def __init__(self, blocks: dict, edges: list, pins=(), texts=()) -> None:
+    def __init__(self, blocks: dict, edges: list, pins=(), texts=(), held=None) -> None:
+        """`held`: {(edge key, box id): (side, x, y)} an end whose side and spot are given (a port's plug on its edge)."""
         self.blocks = blocks
+        self.held = {e: (s, _c(y if s in "EW" else x)) for e, (s, x, y) in (held or {}).items()}
         self.texts = list(texts)
         self.edges = {e[0]: e for e in edges}
         self.index = {k: i for i, k in enumerate(self.edges)}
@@ -81,6 +83,10 @@ class Plan:
         for k, src, dst, *rest in sorted(edges, key=lambda e: not (len(e) < 4 or e[3])):      # the data edges first: they say which sides are theirs
             a, z = blocks[src], blocks[dst]
             sa, sz = sides(a, z) if (not rest or rest[0]) else self._control(src, dst, groups)
+            if (k, src) in self.held:
+                sa = self.held[(k, src)][0]
+            if (k, dst) in self.held:
+                sz = self.held[(k, dst)][0]
             self.side[(k, src)], self.side[(k, dst)] = sa, sz
             vert = sa in "NS"
             self.far[(k, src)] = (z[0] + z[2] / 2) if sa in "NS" else (z[1] + z[3] / 2)
@@ -92,6 +98,13 @@ class Plan:
             if (sa, sz) == sides(a, z) and hi - lo >= 2 * MINC:       # the two sides face each other: one straight piece is possible
                 self.want[k] = self._clear_cell(a, z, vert, lo, hi)
                 self.face[k] = (lo + MINC, hi - MINC)
+            for end, olo, ohi in (((k, src), zlo, zhi), ((k, dst), alo, ahi)):
+                if end in self.held:                                  # the given spot, straight on when the other side reaches it
+                    self.want.pop(k, None)
+                    self.face.pop(k, None)
+                    c = self.held[end][1]
+                    if (sa, sz) in (("E", "W"), ("W", "E"), ("N", "S"), ("S", "N")) and olo + MINC <= c <= ohi - MINC:
+                        self.want[k] = c
         self._control_sides(groups)
         for n, (bid, side, at, away) in enumerate(pins):
             end = ("pin", n)
@@ -150,7 +163,7 @@ class Plan:
         for key in [k for k in groups if k[1] in "EW" and k[0] in busy]:
             bid = key[0]
             x, y, w, h = self.blocks[bid]
-            for e in [e for e in groups[key] if not self.edges[e[0]][3]]:
+            for e in [e for e in groups[key] if not self.edges[e[0]][3] and e not in self.held]:
                 k = e[0]
                 other = self.blocks[self.edges[k][2] if self.edges[k][1] == bid else self.edges[k][1]]
                 up = other[1] + other[3] / 2 >= y + h / 2 - 1e-6
@@ -245,9 +258,10 @@ class Plan:
         lo, hi = self.span(bid, side)
         while True:
             ends = groups[key]
-            movable = sorted((e for e in ends if e[0] != "pin"), key=self._prio)
+            movable = sorted((e for e in ends if e[0] != "pin" and e not in self.held), key=self._prio)
             keep = next((e for e in movable if e[0] in self.want), None)
             fixed = {i: self.pin[e] for i, e in enumerate(ends) if e in self.pin}
+            fixed.update({i: self.held[e][1] for i, e in enumerate(ends) if e in self.held})
             if keep is not None:
                 fixed[ends.index(keep)] = self.want[keep[0]]
             if _spread(lo, hi, len(ends), fixed) is not None or len(movable) < 2:
@@ -281,8 +295,10 @@ class Plan:
         for i, e in enumerate(ends):
             if e in self.pin:
                 fixed[i] = self.pin[e]
+            elif e in self.held:
+                fixed[i] = self.held[e][1]
         if _spread(lo, hi, len(ends), fixed) is None:
-            fixed = {i: c for i, c in fixed.items() if lo <= c <= hi}
+            fixed = {i: c for i, c in fixed.items() if lo <= c <= hi or ends[i] in self.held}
         cands = [(i, e) for i, e in enumerate(ends) if e not in self.pin and e[0] in want]
         cands.sort(key=lambda t: self._prio(t[1]))
         for i, e in cands:
@@ -291,6 +307,8 @@ class Plan:
                 fixed = trial
                 kept.add(e[0])
         pos = _spread(lo, hi, len(ends), fixed) or _spread(lo, hi, len(ends), {}) or _crowded(lo, hi, len(ends))
+        if self.held:                 # a held end stays where it is given, whatever a text in front of its side takes from the side
+            pos = [self.held[e][1] if e in self.held else c for e, c in zip(ends, pos)]
         return pos, kept
 
     def _settle(self, want: dict) -> dict:
@@ -337,9 +355,9 @@ class Plan:
         return out
 
 
-def assign(blocks: dict, edges: list, pins=(), texts=()) -> dict:
+def assign(blocks: dict, edges: list, pins=(), texts=(), held=None) -> dict:
     """end (edge key, box id) -> (x, y) in inches of the edge's port on that box. edges: [(key, src id, dst id, is data)]."""
-    return {e: (round(cx * STEP, 4), round(cy * STEP, 4)) for e, (cx, cy, _) in Plan(blocks, edges, pins, texts).cells().items()}
+    return {e: (round(cx * STEP, 4), round(cy * STEP, 4)) for e, (cx, cy, _) in Plan(blocks, edges, pins, texts, held).cells().items()}
 
 
 def _cross(p: list, q: list) -> int:
@@ -376,15 +394,16 @@ def _take(r: Router, lines) -> None:
                 r.used[1][y * r.W + ax] = 1
 
 
-def _route(page, blocks, seq, texts, plan: Plan, lines=()) -> dict:
+def _route(page, blocks, seq, texts, plan: Plan, lines=(), solid=(), walls=(), loose=()) -> dict:
     cells = plan.cells()
-    r = Router(page, blocks, texts)
+    r = Router(page, blocks, texts, solid, walls, loose)
     _take(r, lines)                                  # routes drawn elsewhere (an edge to the frame itself): their track is taken
     out = {}
     for e in seq:
         pts = r.route(e[1], e[2], e[3], cells[(e[0], e[1])], cells[(e[0], e[2])])
-        if not pts:                                  # a port walled in by a neighbour: let the search pick the ends
-            pts = r.route(e[1], e[2], e[3])
+        if not pts:                                  # a port walled in by a neighbour: let the search pick the ends (a held one stays)
+            pts = r.route(e[1], e[2], e[3], cells[(e[0], e[1])] if (e[0], e[1]) in plan.held else None,
+                          cells[(e[0], e[2])] if (e[0], e[2]) in plan.held else None)
         if pts:
             out[e[0]] = pts
     return out
@@ -404,12 +423,16 @@ def _clashes(plan: Plan, routes: dict) -> list:
     return found
 
 
-def route_ports(page: tuple, blocks: dict, edges: list, texts=(), pins=(), lines=()) -> dict:
-    """edges: [(key, src id, dst id, is data)] -> {key: [page points]}, every end on its own port (see the module docstring)."""
+def route_ports(page: tuple, blocks: dict, edges: list, texts=(), pins=(), lines=(), solid=(), walls=(), held=None, loose=()) -> dict:
+    """edges: [(key, src id, dst id, is data)] -> {key: [page points]}, every end on its own port (see the module docstring).
+    `solid` / `walls`: see route.Router; `held`: see Plan."""
     edges = [e for e in edges if e[1] != e[2]]
-    plan = Plan(blocks, edges, pins, texts)
+    plan = Plan(blocks, edges, pins, texts, held)
     seq = _sequence(blocks, edges, plan)
-    routes = _route(page, blocks, seq, texts, plan, lines)
+
+    def go(order) -> dict:
+        return _route(page, blocks, order, texts, plan, lines, solid, walls, loose)
+    routes = go(seq)
     bad = _clashes(plan, routes)
     tried = set()
     for _ in range(ROUNDS):
@@ -422,7 +445,7 @@ def route_ports(page: tuple, blocks: dict, edges: list, texts=(), pins=(), lines
         # 1. the two change places on the side
         ends[i], ends[j] = ends[j], ends[i]
         seq2 = _sequence(blocks, edges, plan)
-        again = _route(page, blocks, seq2, texts, plan, lines)
+        again = go(seq2)
         now = _clashes(plan, again)
         if len(now) < len(bad) and len(again) >= len(routes):
             routes, bad, seq, tried = again, now, seq2, set()
@@ -433,7 +456,7 @@ def route_ports(page: tuple, blocks: dict, edges: list, texts=(), pins=(), lines
         at = sorted((n for n, e in enumerate(seq) if e[0] in (ka, kb)))
         seq2 = list(seq)
         seq2.insert(at[0], seq2.pop(at[1]))
-        again = _route(page, blocks, seq2, texts, plan, lines)
+        again = go(seq2)
         now = _clashes(plan, again)
         if len(now) < len(bad) and len(again) >= len(routes):
             routes, bad, seq, tried = again, now, seq2, set()

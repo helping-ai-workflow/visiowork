@@ -32,16 +32,19 @@ class Layout:
     row_h: float = 0.0                           # layout: lanes: height of one block row
     tracks: dict = field(default_factory=dict)   # container id -> (column left offsets, row top offsets from the top), inches,
                                                  # relative to the container; only for a container with a container child (sized per track)
+    bounds: dict = field(default_factory=dict)   # boundary id -> page y of the top of every lane it crosses; rect[id] = (x, y, 0, h) its line
+    ports: dict = field(default_factory=dict)    # port id -> extra.PortGeo
 
 
 def place(sp: BlockSpec) -> Layout:
     validate(sp)
-    if sp.kind == "large" and sp.layout == "lanes":
-        from .lanes import place_lanes
-        return place_lanes(sp)
-    if sp.kind == "small" and sp.layout == "flow":
+    if sp.layout in ("lanes", "flow"):
+        from . import extra
         from .flow import place_flow
-        return place_flow(sp)
+        from .lanes import place_lanes
+        lay = place_lanes(sp) if sp.layout == "lanes" else place_flow(sp)
+        lay.ports = extra.place_ports(sp, lay.rect)
+        return lay
     return _small(sp) if sp.kind == "small" else _large(sp)
 
 

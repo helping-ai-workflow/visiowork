@@ -433,7 +433,12 @@ def scene(src, page: int = 1) -> Scene:
                 sc.add(k="poly", pts=[(q[0], q[1]), (q[2], q[3])], stroke="#5a5a5a", w=0.5, tag="leader", sid=s.id)
             continue
         m = master(s)
-        if m.startswith("Port"):
+        bk = _g(s, "BkKind")
+        if bk == "port" or bk == "boundary" or (bk == "legend" and _g(s, "BkId").endswith(".sample")):
+            # a block diagram's port symbol / boundary line / legend line sample: the outline the file stores, in its stored look
+            if not _stored_outline(P, sc, s, "blockport" if bk == "port" else bk if bk == "boundary" else "sample"):
+                _textbox(P, sc, s, "textbox")
+        elif m.startswith("Port"):
             _port(sc, s, m)
         elif m == "junction":
             x0, y0, x1, y1 = s.bbox()
@@ -697,6 +702,29 @@ def stored_part(P: "_Page", sc: "Scene", s, col: str) -> bool:
     return True
 
 
+def _stored_outline(P: "_Page", sc: "Scene", s, tag: str) -> bool:
+    """Draw an unrotated shape's first stored Geometry section as one path in the shape's stored line colour / weight / pattern
+    (dashed stays dashed). False when the shape stores no rows."""
+    el = P.el[s.id]
+    v = P.vals(s.id)
+    x0, y0, _, _ = s.bbox()
+    rows = [(rk, t) for ix, rs in _sections(P, el, None) if ix == "0" for rk, t in rs]
+    pts = []
+    for rk, t in rows:
+        if t not in ("MoveTo", "LineTo") or v.get(f"Geometry[0]/{rk}/X") is None:
+            continue
+        pts.append((x0 + _num(v.get(f"Geometry[0]/{rk}/X")), y0 + _num(v.get(f"Geometry[0]/{rk}/Y"))))
+    if len(pts) < 2 or _num(v.get("Geometry[0]//NoShow")) != 0:
+        return False
+    st = s.style
+    col = st.get("LineColor") if str(st.get("LineColor", "")).startswith("#") else "#000000"
+    pat = _num(st.get("LinePattern"), 1)
+    closed = math.dist(pts[0], pts[-1]) < 1e-6
+    sc.add(k="poly", pts=pts, closed=closed, stroke=col if pat != 0 else None, w=_num(st.get("LineWeight"), 0.75 / 72) * 72, dash=pat >= 2,
+           pattern=int(pat), fill="#ffffff" if closed and tag == "blockport" else None, tag=tag, label=_g(s, "BkId"), sid=s.id)
+    return True
+
+
 # ------------------------------------------------------------------------------------------------ schematic glyphs
 _PARTS = ("AND2", "NAND2", "OR2", "NOR2", "XOR2", "XNOR2", "INV", "BUF", "gate", "ff", "sync_cell")
 
@@ -850,7 +878,9 @@ def _wire(P: _Page, sc: Scene, s, e: dict) -> None:
         pts = _route(a, z, _dir(P, b), _dir(P, n))
         routed = len(pts) == 2      # a straight run is drawn straight by Visio too; a bent one is the preview's guess
     edge = bool(_g(s, "BkEdge"))               # a block-diagram edge: its arrow head and its label where the file stores it
-    sc.add(k="poly", pts=pts, stroke=col, w=w, tag="wire", label=_g(s, "Net"), routed=routed,
+    pat = _num(st.get("LinePattern"), _num(P.vals(s.id).get("LinePattern"), 1))
+    sc.add(k="poly", pts=pts, stroke=col, w=w, tag="wire", label=_g(s, "Net"), routed=routed, dash=edge and pat >= 2, pattern=int(pat),
+           sid=s.id, edge=_g(s, "BkLabel") if edge else "", port=_g(s, "BkPort"),
            arrow=edge and _num(st.get("EndArrow"), _num(P.vals(s.id).get("EndArrow"))) != 0 and pts[0] != pts[-1])
     lab = (s.text or "").strip() if edge and routed and s.verts else ""       # an unrouted connector's label has no place yet
     if lab:

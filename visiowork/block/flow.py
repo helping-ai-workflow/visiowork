@@ -16,9 +16,10 @@ from __future__ import annotations
 
 from visiowork import textw
 
+from . import extra as X
 from .lanes import block_text, font_pt, up
 from .layout import LEGEND_H, LEGEND_W, MARGIN, PAGE_M, TITLE, Layout, _finish
-from .spec import BlockSpec
+from .spec import BlockSpec, SpecError
 
 ROW_GAP = 0.6
 COL_GAP = 0.8
@@ -138,8 +139,38 @@ def place_flow(sp: BlockSpec) -> Layout:
     nlines = max((len(block_text(sp, b).split("\n")) for b in sp.blocks), default=1)
     row_h = max(0.7, up(nlines * fs * 1.2 / 72 + 0.2))
     bw = {b.id: max(MIN_W, up(textw.text_w(block_text(sp, b), fs) + 0.3)) for b in sp.blocks}
+    rm = X.rooms(sp)                        # ports: (at id, side) -> room outside that side
+
+    def room(i, side) -> float:
+        return rm.get((i, side), 0.0)
+    for bid, (nw, nh) in X.need(sp).items():        # a side long enough for its ports
+        bw[bid] = max(bw[bid], up(nw))
+        row_h = max(row_h, up(nh))
     col_w = [max([bw[i] for i, (_, c) in cells.items() if c == k], default=MIN_W) for k in range(ncols)]
     gaps = [COL_GAP] * max(ncols - 1, 0)
+
+    def col_room(k: int, side: str) -> float:
+        return max([room(i, side) for i, (_, c) in cells.items() if c == k], default=0.0)
+    above = [max([room(i, "top") for i, (r, _) in cells.items() if r == k], default=0.0) for k in range(nrows)]
+    below = [max([room(i, "bottom") for i, (r, _) in cells.items() if r == k], default=0.0) for k in range(nrows)]
+
+    def lack(v: float, have: float) -> float:
+        """A port reuses the room that is there (the frame's margin, the row gap): the rows move by what is missing."""
+        return round(max(0.0, v - have), 4) if v else 0.0
+
+    def before(r: int) -> float:
+        return lack(above[0], MARGIN) + sum(lack(below[q] + above[q + 1], ROW_GAP) for q in range(r))
+    cuts: dict = {}                         # column k -> [boundary] in the gap after it
+    for x in sp.boundaries:
+        if x.after is not None:
+            k = x.after
+            if k + 1 >= ncols:
+                raise SpecError(f"boundary {x.id}: no column after {k}")
+        else:
+            k, k2 = sorted(cells[i][1] for i in x.between)
+            if k2 != k + 1:
+                raise SpecError(f"boundary {x.id}: {x.between[0]} and {x.between[1]} are not in neighbouring columns")
+        cuts.setdefault(k, []).append(x)
     lgap = rgap = OUT_GAP
     left = [o for o in sp.outside if o.side in ("upstream", "topleft")]
     right = [o for o in sp.outside if o.side in ("downstream", "service")]
@@ -155,21 +186,36 @@ def place_flow(sp: BlockSpec) -> Layout:
             (ra, ca), (rb, cb) = cells[e.src], cells[e.dst]
             if ra == rb and abs(ca - cb) == 1:                 # a label on a straight hop between two neighbours
                 gaps[min(ca, cb)] = max(gaps[min(ca, cb)], need)
+    for k in range(len(gaps)):
+        ports = col_room(k, "right") + col_room(k + 1, "left")
+        cut = max((X.boundary_gap(sp, x) for x in cuts.get(k, [])), default=0.0)
+        if ports or cut:
+            gaps[k] = max(gaps[k], up(ports + (cut or 0.3)))
+    pad_l, pad_r = (col_room(0, "left"), col_room(ncols - 1, "right")) if sp.ports else (0.0, 0.0)
+    if room(fid, "left"):
+        lgap = max(lgap, up(room(fid, "left") + 0.3))
+    if room(fid, "right"):
+        rgap = max(rgap, up(room(fid, "right") + 0.3))
     ow = max([MIN_OUT_W] + [up(textw.text_w(out_text(o), fs) + 0.3) for o in sp.outside])
     oh = max(0.7, up(max((len(out_text(o).split("\n")) for o in sp.outside), default=1) * fs * 1.2 / 72 + 0.2))
     # ---- the frame and its blocks (ty: down from the page top)
-    fx = PAGE_M + ((ow + lgap) if left else 0.0)
-    fy = PAGE_M + (0.6 if sp.title else 0.0)
-    fw = up(max(2 * MARGIN + sum(col_w) + sum(gaps), textw.text_w(sp.frame["name"], 10) + 0.4))
-    fh = TITLE + 2 * MARGIN + nrows * row_h + (nrows - 1) * ROW_GAP
+    fx = PAGE_M + ((ow + lgap) if left else room(fid, "left"))
+    fy = PAGE_M + (0.6 if sp.title else 0.0) + room(fid, "top")
+    fw = up(max(2 * MARGIN + sum(col_w) + sum(gaps) + pad_l + pad_r, textw.text_w(sp.frame["name"], 10) + 0.4))
+    fh = TITLE + 2 * MARGIN + nrows * row_h + (nrows - 1) * ROW_GAP + before(nrows - 1) + lack(below[nrows - 1], MARGIN)
     xs = []
-    x = fx + MARGIN
+    x = fx + MARGIN + pad_l
     for k in range(ncols):
         xs.append(x)
         x += col_w[k] + (gaps[k] if k < len(gaps) else 0.0)
     top: dict = {fid: (round(fx, 4), round(fy, 4), fw, round(fh, 4))}
     for i, (r, c) in cells.items():
-        top[i] = (round(xs[c] + (col_w[c] - bw[i]) / 2, 4), round(fy + TITLE + MARGIN + r * (row_h + ROW_GAP), 4), bw[i], row_h)
+        top[i] = (round(xs[c] + (col_w[c] - bw[i]) / 2, 4), round(fy + TITLE + MARGIN + r * (row_h + ROW_GAP) + before(r), 4), bw[i], row_h)
+    for k, bxs in cuts.items():
+        ra, rb = col_room(k, "right"), col_room(k + 1, "left")
+        lx = round(round((xs[k] + col_w[k] + ra + (gaps[k] - ra - rb) / 2) / 0.05) * 0.05, 4)
+        for bx in bxs:
+            top[bx.id] = (lx, round(fy + TITLE, 4), 0.0, round(fh - TITLE - 0.1, 4))
     # ---- outside boxes: level with their peers
     peers: dict = {o.id: [] for o in sp.outside}
     for e in sp.edges:
@@ -197,14 +243,15 @@ def place_flow(sp: BlockSpec) -> Layout:
             top[o.id] = (round(x0, 4), round(y, 4), ow, oh)
             low = max(low, y + oh)
         return low
-    low = max(fy + fh, stack(left, PAGE_M), stack(right, fx + fw + rgap))
+    low = max(fy + fh + room(fid, "bottom"), stack(left, PAGE_M), stack(right, fx + fw + rgap))
     shift = max(0.0, PAGE_M - min(v[1] for v in top.values()))
     top = {k: (x, round(y + shift, 4), w, h) for k, (x, y, w, h) in top.items()}
-    W = up(max(fx + fw + ((rgap + ow) if right else 0.0) + PAGE_M, LEGEND_W + 2 * PAGE_M))
+    W = up(max(fx + fw + ((rgap + ow) if right else room(fid, "right")) + PAGE_M, LEGEND_W + 2 * PAGE_M))
     H = up(low + shift + 0.3 + LEGEND_H + PAGE_M)
     lay = _finish(top, W, H)
     lay.cells = cells
     lay.row_h = row_h
+    lay.bounds = {x.id: [round(lay.rect[x.id][1] + lay.rect[x.id][3], 4)] for x in sp.boundaries}
     return lay
 
 

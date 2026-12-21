@@ -570,6 +570,11 @@ class Backend:
     def op_set_page_size(self, op):
         self.doc.page(int(op["page"])).set_size(op["width"], op["height"])
 
+    def op_set_page_cells(self, op):
+        sheet = self.doc.page(int(op["page"])).sheet
+        for k, v in op["cells"].items():
+            set_cell(sheet, k, v)
+
     # ------------------------------------------------------------------ finishing
     def finish(self) -> Doc:
         """Settle what Visio's engines settle after the ops (container membership / growth, wave registries)."""

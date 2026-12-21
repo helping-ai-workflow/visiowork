@@ -1,0 +1,151 @@
+{
+ "blocks": [
+  {
+   "id": "u0",
+   "name": "part_0_xxxxxx",
+   "role": "datapath"
+  },
+  {
+   "id": "u1",
+   "name": "part_1_xxxxxx",
+   "role": "control"
+  },
+  {
+   "id": "u2",
+   "name": "part_2_xxxxxxxxxxxx",
+   "role": "control"
+  },
+  {
+   "gated": "OPT_EN=1",
+   "id": "u3",
+   "name": "part_3_xxxxxxxxxxxxxxxx",
+   "role": "safety",
+   "shared": true
+  }
+ ],
+ "edges": [
+  {
+   "bus": true,
+   "from": "e2",
+   "label": "w0_xxxxxxxxx",
+   "to": "u0"
+  },
+  {
+   "from": "u0",
+   "kind": "control",
+   "label": "w1_xxxxxxxxxx",
+   "to": "u1"
+  },
+  {
+   "from": "u1",
+   "kind": "control",
+   "label": "w2_xxxxxxxxxx",
+   "to": "u2"
+  },
+  {
+   "from": "u2",
+   "kind": "control",
+   "label": "w3_xxxxxxxxxx",
+   "to": "u1"
+  },
+  {
+   "from": "u2",
+   "kind": "control",
+   "label": "w4_xxxxxxxxxx",
+   "to": "e3"
+  },
+  {
+   "from": "u1",
+   "kind": "control",
+   "label": "w5_xxxxxxxxxxxxx",
+   "to": "u3"
+  },
+  {
+   "from": "u2",
+   "kind": "control",
+   "label": "w6_xxxxxxxxxxxxxxxx",
+   "to": "u3"
+  },
+  {
+   "from": "e0",
+   "kind": "control",
+   "label": "w7_xxxxxxxxxxxxxx",
+   "to": "frame"
+  },
+  {
+   "from": "e1",
+   "kind": "control",
+   "label": "w8_xxxxxx",
+   "to": "frame"
+  },
+  {
+   "from": "e1",
+   "kind": "control",
+   "label": "w9_xxxxxxxxx",
+   "to": "frame"
+  },
+  {
+   "from": "frame",
+   "kind": "control",
+   "label": "w10_xxxxxxxxxx",
+   "to": "e4"
+  },
+  {
+   "from": "frame",
+   "kind": "control",
+   "label": "w11_xxxxxxxxxxxxx",
+   "to": "e5"
+  }
+ ],
+ "kind": "small",
+ "outside": [
+  {
+   "id": "e0",
+   "name": "ext 0 x",
+   "role": "service",
+   "side": "topleft"
+  },
+  {
+   "id": "e1",
+   "name": "ext 1 xxxx",
+   "role": "service",
+   "side": "topleft"
+  },
+  {
+   "id": "e2",
+   "name": "ext 2 xxxx",
+   "role": "neighbour",
+   "side": "upstream"
+  },
+  {
+   "id": "e3",
+   "name": "ext 3 xxxxxxxxxxx",
+   "role": "neighbour",
+   "side": "downstream"
+  },
+  {
+   "id": "e4",
+   "name": "ext 4 xxxx",
+   "role": "service",
+   "side": "service"
+  },
+  {
+   "id": "e5",
+   "name": "ext 5",
+   "role": "service",
+   "side": "service"
+  }
+ ],
+ "show_id": "blocks",
+ "style": {
+  "arrow": 4,
+  "bus_weight": 1.5,
+  "edge_weight": 1,
+  "font_size": 12,
+  "label_size": 9,
+  "line_color": "#000000",
+  "line_weight": 1.5,
+  "rounding": 0.1575
+ },
+ "title": "page"
+}

@@ -24,12 +24,19 @@ def _c(v: float) -> int:
 
 
 class Router:
-    def __init__(self, page: tuple, blocks: dict, texts=()) -> None:
-        """page (W, H); blocks id -> (x, y, w, h); texts: rects better not crossed."""
+    def __init__(self, page: tuple, blocks: dict, texts=(), solid=(), walls=(), loose=()) -> None:
+        """page (W, H); blocks id -> (x, y, w, h); texts: rects better not crossed; solid: rects never entered that are no box of an
+        edge (a port's symbol, stub and text), a wire keeps 0.1 in off them; walls: vertical lines (x, y0, y1) no wire runs along
+        (a boundary: crossed at right angles only); loose: ids of boxes whose given port may be reached sideways (a port's plug on a
+        container edge: the room behind the edge can be too narrow to arrive head-on). Such a plug is no obstacle of its own
+        (it lies in its port's solid): grown like a block it would push a wire that passes the edge beside it off its track."""
+        self.loose = set(loose)
         self.W, self.H = _c(page[0]) + 1, _c(page[1]) + 1
         self.blocks = {k: (_c(x), _c(y), _c(x + w), _c(y + h)) for k, (x, y, w, h) in blocks.items()}
         self.hard = bytearray(self.W * self.H)
-        for x0, y0, x1, y1 in self.blocks.values():
+        for k, (x0, y0, x1, y1) in self.blocks.items():
+            if k in self.loose:
+                continue
             for y in range(max(0, y0 - CLEAR + 1), min(self.H, y1 + CLEAR)):
                 a, b = max(0, x0 - CLEAR + 1), min(self.W, x1 + CLEAR)
                 self.hard[y * self.W + a:y * self.W + b] = b"\x01" * (b - a)
@@ -39,6 +46,16 @@ class Router:
                 a, b = max(0, _c(x)), min(self.W, _c(x + w) + 1)
                 self.soft[yy * self.W + a:yy * self.W + b] = b"\x01" * (b - a)
         self.used = (bytearray(self.W * self.H), bytearray(self.W * self.H))      # horizontal, vertical wire cells
+        for x, y, w, h in solid:
+            for yy in range(max(0, _c(y) - 1), min(self.H, _c(y + h) + 2)):
+                a, b = max(0, _c(x) - 1), min(self.W, _c(x + w) + 2)
+                if b > a:
+                    self.hard[yy * self.W + a:yy * self.W + b] = b"\x01" * (b - a)
+        self.wall = bytearray(self.W * self.H) if walls else None                  # no vertical step into these cells
+        for x, y0, y1 in walls:
+            for yy in range(max(0, _c(min(y0, y1))), min(self.H, _c(max(y0, y1)) + 1)):
+                for xx in range(max(0, _c(x) - 2), min(self.W, _c(x) + 3)):
+                    self.wall[yy * self.W + xx] = 1
 
     def _ports(self, rect, flow_dx: int, data: bool, out: bool) -> list:
         """(cell x, cell y, direction index of travel, cost, perimeter point) for every way out of (out) / into a block."""
@@ -74,15 +91,31 @@ class Router:
             return []
         return [(cx, cy, s if out else (s + 2) % 4, 0, (px, py))]
 
-    def route(self, src: str, dst: str, data: bool = True, a_port=None, z_port=None) -> list:
+    def route(self, src: str, dst: str, data: bool = True, a_port=None, z_port=None, a_side=None, z_side=None, avoid=(),
+              max_len: float = 0.0) -> list:
         """Page points src -> dst, or [] when no path exists. `a_port` / `z_port`: the end is given (perimeter cell x, y, side index
-        into DIRS = the side's outward direction) instead of chosen along the way."""
+        into DIRS = the side's outward direction) instead of chosen along the way. For an end that is chosen: `a_side` / `z_side`
+        (index into DIRS) keeps it on that side of its box; `avoid` [(cell x, cell y)]: other wires' ends, from which it keeps
+        two cells (0.1 in) along its side. `max_len` (inches): no route longer than this (the search drops a way as soon as it
+        cannot end within it; among the ways it keeps to a cell only the cheapest is followed, so a way within the length
+        can be missed where a cheaper, longer one reaches the same cell first)."""
         a, z = self.blocks[src], self.blocks[dst]
         acx, zcx = (a[0] + a[2]) / 2, (z[0] + z[2]) / 2
         flow = 0 if (a[0] < z[2] and z[0] < a[2]) else (1 if zcx > acx else -1)       # overlapping in x: a vertical hop
         starts = self._port(a_port, True) if a_port else self._ports(a, flow, data, True)
         goals: dict = {}
-        for cx, cy, d, cost, p in (self._port(z_port, False) if z_port else self._ports(z, flow, data, False)):
+        ends = self._port(z_port, False) if z_port else self._ports(z, flow, data, False)
+
+        def free(t) -> bool:
+            px, py = t[4]
+            return not any((px == qx and abs(py - qy) < 2) or (py == qy and abs(px - qx) < 2) for qx, qy in avoid)
+        if not a_port:
+            starts = [t for t in starts if (a_side is None or t[2] == a_side) and free(t)]
+        if not z_port:
+            ends = [t for t in ends if (z_side is None or (t[2] + 2) % 4 == z_side) and free(t)]
+        if z_port and dst in self.loose:
+            ends = [(cx, cy, dd, cost, p) for cx, cy, d, cost, p in ends for dd in (d, (d + 1) % 4, (d + 3) % 4)]
+        for cx, cy, d, cost, p in ends:
             k = (cy * self.W + cx) * 4 + d
             if k not in goals or cost < goals[k][0]:
                 goals[k] = (cost, p)
@@ -93,12 +126,16 @@ class Router:
         def h(x, y):
             return max(gx0 - x, 0, x - gx1) + max(gy0 - y, 0, y - gy1)
         W, hard, soft, (uh, uv) = self.W, self.hard, self.soft, self.used
+        wall = self.wall
         best, prev, heap = {}, {}, []
+        room = int(max_len / STEP + 1e-6) - 2 * CLEAR if max_len else 0       # cells between the two stubs
+        steps: dict = {}
         for cx, cy, d, cost, p in starts:
             k = (cy * W + cx) * 4 + d
             if cost < best.get(k, 1e18):
                 best[k] = cost
                 prev[k] = ("start", p)
+                steps[k] = 0
                 heapq.heappush(heap, (cost + h(cx, cy), cost, k))
         end = None
         while heap:
@@ -125,6 +162,10 @@ class Router:
                 if hard[nc]:
                     continue
                 horiz = dx != 0
+                if wall is not None and not horiz and wall[nc]:
+                    continue
+                if max_len and steps[k] + 1 + h(nx, ny) > room:
+                    continue
                 same, cross = (uh, uv) if horiz else (uv, uh)
                 c = g + 1 + (BEND if nd != d else 0)
                 if same[nc]:
@@ -141,6 +182,8 @@ class Router:
                 if c < best.get(nk, 1e18):
                     best[nk] = c
                     prev[nk] = k
+                    if max_len:
+                        steps[nk] = steps[k] + 1
                     heapq.heappush(heap, (c + h(nx, ny), c, nk))
         if end is None:
             return []
@@ -175,17 +218,60 @@ class Router:
         return [(round(x * STEP, 4), round(y * STEP, 4)) for x, y in pts]
 
 
-def route_all(page: tuple, blocks: dict, edges: list, texts=()) -> dict:
+def take(r: Router, lines) -> None:
+    """Mark the cells of drawn pieces [(a, b)] as used."""
+    for a, b in lines:
+        (ax, ay), (bx, by) = (_c(a[0]), _c(a[1])), (_c(b[0]), _c(b[1]))
+        if ay == by and 0 <= ay < r.H:
+            for x in range(max(0, min(ax, bx)), min(r.W - 1, max(ax, bx)) + 1):
+                r.used[0][ay * r.W + x] = 1
+        elif ax == bx and 0 <= ax < r.W:
+            for y in range(max(0, min(ay, by)), min(r.H - 1, max(ay, by)) + 1):
+                r.used[1][y * r.W + ax] = 1
+
+
+def fence(r: Router, rect: tuple) -> None:
+    """No wire outside rect (x, y, w, h) or on its outline: a route that is searched again stays in its container."""
+    x0, y0, x1, y1 = _c(rect[0]), _c(rect[1]), _c(rect[0] + rect[2]), _c(rect[1] + rect[3])
+    for y in range(r.H):
+        if y <= y0 or y >= y1:
+            r.hard[y * r.W:(y + 1) * r.W] = b"\x01" * r.W
+            continue
+        a, b = max(0, min(r.W, x0 + 1)), max(0, min(r.W, x1))
+        r.hard[y * r.W:y * r.W + a] = b"\x01" * a
+        r.hard[y * r.W + b:(y + 1) * r.W] = b"\x01" * (r.W - b)
+
+
+def harden(r: Router, boxes) -> None:
+    """No wire through the inside of these boxes (x0, y0, x1, y1): texts a route that is searched again must not cross."""
+    for x0, y0, x1, y1 in boxes:
+        xs = [x for x in range(max(0, _c(x0) - 1), min(r.W, _c(x1) + 2)) if x0 + 0.005 < x * STEP < x1 - 0.005]
+        for y in range(max(0, _c(y0) - 1), min(r.H, _c(y1) + 2)):
+            if y0 + 0.005 < y * STEP < y1 - 0.005:
+                for x in xs:
+                    r.hard[y * r.W + x] = 1
+
+
+def route_all(page: tuple, blocks: dict, edges: list, texts=(), solid=(), walls=(), lines=(), held=None, loose=()) -> dict:
     """edges: [(key, src id, dst id, is data)] -> {key: [page points]} (a key is missing when no path was found).
-    Data edges first, short before long, so the data paths get the straight tracks."""
-    r = Router(page, blocks, texts)
+    Data edges first, short before long, so the data paths get the straight tracks.
+    `held`: {(key, box id): (side N|E|S|W, x, y)} an end that is given (a port's plug on its edge); `lines`: pieces drawn already."""
+    r = Router(page, blocks, texts, solid, walls, loose)
+    take(r, lines)
+    held = held or {}
+
+    def port(e, bid):
+        if (e[0], bid) not in held:
+            return None
+        side, x, y = held[(e[0], bid)]
+        return (_c(x), _c(y), "ENWS".index(side))
 
     def length(e):
         a, z = blocks[e[1]], blocks[e[2]]
         return abs(a[0] + a[2] / 2 - z[0] - z[2] / 2) + abs(a[1] + a[3] / 2 - z[1] - z[3] / 2)
     out = {}
     for e in sorted(edges, key=lambda e: (not e[3], length(e))):
-        pts = r.route(e[1], e[2], e[3])
+        pts = r.route(e[1], e[2], e[3], port(e, e[1]), port(e, e[2]))
         if pts:
             out[e[0]] = pts
     return out
@@ -239,17 +325,27 @@ def _head_spots(pts: list, w: float, h: float):
                 yield cx, cy
 
 
-def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=()) -> tuple:
+def _wire_hits(r, wires, close=()) -> int:
+    """Pieces of `wires` that enter rect r, plus pieces of `close` that come within 0.05 in of it sideways (the text block's margin)."""
+    pad = (r[0] - 0.05, r[1], r[2] + 0.1, r[3])
+    return sum(1 for a, b in wires if _seg_hits(a, b, r)) + sum(1 for a, b in close if _seg_hits(a, b, pad))
+
+
+def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=(), close=(), strict=False) -> tuple:
     """Centre of a w x h label beside the route: above / below a horizontal piece, right / left of a vertical one.
     Never on a block or a page text (`blocks`: every rect a label must keep off) or on a label placed before (`taken`) while the
     route has a spot clear of them; among those, a spot no edge crosses (`wires`: every route's pieces), else the fewest.
     A route up to LONG: on its longest piece. A longer one: at the sink end, the whole label within HEAD of the arrow head, so a
     reader at the block sees what arrives there (one label per wire: a connector has one text, and that text is its BkLabel); where
-    the head has no clear spot, the nearest clear one further back."""
+    the head has no clear spot, the nearest clear one further back.
+    `strict` (a page with ports / boundaries): a wire under the label counts like a block under it, so a label is never laid on
+    one wire (its antiparallel partner's) to keep off another; `close`: wires kept off the label's whole text block (a port's wire)."""
     solid = list(blocks)
 
     def clashes(r) -> tuple:
         n = sum(1 for b in solid + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
+        if strict:
+            return (n + _wire_hits(r, wires, close), 0)
         return (n, sum(1 for a, b in wires if _seg_hits(a, b, r)))
     best = None
 
@@ -291,10 +387,55 @@ def label_spot(pts: list, w: float, h: float, blocks: list, taken: list, wires=(
         mx, my = (ax + bx) / 2, (ay + by) / 2
         for cx, cy in (((mx, my + h / 2 + LABEL_OFF), (mx, my - h / 2 - LABEL_OFF)) if abs(ay - by) < 1e-9 else ((mx + w / 2 + 0.05, my), (mx - w / 2 - 0.05, my))):
             judge(cx, cy)
+    if sum(best[0]):
+        # No spot right beside the route is clear of everything (a short vertical hop with its antiparallel partner 0.1 in beside
+        # it and a busy block under it: left of the pair runs another wire, right of its own wire runs the partner). Beside a
+        # vertical piece the label may stand a little further out, beyond the wire next to its own (still within FAR of its own
+        # wire), so the two labels of such a pair stand one above the other on the free side, clear of both wires.
+        def lies_on(r) -> int:
+            return (sum(1 for b in solid + taken if r[0] < b[0] + b[2] and b[0] < r[0] + r[2] and r[1] < b[1] + b[3] and b[1] < r[1] + r[3])
+                    + (_wire_hits(r, wires, close) if strict else sum(1 for a, b in wires if _seg_hits(a, b, r))))
+        now = lies_on(best[3])
+        for cx, cy in _far_spots(pts, w, h, list(wires) + list(close)):
+            r = (cx - w / 2, cy - h / 2, w, h)
+            n = lies_on(r)
+            if n < now:
+                now, best = n, ((n, 0), cx, cy, r)
+                if not n:
+                    break
+        if best[0] == (0, 0) and best[3] is not None and abs(best[1] - pts[0][0]) > w / 2 + 0.05 + 1e-6:
+            taken.append((best[3][0], best[3][1] - FAR_GAP, best[3][2], best[3][3] + 2 * FAR_GAP))
+            return (round(best[1], 4), round(best[2], 4))
     return done()
 
 
-def _all_spots(pts: list, w: float, h: float):
+FAR = 0.5            # a label beside a vertical hop: at most this far from its own wire (beyond the wire next to it: a pair's
+                     # wires stand up to 0.3 in apart, the text block starts 0.05 in beyond the partner's)
+FAR_GAP = 0.05       # kept free above / under a label placed out there: its partner's label stands at another height
+
+
+def _far_spots(pts: list, w: float, h: float, wires=()):
+    """Label centres beside a route that is one straight vertical piece, further out than `_spots` puts them: 0.1 .. FAR from the
+    wire, right then left, the nearest first; along the piece from its middle outwards. Only spots whose whole text block (0.05 in
+    wider on each side than the text) is clear of every wire: out there the label stands beside other wires than its own."""
+    if len(pts) != 2:                 # one straight vertical hop only: a longer route has other pieces to carry its label
+        return
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        if abs(ax - bx) > 1e-9 or abs(ay - by) < h:
+            continue
+        lo, hi = min(ay, by) + h / 2 + 0.03, max(ay, by) - h / 2 - 0.03
+        if hi < lo:
+            lo = hi = (ay + by) / 2
+        # the ends of the hop first: the partner's label, which stands right beside its own wire, takes the middle or the other end
+        ys = list(dict.fromkeys(round(lo + (hi - lo) * f, 4) for f in (0.0, 1.0, 0.5, 0.25, 0.75)))
+        for k in range(2, int(round(FAR / 0.05)) + 1):
+            for cy in ys:
+                for cx in (ax + w / 2 + 0.05 * k, ax - w / 2 - 0.05 * k):
+                    if not any(_seg_hits(p, q, (cx - w / 2 - 0.05, cy - h / 2, w + 0.1, h)) for p, q in wires if (p, q) != (pts[0], pts[1])):
+                        yield cx, cy
+
+
+def _all_spots(pts: list, w: float, h: float, wires=()):
     """Every label centre beside a route: each piece's middle, then every 0.1 in along each piece."""
     for (ax, ay), (bx, by) in zip(pts, pts[1:]):
         mx, my = (ax + bx) / 2, (ay + by) / 2
@@ -306,14 +447,19 @@ def _all_spots(pts: list, w: float, h: float):
             yield mx - w / 2 - 0.05, my
     for seg in zip(pts, pts[1:]):
         yield from _spots(seg, w, h)
+    yield from _far_spots(pts, w, h, wires)
 
 
-def place_labels(items: list, blocks: list, wires=()) -> list:
+def place_labels(items: list, blocks: list, wires=(), close=(), strict=False) -> list:
     """Label centres for [(route points, label width, height)], in that order: each by `label_spot` with the ones before it in
     place; then every two labels that still overlap are placed again TOGETHER (two short edges side by side each want the same
     spot: one goes left of the pair, one right, or they are staggered along their wires), each still beside its own wire."""
     taken: list = []
-    at = [label_spot(pts, w, h, blocks, taken, wires) for pts, w, h in items]
+    own = [set(zip(pts, pts[1:])) for pts, _, _ in items]
+
+    def others(i):                                   # strict: every wire but the label's own
+        return [seg for seg in wires if seg not in own[i]] if strict else wires
+    at = [label_spot(pts, w, h, blocks, taken, others(i), close, strict) for i, (pts, w, h) in enumerate(items)]
 
     def rect(i, c):
         return (c[0] - items[i][1] / 2, c[1] - items[i][2] / 2, items[i][1], items[i][2])
@@ -328,10 +474,12 @@ def place_labels(items: list, blocks: list, wires=()) -> list:
 
             def cost(k, c):
                 r = rect(k, c)
+                if strict:
+                    return (sum(1 for b in rest if over(r, b)) + _wire_hits(r, others(k), close), 0, abs(c[0] - at[k][0]) + abs(c[1] - at[k][1]))
                 return (sum(1 for b in rest if over(r, b)), sum(1 for p, q in wires if _seg_hits(p, q, r)),
                         abs(c[0] - at[k][0]) + abs(c[1] - at[k][1]))
-            ci = sorted(((cost(i, c), c) for c in _all_spots(*items[i])), key=lambda t: t[0])[:40]
-            cj = sorted(((cost(j, c), c) for c in _all_spots(*items[j])), key=lambda t: t[0])[:40]
+            ci = sorted(((cost(i, c), c) for c in _all_spots(*items[i], list(wires) + list(close))), key=lambda t: t[0])[:40]
+            cj = sorted(((cost(j, c), c) for c in _all_spots(*items[j], list(wires) + list(close))), key=lambda t: t[0])[:40]
             best = None
             for (hi, wi, di), a in ci:
                 for (hj, wj, dj), b in cj:
