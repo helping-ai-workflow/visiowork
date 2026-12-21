@@ -422,6 +422,7 @@ def _seg_hits(p0, p1, box, eps=0.02) -> bool:
 
 def d004(doc, src) -> list:
     from visiowork import preview as pv
+    from visiowork.block import judge as J             # the predicates `block build` judges a re-routed wire with
     from visiowork.wave import struct as st
     out = []
     for p in doc.pages:
@@ -443,20 +444,20 @@ def d004(doc, src) -> list:
                     out.append(_v(f"text {a['s']!r} overlaps text {b['s']!r} near ({ba[0]:.2f}, {ba[1]:.2f})", [], p.index))
             if a.get("tag") in ("txt_inst", "txt_textbox") and any(_hit(ba, pb, 0.02) for pb in parts):
                 out.append(_v(f"text {a['s']!r} sits on a part body near ({ba[0]:.2f}, {ba[1]:.2f})", [], p.index))
-        def inside(q, b, m=0.05):
-            return b[0] - m <= q[0] <= b[2] + m and b[1] - m <= q[1] <= b[3] + m
-
+        judged = [(t, bt) for t, bt in boxes if t.get("tag") in ("txt_inst", "txt_textbox", "txt_region", "txt_module")]
         for w in wires:
             pts = w["pts"]
+            # the pieces that run through each text (none for the text the wire's own end stands in: a block glued at its
+            # centre, where its label is)
+            cut = [(t, bt, J.through_text(pts, bt)) for t, bt in judged]
+            cut = [c for c in cut if c[2]]
             for q0, q1 in zip(pts, pts[1:]):
                 for pb in parts:
                     if _seg_hits(q0, q1, pb):
                         out.append(_v(f"a wire runs through a part body at ({q0[0]:.2f}, {q0[1]:.2f})-({q1[0]:.2f}, {q1[1]:.2f})",
                                       [], p.index))
-                for t, bt in boxes:
-                    if inside(pts[0], bt) or inside(pts[-1], bt):
-                        continue            # the wire's own end (a block glued at its centre, where its label is)
-                    if t.get("tag") in ("txt_inst", "txt_textbox", "txt_region", "txt_module") and _seg_hits(q0, q1, bt, 0.005):
+                for t, bt, pieces in cut:
+                    if (q0, q1) in pieces:
                         v = _v(f"a wire runs through text {t['s']!r} at ({q0[0]:.2f}, {q0[1]:.2f})-({q1[0]:.2f}, {q1[1]:.2f})",
                                [], p.index)
                         v.severity = "warn"
@@ -1495,11 +1496,12 @@ def d011(doc, src=None) -> list:
     return out
 
 
-LABEL_GAP = 0.1          # D011: inches between two labels side by side in one row
+LABEL_GAP = 0.1          # D011: inches between two labels side by side in one row (block.judge.LABEL_GAP is the same number)
 
 
 def _d011_labels(doc, p, src) -> list:
     from visiowork import preview as pv
+    from visiowork.block import judge as J             # the predicates `block build` judges a re-routed wire with
     out = []
     try:
         sc = pv.shared_scene(src, p.index)
@@ -1542,7 +1544,7 @@ def _d011_labels(doc, p, src) -> list:
         if t["tag"] != "txt_edge" or not blocks:
             continue
         for bid, bb in blocks:
-            if _hit(t["box"], bb, 0.02):
+            if J.label_on_block(t["box"], bb):
                 ids = [x for x in (t.get("sid"), bid) if x is not None]
                 out.append(_v(f"edge label {t.get('label') or t['s']!r} lies on block {p.shapes[bid].data.get('BkId', bid)}: "
                               "a label sits beside its wire, clear of every block", ids, p.index))
@@ -1552,13 +1554,10 @@ def _d011_labels(doc, p, src) -> list:
     for t in labels:
         if t["tag"] != "txt_edge" or not blocks:
             continue
-        bx = t["box"]
-        text = (bx[0] + 0.05, bx[1] + 0.02, bx[2] - 0.05, bx[3] - 0.02)          # the text itself, inside its block's margins
         for w in wires:
-            if w.get("sid") == t.get("sid") or text[0] >= text[2]:
+            if w.get("sid") == t.get("sid"):
                 continue
-            if any(min(a[0], b[0]) < text[2] and max(a[0], b[0]) > text[0] and min(a[1], b[1]) < text[3] and max(a[1], b[1]) > text[1]
-                   for a, b in zip(w["pts"], w["pts"][1:])):
+            if J.label_under(t["box"], w["pts"]):          # the text itself, inside its block's margins
                 whose = f"port {w['port']} ({w['edge']})" if w.get("port") else f"edge {w['edge']!r}"
                 v = _v(f"edge label {t.get('label') or t['s']!r} lies under the wire of {whose}: a label stands clear of every wire",
                        [x for x in (t.get("sid"), w.get("sid")) if x is not None], p.index)
@@ -1570,11 +1569,12 @@ def _d011_labels(doc, p, src) -> list:
             na, nb = a.get("label") or a["s"], b.get("label") or b["s"]
             ids = [x for x in (a.get("sid"), b.get("sid")) if x is not None]
             A, B = a["box"], b["box"]
-            if _hit(A, B):
+            clash = J.labels_clash(A, B)
+            if clash == "overlap":
                 v = _v(f"labels {na!r} and {nb!r} overlap", ids, p.index)
                 v.severity = "warn"
                 out.append(v)
-            elif A[1] < B[3] - 0.01 and B[1] < A[3] - 0.01 and max(B[0] - A[2], A[0] - B[2]) < LABEL_GAP - 0.02:
+            elif clash == "close":
                 v = _v(f"labels {na!r} and {nb!r} are too close in one row ({max(B[0] - A[2], A[0] - B[2]):.2f} in apart): they read as "
                        f"one text; keep {LABEL_GAP:g} in", ids, p.index)
                 v.severity = "warn"

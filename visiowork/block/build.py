@@ -40,6 +40,7 @@ ARROW = 13                      # Visio EndArrow 13: filled triangle at the sink
 LAYERS = ("data", "control", "review")
 VISIBLE = {"small": ("data", "control"), "large": ("data",)}     # R16
 FONT = "8 pt"
+GIVE_WAY = True                 # False: no wire is routed again round a label (the page as it is without that step; tests, sweeps)
 
 
 class Look:
@@ -680,7 +681,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         at = R.place_labels(items, obstacles, edge_wires, close=segs(only_fixed=True), strict=True)
         rects = [(at[n][0] - (w + 0.1) / 2, at[n][1] - h / 2, w + 0.1, h) for n, (_, w, h) in enumerate(items)]      # the whole text blocks
         for p in to_ports:
-            if under(b.port_wire[p.id], rects):
+            if GIVE_WAY and under(b.port_wire[p.id], rects):
                 again = _reroute_port(b, sp, p, rects, edge_wires + segs(skip=p.id))
                 if again and not under(again, rects):
                     b.port_wire[p.id] = again
@@ -714,7 +715,7 @@ def _edges(b: _B, sp: BlockSpec) -> set:
         """Fewer labels under a wire, and not one more on a block or on another label: never a warning traded for an error."""
         return new[0] <= old[0] and new[1] <= old[1] and new[2] <= old[2] and new[3] < old[3]
     at, wires = place(routes)
-    for _ in range(3):
+    for _ in range(3 if GIVE_WAY else 0):
         # An edge whose wire still runs through another edge's label (no spot beside that label's own wire is clear) gives way:
         # it is routed again between its two points, round every label but its own, and the labels are placed anew. Kept only
         # when fewer labels lie under a wire afterwards and none more on a block or on another label (`better`).

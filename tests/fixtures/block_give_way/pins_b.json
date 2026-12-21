@@ -1,0 +1,274 @@
+{
+ "blocks": [
+  {
+   "cell": [
+    0,
+    1
+   ],
+   "id": "b0",
+   "lane": "l0",
+   "name": "pulse_a",
+   "parent": "k0",
+   "role": "safety"
+  },
+  {
+   "cell": [
+    1,
+    0
+   ],
+   "id": "b1",
+   "lane": "l0",
+   "name": "pipe_core",
+   "parent": "k0",
+   "role": "safety"
+  },
+  {
+   "cell": [
+    1,
+    1
+   ],
+   "id": "b2",
+   "lane": "l0",
+   "name": "line_io",
+   "parent": "k0",
+   "role": "safety"
+  },
+  {
+   "cell": [
+    0,
+    0
+   ],
+   "id": "b3",
+   "lane": "l0",
+   "name": "xfer_a",
+   "parent": "k1",
+   "role": "safety"
+  },
+  {
+   "cell": [
+    0,
+    0
+   ],
+   "id": "b4",
+   "lane": "l1",
+   "name": "regs_core",
+   "parent": "k1",
+   "role": "datapath"
+  },
+  {
+   "cell": [
+    1,
+    0
+   ],
+   "id": "b5",
+   "lane": "l1",
+   "name": "regs_core",
+   "parent": "k1",
+   "role": "datapath"
+  },
+  {
+   "cell": [
+    1,
+    2
+   ],
+   "id": "b6",
+   "lane": "l1",
+   "name": "check_unit",
+   "parent": "k1",
+   "role": "control"
+  }
+ ],
+ "containers": [
+  {
+   "cell": [
+    0,
+    0
+   ],
+   "id": "k0",
+   "name": "xfer_a"
+  },
+  {
+   "cell": [
+    0,
+    1
+   ],
+   "id": "k1",
+   "name": "xfer_b"
+  }
+ ],
+ "edges": [
+  {
+   "bus": true,
+   "from": "b1",
+   "label": "fault",
+   "to": "b2"
+  },
+  {
+   "bus": true,
+   "from": "b5",
+   "label": "tick",
+   "to": "b6"
+  },
+  {
+   "from": "b4",
+   "kind": "control",
+   "label": "hold_req",
+   "to": "b2"
+  },
+  {
+   "from": "b2",
+   "kind": "control",
+   "label": "en",
+   "to": "b4"
+  },
+  {
+   "from": "b6",
+   "kind": "control",
+   "label": "path_is_idle",
+   "to": "b2"
+  },
+  {
+   "from": "b2",
+   "kind": "control",
+   "label": "path_is_idle",
+   "to": "b6"
+  },
+  {
+   "from": "b4",
+   "kind": "control",
+   "label": "st",
+   "to": "b3"
+  },
+  {
+   "from": "b3",
+   "kind": "control",
+   "label": "done_ack",
+   "to": "b1"
+  },
+  {
+   "from": "b1",
+   "kind": "control",
+   "label": "done_ack",
+   "to": "b3"
+  },
+  {
+   "from": "b3",
+   "kind": "control",
+   "label": "cfg",
+   "to": "b2"
+  },
+  {
+   "from": "b2",
+   "kind": "control",
+   "label": "fault",
+   "to": "b3"
+  },
+  {
+   "from": "b2",
+   "kind": "control",
+   "label": "fault",
+   "to": "b1"
+  },
+  {
+   "from": "b5",
+   "kind": "control",
+   "label": "done_ack",
+   "to": "b0"
+  },
+  {
+   "from": "b6",
+   "kind": "control",
+   "label": "hold_req",
+   "to": "b1"
+  },
+  {
+   "from": "b1",
+   "kind": "control",
+   "label": "en",
+   "to": "b6"
+  },
+  {
+   "from": "b6",
+   "kind": "control",
+   "label": "hold_req",
+   "to": "b4"
+  }
+ ],
+ "kind": "large",
+ "lanes": [
+  {
+   "id": "l0"
+  },
+  {
+   "id": "l1"
+  }
+ ],
+ "layout": "lanes",
+ "ports": [
+  {
+   "at": "k0",
+   "bus": false,
+   "dir": "inout",
+   "id": "p0",
+   "name": "hold_req",
+   "side": "bottom",
+   "to": "b1"
+  },
+  {
+   "at": "k1",
+   "bus": true,
+   "dir": "out",
+   "id": "p1",
+   "name": "done_ack",
+   "side": "top",
+   "to": "b5"
+  },
+  {
+   "at": "b1",
+   "dir": "in",
+   "id": "p2",
+   "kind": "control",
+   "name": "req",
+   "side": "left"
+  },
+  {
+   "at": "k1",
+   "dir": "out",
+   "id": "p3",
+   "kind": "control",
+   "name": "path_is_idle",
+   "side": "top",
+   "to": "b6"
+  },
+  {
+   "at": "k1",
+   "dir": "in",
+   "id": "p4",
+   "kind": "control",
+   "name": "hold_req",
+   "side": "right",
+   "to": "b3"
+  },
+  {
+   "at": "k0",
+   "dir": "in",
+   "id": "p5",
+   "kind": "control",
+   "name": "cfg",
+   "side": "top",
+   "to": "b2"
+  },
+  {
+   "at": "k1",
+   "bus": true,
+   "dir": "in",
+   "id": "p6",
+   "name": "en",
+   "side": "left",
+   "to": "b4"
+  }
+ ],
+ "show_control": true,
+ "show_id": false,
+ "title": "chip_top"
+}
