@@ -4,8 +4,8 @@
 LibreOffice (libvisio) reads the stored XML only: the cached values, the geometry rows, the masters behind the relationship ids. It
 evaluates no formula. What it draws is therefore what the file says without Visio, which is the point; it is NOT what Visio shows:
 
-* a dynamic connector Visio has not routed yet (a block page whose routing is left to Visio) has no geometry of its own, so the
-  master's placeholder bend is drawn where the master had it;
+* a dynamic connector whose routing is left to Visio (a grid block page, a schematic) is drawn along the path the generator stored, which
+  Visio may route differently (in a file made by 0.11.0 or earlier a grid page's connectors lie in the page corner);
 * no line jumps, no theme effects, its own text metrics and line breaks, and the fonts of the machine it runs on (a CJK glyph needs a
   CJK font installed there).
 

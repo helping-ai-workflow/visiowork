@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.11.1] - 2026-12-23
+
+A file visiowork writes without Visio carries the values it evaluated itself. Visio recalculates them on open; every other reader (draw.io's import, LibreOffice, converters) shows what is stored. These were stored wrong.
+
+### Fixed
+- **A text field's row is keyed by index** (`<Row IX="0">`), as Visio writes it. It was written `<Row N="0">`, so a reader that looks a field up by IX showed the master's text (every schematic port read "port"). The same for a Module's unnamed connection points (`<Row N="Row_1">` is now `<Row IX="0">`). A local row is now created with the key its master row has. Documents made by 0.11.0 and earlier still read, check and take new pages.
+- **Text colour and visibility are stored.** The evaluated value of a `Character` / `Paragraph` cell a shape inherits from its master was dropped. So a waveform's data labels ("A0", "D0") kept the master's `ColorTrans` 1 (fully transparent), and port, flip-flop and synchroniser names and module titles were black instead of their domain colour.
+- **A Module's title is stored inside its frame.** Its position depends on the module's heading style, which asks for a theme value (`THEMEPROP`, `ISTHEMED`); that made every cell after it keep the master's value (a 2.95 in wide title on a 10 in wide module: outside on the left). A formula only Visio can compute now stands for its stored value, and what depends on it is evaluated. `BOUND` is evaluated too.
+- **Connectors of a grid block page are stored between their boxes.** `BeginX` .. `EndY` were 0 (the walking glue is Visio's to compute), so all lines lay in the page corner. They are now stored on the outlines of the two boxes with an orthogonal path, and `Width`, `Height`, `Pin`, `Geometry` and the label follow. Two boxes level with each other get the line Visio picks; others a path with one or two bends that keeps off blocks, CDC tags and other connectors where it can, not necessarily Visio's. The walking-glue formulas are unchanged and nothing fixes the route: Visio still routes these connectors.
+- A waveform lane's name backdrop is stored filled, as in Visio (`PAR()` ignored where the shape stands).
+- `pyproject.toml` said version 0.6.12; it carries the release now and a test compares it.
+
+### Known limits
+- Still different from what Visio stores, for a reader that does not recalculate: the exact bends of a connector Visio routes itself, and the exact height of a text block (`TEXTHEIGHT` is not evaluated); `RGB()` is rounded where Visio truncates (one level of 255 in a span's outline); an arrow `~>` gets a head at its end only, where Visio also draws one at its start.
+- Not run in Visio.
+
+### Migration
+- A file made earlier is repaired by building it again.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added
