@@ -180,6 +180,49 @@ def test_a_file_without_a_stored_route_reads_as_it_did(tmp_path):
     assert s.verts == [] and s.walk is None and findings(old) == {"B014": "info"}
 
 
+# ---- a straight hop is where Visio puts it too: D004 judges it, and nothing else does
+TITLE = "inner_module_with_a_long_name"
+
+
+def stacked(tmp_path, a, z, title=TITLE):
+    """Two containers above each other, the lower one with a long title; one edge a -> z from the upper to the lower."""
+    y, doc = tmp_path / "s.yaml", tmp_path / "s.vsdx"
+    y.write_text("kind: large\nlayout: grid\ntitle: chip_top\ncontainers:\n"
+                 f"  - {{id: g0, name: outer_unit, cell: [0, 0]}}\n  - {{id: h0, name: {title}, cell: [1, 0]}}\nblocks:\n"
+                 + "".join(f"  - {{id: {n}, name: unit_{n}, role: datapath, parent: {g}, cell: [0, {c}]}}\n"
+                           for n, g, c in (("a", "g0", 0), ("a2", "g0", 1), ("b", "h0", 0), ("b2", "h0", 1)))
+                 + f"edges:\n  - {{from: {a}, to: {z}, label: s0, bus: true}}\n", encoding="utf-8")
+    assert cli_run("page", "add", "--doc", doc, "--name", "P", "--width", 16, "--height", 11)[0] == 0
+    rc, out = cli_run("block", "build", "--doc", doc, "--spec", y, "--page", 1)
+    assert rc == 0, out
+    return doc
+
+
+def through_title(doc, title=TITLE):
+    """(stored route, whether it runs through the long title)"""
+    [(*_, pts)] = edges_of(doc)
+    [t] = [t for t in pv.shared_scene(str(doc), 1).items if t.get("k") == "text" and t.get("s") == title]
+    return pts, any(_hits(p, q, C._text_box(t)) for p, q in zip(pts, pts[1:]))
+
+
+def test_a_straight_provisional_hop_through_a_title_is_reported(tmp_path):
+    doc = stacked(tmp_path, "a", "b")
+    pts, hit = through_title(doc)
+    assert len(pts) == 2 and hit
+    [v] = [v for v in C.check(doc).violations if v.rule == "D004"]
+    assert v.severity == "warn" and TITLE in v.message
+    assert f"({pts[0][0]:.2f}, {pts[0][1]:.2f})-({pts[1][0]:.2f}, {pts[1][1]:.2f})" in v.message       # the stored points
+    assert findings(doc) == {"D004": "warn", "B014": "info"}
+
+
+def test_a_bent_provisional_route_through_a_title_is_not_reported(tmp_path):
+    title = TITLE + "_that_reaches_the_next_column"
+    doc = stacked(tmp_path, "a2", "b", title)
+    pts, hit = through_title(doc, title)
+    assert len(pts) > 2 and hit
+    assert findings(doc) == {"B014": "info"}
+
+
 # ---- B. a block joined to itself
 def test_a_self_edge_is_a_loop_beside_its_block(tmp_path):
     doc, rc, out = build(tmp_path, [(0, 0), (0, 1)], [("b00", "b01", "s0"), ("b00", "b00", "loop")])

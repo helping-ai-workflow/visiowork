@@ -871,18 +871,21 @@ def _wire(P: _Page, sc: Scene, s, e: dict) -> None:
     a = P.cp_xy(b.to_id, b.to_cp)
     z = P.cp_xy(n.to_id, n.to_cp)
     v = [tuple(p) for p in s.verts or s.walk or []]
+    hop = False                                # a provisional route Visio will draw the same way: one straight piece between facing boxes
     if len(v) >= 2:                            # glued to a whole shape: the end stands on the outline, wherever the route put it
         a = v[0] if not b.to_cp and _on_outline(v[0], P.pg.shapes[b.to_id].bbox()) else a
         z = v[-1] if not n.to_cp and _on_outline(v[-1], P.pg.shapes[n.to_id].bbox()) else z
     if len(v) >= 2 and math.dist(v[0], a) < 0.05 and math.dist(v[-1], z) < 0.05:
         pts = [a] + v[1:-1] + [z]               # the stored route
-        routed = bool(s.verts)                  # False: a provisional one (Shape.walk), drawn but not judged
+        routed = bool(s.verts)                  # False: a provisional one (Shape.walk), drawn; only D004 judges it, and only a hop
+        ba, bz = P.pg.shapes[b.to_id].bbox(), P.pg.shapes[n.to_id].bbox()
+        hop = not routed and len(pts) == 2 and not _holds(ba, bz) and not _holds(bz, ba)
     else:
         pts = _route(a, z, _dir(P, b), _dir(P, n))
         routed = len(pts) == 2      # a straight run is drawn straight by Visio too; a bent one is the preview's guess
     edge = bool(_g(s, "BkEdge"))               # a block-diagram edge: its arrow head and its label where the file stores it
     pat = _num(st.get("LinePattern"), _num(P.vals(s.id).get("LinePattern"), 1))
-    sc.add(k="poly", pts=pts, stroke=col, w=w, tag="wire", label=_g(s, "Net"), routed=routed, dash=edge and pat >= 2, pattern=int(pat),
+    sc.add(k="poly", pts=pts, stroke=col, w=w, tag="wire", label=_g(s, "Net"), routed=routed, hop=hop, dash=edge and pat >= 2, pattern=int(pat),
            sid=s.id, edge=_g(s, "BkLabel") if edge else "", port=_g(s, "BkPort"),
            arrow=edge and _num(st.get("EndArrow"), _num(P.vals(s.id).get("EndArrow"))) != 0 and pts[0] != pts[-1])
     lab = (s.text or "").strip() if edge and v and (routed or s.walk) else ""       # an unrouted connector's label has no place yet
@@ -892,6 +895,10 @@ def _wire(P: _Page, sc: Scene, s, e: dict) -> None:
             bx, lines, size = lay
             sc.text((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, "\n".join(lines), size, "#000000", "middle", "middle",
                     tag="txt_edge" if s.verts else "txt_walk", box=bx, sid=s.id, label=lab)     # txt_walk: its place is provisional too
+
+
+def _holds(b, q, tol: float = 1e-6) -> bool:
+    return b[0] <= q[0] + tol and b[1] <= q[1] + tol and b[2] >= q[2] - tol and b[3] >= q[3] - tol
 
 
 def _on_outline(p, b, tol: float = 0.05) -> bool:

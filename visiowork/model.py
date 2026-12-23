@@ -29,7 +29,7 @@ class Shape:
     line: dict = field(default_factory=dict)  # connector line look: weight_pt (float), pattern (1 solid / 2 dashed ...), color ("#rrggbb"), end_arrow (int);
     #                                           the COM reader fills all four for every 1-D shape, the simulator only what an op set
     walk: Optional[list] = None  # connector only: the stored route of a walking connector Visio has not walked yet (vsdx/read.py `provisional`):
-    #                              what other readers draw; Visio replaces it, so no rule judges it and `verts` stays empty. Not serialised
+    #                              what other readers draw; Visio replaces it, so only D004 judges it (a straight hop) and `verts` stays empty. Not serialised
 
     def bbox(self) -> tuple:
         """(x0, y0, x1, y1) on the page (ignores rotation); the pin is the centre unless the shape says where it sits."""
