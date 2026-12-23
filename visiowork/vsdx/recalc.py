@@ -14,8 +14,10 @@ recalculates on open (RecalcDocument), but the file as stored is what other view
 Resolved names: the shape's cells (local, else its master shape's: nested sub-shapes through MasterShape), `Sheet.N!X` of any shape
 of the page, `LISTSHEETREF()!X` (the list container holding the shape), `ThePage!X`; functions: Visio's string / logic / maths set
 used by the stencil, ID(), LISTORDER(), SHAPETEXT(), TEXTWIDTH (visiowork.textw's estimate plus the margins), PNT / PAR / PNTX / PNTY (connector ends); SETF / DEPENDSON / DOCMD are side
-effects and evaluate to 0 (the state they settle is written by the generator itself). A formula that cannot be evaluated keeps its
-stored value (`Stats.skipped` counts them)."""
+effects and evaluate to 0 (the state they settle is written by the generator itself). A formula built on a theme value or on the
+walking glue is Visio's to compute: its cell stands for the value it stores, and the cells that depend on it are evaluated with that.
+Any other formula that cannot be evaluated keeps its stored value, and so does every cell that depends on it (`Stats.skipped` counts
+them)."""
 from __future__ import annotations
 
 import math
@@ -23,7 +25,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from visiowork.vsdx.evaluate import EvalError, evaluate
+from visiowork.vsdx.evaluate import EvalError, StoredValue, evaluate
 from visiowork.vsdx.xml import V, find_cell, num, section, set_cell
 
 _SEC = {"prop": "Property", "user": "User", "char": "Character", "para": "Paragraph", "connections": "Connection",
@@ -31,7 +33,15 @@ _SEC = {"prop": "Property", "user": "User", "char": "Character", "para": "Paragr
         "layer": "Layer", "hyperlink": "Hyperlink"}
 _LISTREF = re.compile(r"LISTSHEETREF\(\)!", re.I)
 _CONTREF = re.compile(r"CONTAINERSHEETREF\(\s*1\s*\)!", re.I)
+# cells nobody wrote whose default is not "no cell" / 0
+_DEFAULTS = {"para.flags": 0.0, "shapeshdwscalefactor": 1.0}
 _GEOM = re.compile(r"^Geometry(\d+)\.(.+)$", re.I)
+
+
+def _row_key(sec: str, r, i: int) -> str:
+    """How a formula names row `r` (the i-th) of section `sec`: its name, else its index (an unnamed connection point: Row_<n>). A Field
+    row written by 0.11.0 and earlier carries its index as the name (<Row N="0">): the same key."""
+    return r.get("N") or (f"Row_{int(r.get('IX', i)) + 1}" if sec == "Connection" else r.get("IX")) or ""
 
 
 @dataclass
@@ -76,12 +86,6 @@ def _funcs(ctx) -> dict:
     def zero(*_):
         return 0.0
 
-    def theme(*_):
-        # a theme value is Visio's to give: a formula built on it keeps its stored value. Evaluated as 0 it made the Connector style's
-        # TextBkgnd (THEMEVAL("BackgroundColor")+1, cached white) a stored 1 = colour 0: a black box behind a span / arrow label for
-        # every reader that does not recalculate
-        raise EvalError("unsupported function THEMEVAL")
-
     return {
         "TRIM": lambda s: _s(s).strip(), "LOWER": lambda s: _s(s).lower(), "UPPER": lambda s: _s(s).upper(),
         "LEFT": lambda s, n=1: _s(s)[:max(int(float(n)), 0)], "RIGHT": lambda s, n=1: _s(s)[-int(float(n)):] if int(float(n)) else "",
@@ -104,7 +108,7 @@ def _funcs(ctx) -> dict:
         "ATAN2": lambda y, x: math.atan2(float(y), float(x)), "ATAN": lambda x: math.atan(float(x)),
         "COS": lambda a: math.cos(float(a)), "SIN": lambda a: math.sin(float(a)), "TAN": lambda a: math.tan(float(a)),
         "PI": lambda: math.pi, "ANG360": lambda a: math.fmod(float(a), 2 * math.pi) % (2 * math.pi),
-        "THEMEVAL": theme, "THEMEGUARD": lambda x: x, "BITAND": lambda a, b: float(int(float(a)) & int(float(b))),
+        "THEMEGUARD": lambda x: x, "BITAND": lambda a, b: float(int(float(a)) & int(float(b))),
         "BITOR": lambda a, b: float(int(float(a)) | int(float(b))), "INDEX": lambda i, s, d=";", *_: (_s(s).split(_s(d)) + [""])[int(float(i))]
         if 0 <= int(float(i)) < len(_s(s).split(_s(d))) else "",
     }
@@ -187,10 +191,11 @@ class _Eval:
         return float(lo[1]) if lo else 0.0
 
     def par(self, p):
-        """Local coordinates of the current shape -> page (the parent chain's xforms; angle / flip ignored)."""
+        """Local coordinates of the current shape -> its parent's, the page's for a top-level shape (angle / flip ignored)."""
         if not isinstance(p, tuple):
             raise EvalError("PAR needs a point")
-        return p
+        sid = self.cur_id()
+        return p[0] + self.cell(sid, "PinX") - self.cell(sid, "LocPinX"), p[1] + self.cell(sid, "PinY") - self.cell(sid, "LocPinY")
 
     def to_page(self, sid: str, x: float, y: float) -> tuple:
         while sid is not None:
@@ -236,8 +241,7 @@ class _Eval:
                         return find_cell(r, parts[1])
                 return None
             for i, r in enumerate(rows):
-                key = r.get("N") or (f"Row_{int(r.get('IX', i)) + 1}" if sec == "Connection" else r.get("IX"))
-                if (key or "").lower() == parts[1].lower():
+                if _row_key(sec, r, i).lower() == parts[1].lower():
                     return find_cell(r, parts[2] if len(parts) > 2 else "Value")
         return None
 
@@ -307,6 +311,8 @@ class _Eval:
         if c is None:
             if name.lower() in ("pagescale", "drawingscale", "droponpagescale"):
                 return 1.0
+            if name.lower() in _DEFAULTS and sid in self.P.by_id:
+                return _DEFAULTS[name.lower()]
             if "." not in name and sid in self.P.by_id:
                 return 0.0                # a shape cell nobody wrote: Visio's default
             raise EvalError(f"no cell {name} on {sid}")
@@ -320,6 +326,10 @@ class _Eval:
         self.stack.append(sid)
         try:
             v = evaluate(self._prep(sid, f), lambda n: self.name(sid, n), self.funcs)
+        except StoredValue:
+            # a theme value read as 0 made the Connector style's TextBkgnd (THEMEVAL("BackgroundColor")+1, cached white) a stored 1 =
+            # colour 0: a black box behind a span / arrow label for every reader that does not recalculate
+            v = (c.get("V") or "") if self._is_string(sid, name, c) else _sval(c.get("V"))
         finally:
             self.stack.pop()
             self.busy.discard(key)
@@ -407,7 +417,7 @@ def _write(c_owner, s, name, val, ev: _Eval, stats: Stats) -> None:
 
 def _local_cell(s, name: str, mc, ev):
     """A local copy of the master cell `name` (F="Inh") in the same section / row as the master's."""
-    from visiowork.vsdx.xml import row, section, set_cell
+    from visiowork.vsdx.xml import section, set_cell
     gm = _GEOM.match(name)
     if gm:
         ix = str(int(gm.group(1)) - 1)
@@ -431,10 +441,39 @@ def _local_cell(s, name: str, mc, ev):
     if len(parts) == 1:
         return set_cell(s, name, mc.get("V"), "Inh")
     secname = _SEC.get(parts[0].lower())
-    if secname in ("User", "Property", "Connection", "Control", "Actions", "Field", "Scratch", "Layer", "Hyperlink"):
-        r = row(section(s, secname), parts[1])
-        return set_cell(r, parts[2] if len(parts) > 2 else "Value", mc.get("V"), "Inh")
-    return None
+    if secname in ("Character", "Paragraph"):                 # formulas mean the first row (Char.Size)
+        sec = section(s, secname)
+        r = next((x for x in sec.findall(V + "Row") if x.get("IX") == "0"), None)
+        if r is None:
+            r = ET.Element(V + "Row", {"IX": "0"})
+            sec.insert(0, r)                                  # counted rows stand in order: before an IX="1" the shape has
+        return set_cell(r, parts[1], mc.get("V"), "Inh")
+    if secname is None:
+        return None
+    return set_cell(_local_row(s, secname, parts[1], ev), parts[2] if len(parts) > 2 else "Value", mc.get("V"), "Inh")
+
+
+def _local_row(s, secname: str, key: str, ev):
+    """The local row `key` of a section, created the way the master keys it: Visio names the rows of User, Property, Control, Actions,
+    Hyperlink and most connection points (N), and counts those of Field, Scratch, Layer and an unnamed connection point (IX). A
+    reader looks a counted row up by IX only."""
+    sec = section(s, secname)
+    for i, r in enumerate(sec.findall(V + "Row")):
+        if _row_key(secname, r, i).lower() == key.lower():
+            return r
+    m = ev.P.master_of.get(s.get("ID"))
+    msec = section(m, secname, create=False) if m is not None else None
+    mrow, ix = None, 0
+    for i, r in enumerate(msec.findall(V + "Row") if msec is not None else []):
+        if _row_key(secname, r, i).lower() == key.lower():
+            mrow, ix = r, int(r.get("IX", i))
+            break
+    if mrow is None or mrow.get("N"):
+        return ET.SubElement(sec, V + "Row", {"N": mrow.get("N") if mrow is not None else key})
+    r = ET.Element(V + "Row", {**({"T": mrow.get("T")} if mrow.get("T") else {}), "IX": str(ix)})
+    at = sum(1 for x in sec.findall(V + "Row") if x.get("IX") is not None and int(x.get("IX")) < ix)     # counted rows first, in order
+    sec.insert(at, r)
+    return r
 
 
 def _cells_of(el) -> list:
@@ -464,8 +503,8 @@ def _cells_of(el) -> list:
                 for c in r.findall(V + "Cell"):
                     out.append((f"{pre}.{c.get('N')}", c))
                 continue
-            key = r.get("N") or (f"Row_{int(r.get('IX', i)) + 1}" if n == "Connection" else r.get("IX"))
-            if key is None:
+            key = _row_key(n, r, i)
+            if not key:
                 continue
             for c in r.findall(V + "Cell"):
                 out.append((f"{pre}.{key}" + ("" if c.get("N") == "Value" else f".{c.get('N')}"), c))
@@ -476,6 +515,7 @@ def recalc_page(doc, pg, stats: Stats | None = None) -> Stats:
     stats = stats or Stats()
     P = _Page(doc, pg, pg.sheet)
     ev = _Eval(P, stats)
+    walked = _walk(ev, stats)            # before anything reads a connector's ends
     for sid, s in P.by_id.items():
         names = {}
         for n, c in _cells_of(s):
@@ -511,7 +551,7 @@ def recalc_page(doc, pg, stats: Stats | None = None) -> Stats:
             return 2
     paths: dict = {}
     for sid, s in sorted(P.by_id.items(), key=straight_first):
-        _route(ev, sid, s, stats, obstacles, taken, dots, paths)
+        _route(ev, sid, s, stats, obstacles, taken, dots, paths, walked.get(sid))
     _place_inst_names(ev, P, paths, stats)
     return stats
 
@@ -730,7 +770,76 @@ def _obstacles(ev: _Eval) -> list:
 _END = re.compile(r"PAR\(\s*PNT\(\s*Sheet\.(\d+)!Connections\.([\w]+)\.X", re.I)
 
 
-def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=(), paths=None) -> None:
+def _page_box(ev: _Eval, sid: str) -> tuple:
+    x0 = float(ev.cell(sid, "PinX")) - float(ev.cell(sid, "LocPinX"))
+    y0 = float(ev.cell(sid, "PinY")) - float(ev.cell(sid, "LocPinY"))
+    return x0, y0, x0 + float(ev.cell(sid, "Width")), y0 + float(ev.cell(sid, "Height"))
+
+
+def _walk(ev: _Eval, stats: Stats) -> dict:
+    """The stored ends of every connector with an end glued to a whole shape (_WALKGLUE: Visio picks the side when it opens the file):
+    written as the cached values of BeginX .. EndY, the formulas kept. Returns {connector id: (path, label centre, None)} for _route."""
+    from visiowork.vsdx.walk import middle, straight, walk
+    P, todo = ev.P, []
+    glued: dict = {}
+    for c in P.pg.connects:
+        glued.setdefault(str(c["FromSheet"]), {})[c["FromCell"]] = str(c["ToSheet"])
+    for sid in P.by_id:
+        g = glued.get(sid, {})
+        if _master_name(ev, sid) != "Dynamic connector" or "BeginX" not in g or "EndX" not in g:
+            continue
+        walks = [(ev.formula(sid, n)[0] or "").upper().startswith("_WALKGLUE(") for n in ("BeginX", "EndX")]
+        if any(walks):
+            todo.append((sid, g, walks))
+    if not todo:
+        return {}
+    boxes = {}                           # what a connector should not run through: other ends, blocks, CDC tags; a box around an end holds it
+    ends = {t for g in glued.values() for t in g.values()}
+    for sid, s in P.by_id.items():
+        if P.parent.get(sid) is None and (sid in ends or _prop(ev, sid, s, "BkKind") in ("block", "outside")
+                                               or _prop(ev, sid, s, "BkId").startswith("cdc.")):
+            try:
+                boxes[sid] = _page_box(ev, sid)
+            except (EvalError, ValueError, TypeError):
+                continue
+
+    def holds(b, q):
+        return b[0] <= q[0] + 1e-6 and b[1] <= q[1] + 1e-6 and b[2] >= q[2] - 1e-6 and b[3] >= q[3] - 1e-6
+    out: dict = {}
+    placed: list = []
+    ready = []
+    for sid, g, walks in todo:
+        try:
+            two = []
+            for n, walking in zip(("Begin", "End"), walks):
+                b = boxes[g[n + "X"]]
+                if walking:
+                    two.append(b)
+                    continue
+                x, y = float(ev.cell(sid, n + "X")), float(ev.cell(sid, n + "Y"))       # the end that has its own connection point
+                side = min(((abs(x - b[0]), (-1.0, 0.0)), (abs(x - b[2]), (1.0, 0.0)), (abs(y - b[1]), (0.0, -1.0)),
+                            (abs(y - b[3]), (0.0, 1.0))))[1]
+                other = boxes[g["EndX" if n == "Begin" else "BeginX"]]
+                two.append(((x, y), (-side[0], -side[1]) if holds(b, other) else side))  # a frame's point is entered from inside
+        except (KeyError, EvalError, ValueError, TypeError):
+            continue
+        order = 2 if g["BeginX"] == g["EndX"] else 0 if straight(*two) else 1
+        ready.append((order, len(ready), sid, g, walks, two))
+    for _o, _n, sid, g, walks, two in sorted(ready, key=lambda x: x[:2]):      # the straight hops first, a block's loop to itself last
+        s = P.by_id[sid]
+        mine = [boxes[g["BeginX"]], boxes[g["EndX"]]]
+        solid = [b for k, b in boxes.items() if k not in (g["BeginX"], g["EndX"]) and not any(holds(b, q) for q in mine)]
+        pts = walk(two[0], two[1], solid, placed)
+        placed += list(zip(pts, pts[1:]))
+        for n, walking, (x, y) in (("Begin", walks[0], pts[0]), ("End", walks[1], pts[-1])):
+            for ax, val in (("X", x), ("Y", y)) if walking else ():
+                find_cell(s, n + ax).set("V", num(float(val)))
+        out[sid] = (pts, middle(pts), None)
+        stats.written += 1
+    return out
+
+
+def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=(), paths=None, walked=None) -> None:
     """A connector glued at both ends gets its stored route: an orthogonal path between its end points (straight on one row / column,
     else one or two bends, a pin facing up / down entered vertically), as Geometry rows in its own frame. Visio re-routes a dynamic
     connector when it opens the file; the stored route is what every other reader sees."""
@@ -739,7 +848,7 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
     fb, _ = ev.formula(sid, "BeginX")
     fe, _ = ev.formula(sid, "EndX")
     mb, me = _END.search(fb or ""), _END.search(fe or "")
-    if not (mb and me):
+    if not (mb and me) and walked is None:
         return
     try:
         a = (float(ev.cell(sid, "BeginX")), float(ev.cell(sid, "BeginY")))
@@ -772,7 +881,7 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
         return d
 
     from visiowork.vsdx.route import route
-    fixed = getattr(ev.P.doc, "fixed_routes", {}).get(s)
+    fixed = getattr(ev.P.doc, "fixed_routes", {}).get(s) or walked
     net = ""
     for sec in s.findall(V + "Section"):
         if sec.get("N") == "Property":
@@ -784,7 +893,7 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
     foreign = [box for box, nets in dots if net not in nets]       # other nets' dots: never routed through
     sig = re.sub(r"\s*\[[^\]]*\]$", "", net).strip()          # `toggle_s [fb]` is a piece of `toggle_s`: not another net
     others = [seg for n, segs in (taken or {}).items() if re.sub(r"\s*\[[^\]]*\]$", "", n).strip() != sig for seg in segs]
-    if fixed:               # the builder's own route (block `routes: fixed`): begin / end sit on its end points
+    if fixed:               # the builder's own route (block `routes: fixed`) or _walk's: begin / end sit on its end points
         pts = [a] + list(fixed[0][1:-1]) + [z]
     else:
         pts = route(a, z, direction(mb), direction(me), list(obstacles) + foreign, mine, others)
@@ -811,12 +920,13 @@ def _route(ev: _Eval, sid: str, s, stats: Stats, obstacles=(), taken=None, dots=
                     ET.SubElement(sec, V + "Row", {"T": r.get("T", "LineTo"), "IX": r.get("IX"), "Del": "1"})
     if fixed and fixed[1]:          # the label beside the route, where the builder found room
         lx, ly = num(round(fixed[1][0] - ox, 6)), num(round(fixed[1][1] - oy, 6))
-        ctl = section(s, "Control")
-        r = next((x for x in ctl.findall(V + "Row") if x.get("N") == "TextPosition"), None)
-        if r is None:
-            r = ET.SubElement(ctl, V + "Row", {"N": "TextPosition"})
-        for n, v in (("X", lx), ("Y", ly)):
-            set_cell(r, n, float(v))
+        if walked is None:          # a walking connector's label is Visio's to place: only the cached TxtPin is written for it
+            ctl = section(s, "Control")
+            r = next((x for x in ctl.findall(V + "Row") if x.get("N") == "TextPosition"), None)
+            if r is None:
+                r = ET.SubElement(ctl, V + "Row", {"N": "TextPosition"})
+            for n, v in (("X", lx), ("Y", ly)):
+                set_cell(r, n, float(v))
         for n, v in (("TxtPinX", lx), ("TxtPinY", ly)):
             set_cell(s, n, float(v), "Inh")
         if len(fixed) > 2 and fixed[2]:          # wide enough for the label on one line
@@ -847,7 +957,7 @@ def _fields(ev: _Eval, sid: str, s, stats: Stats) -> None:
             for sec in el.findall(V + "Section"):
                 if sec.get("N") == "Field":
                     for r in sec.findall(V + "Row"):
-                        if r.get("IX") == ix:
+                        if _row_key("Field", r, 0) == ix:
                             c = find_cell(r, "Value")
                             f = c.get("F") if c is not None else None
             if f not in (None, "Inh"):

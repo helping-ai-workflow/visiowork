@@ -435,9 +435,9 @@ def d004(doc, src) -> list:
         texts = [t for t in sc.items if t.get("k") == "text" and t.get("tag") in _TEXT_TAGS and str(t.get("s", "")).strip()]
         boxes = [(t, _text_box(t)) for t in texts]
         parts = [_bb(i) for i in sc.items if i.get("tag") == "part" and (i.get("k") == "rect" or i.get("pts"))]
-        # only a route Visio draws as the preview does (its own saved route, or a straight run): a guessed route of a dynamic
-        # connector is not judged (Visio re-routes it around the parts when it opens the file)
-        wires = [i for i in sc.items if i.get("tag") == "wire" and i.get("pts") and i.get("routed", True)]
+        # only a route Visio draws as the preview does (its own saved route, or a straight run; `hop`: a straight one it has not walked
+        # yet): a guessed route of a dynamic connector is not judged (Visio re-routes it around the parts when it opens the file)
+        wires = [i for i in sc.items if i.get("tag") == "wire" and i.get("pts") and (i.get("routed", True) or i.get("hop"))]
         for i, (a, ba) in enumerate(boxes):
             for b, bb in boxes[i + 1:]:
                 if _hit(ba, bb):

@@ -15,6 +15,12 @@ class EvalError(ValueError):
     pass
 
 
+class StoredValue(EvalError):
+    """The formula's value is Visio's to give (a theme value, the walking glue): the cell stands for the value it stores."""
+
+
+VISIOS = ("THEMEVAL", "THEMEPROP", "ISTHEMED", "_WALKGLUE")     # functions only Visio can compute
+
 _UNIT = {"MM": 1 / 25.4, "CM": 1 / 2.54, "IN": 1.0, "PT": 1 / 72, "DL": 1.0, "DT": 1.0, "FT": 12.0, "DP": 1 / 72, "IN_F": 1.0,
          "DA": 1.0, "DEG": math.pi / 180, "RAD": 1.0, "U": 1.0, "DE": 1.0}
 _TOK = re.compile(r"""
@@ -203,13 +209,27 @@ class _P:
         if fn == "IFERROR":
             try:
                 return ev(spans[0])
+            except StoredValue:
+                raise
             except EvalError:
                 return ev(spans[1])
+        if fn in VISIOS:
+            raise StoredValue(f"unsupported function {fn}")
         vals = [ev(s) for s in spans]
         if fn == "GUARD":
             return vals[0]
         if fn in ("MAX", "MIN"):
             return (max if fn == "MAX" else min)(_num(x) for x in vals)
+        if fn == "BOUND":        # BOUND(value, type, ignore, low, high [, ignore, low, high]...): type 0 clamps to the nearest range, 2 is off
+            x, lims = _num(vals[0]), []
+            if _num(vals[1]) == 2:                      # type 2: the bound is disabled
+                return x
+            if _num(vals[1]) != 0:
+                raise EvalError("unsupported BOUND type")
+            for i in range(2, len(vals) - 2, 3):
+                if not _num(vals[i]):
+                    lims.append(sorted((_num(vals[i + 1]), _num(vals[i + 2]))))
+            return min((min(max(x, lo), hi) for lo, hi in lims), key=lambda y: abs(y - x), default=x)
         if fn == "LEN":
             return float(len(_str(vals[0])))
         if fn == "AND":

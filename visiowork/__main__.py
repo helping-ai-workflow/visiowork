@@ -582,8 +582,8 @@ def cmd_render(a) -> int:
         print(f"render: {e}", file=sys.stderr)
         return 2
     print(f"render: {out}")
-    print("note: drawn by LibreOffice from the stored XML (a second opinion beside `preview`, not what Visio shows): connectors Visio "
-          "has not routed yet, line jumps and exact text metrics are not there")
+    print("note: drawn by LibreOffice from the stored XML (a second opinion beside `preview`, not what Visio shows): a route Visio "
+          "picks itself may differ, line jumps and exact text metrics are not there")
     return 0
 
 
