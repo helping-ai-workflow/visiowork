@@ -137,6 +137,21 @@ def _color(v) -> str | None:
     return None
 
 
+def provisional(s) -> bool:
+    """A connector glued to a whole shape (walking glue, _WALKGLUE) whose stored route is not Visio's: Visio walks it when it opens the
+    file and replaces the route. Once Visio has walked a connector it stores the place of its label (Control row TextPosition, X / Y)
+    and the frame it computed (Width / Height with a GUARD formula) on the connector itself; vsdx/recalc.py writes neither for a walking
+    connector. Any one of these signs makes the route Visio's. (ConFixedCode is no sign: Visio leaves it out on some connectors.)"""
+    cells = raw_cells(s)
+
+    def formula(n):
+        c = cells.get(n)
+        return ((c.get("F") if c is not None else "") or "").upper()
+    if not any(formula(n).startswith("_WALKGLUE(") for n in ("BeginX", "EndX")):
+        return False
+    return not (any(f"Control/TextPosition/{x}" in cells for x in "XY") or any(formula(n).startswith("GUARD(") for n in ("Width", "Height")))
+
+
 def _page(pkg: Package, index: int, page_el, root) -> Page:
     ps = page_el.find(V + "PageSheet")
     pv = {k: c.get("V") for k, c in raw_cells(ps).items()} if ps is not None else {}
@@ -189,6 +204,8 @@ def _page(pkg: Package, index: int, page_el, root) -> Page:
             # a dynamic connector Visio never routed has no Geometry of its own: the master's cached bend is a placeholder
             unrouted = sh.dynamic and not any(k.startswith("Geometry") for k in raw_cells(s))
             sh.verts = [] if unrouted else _verts(vals)
+            if sh.verts and provisional(s):
+                sh.verts, sh.walk = [], sh.verts
             if rich:
                 sh.line = {k: v for k, v in (("weight_pt", round(_num(vals.get("LineWeight")) * 72, 4)),
                                               ("pattern", int(_num(vals.get("LinePattern")))),

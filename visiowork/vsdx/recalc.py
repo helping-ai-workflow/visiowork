@@ -417,7 +417,7 @@ def _write(c_owner, s, name, val, ev: _Eval, stats: Stats) -> None:
 
 def _local_cell(s, name: str, mc, ev):
     """A local copy of the master cell `name` (F="Inh") in the same section / row as the master's."""
-    from visiowork.vsdx.xml import row, section, set_cell
+    from visiowork.vsdx.xml import section, set_cell
     gm = _GEOM.match(name)
     if gm:
         ix = str(int(gm.group(1)) - 1)
@@ -442,7 +442,12 @@ def _local_cell(s, name: str, mc, ev):
         return set_cell(s, name, mc.get("V"), "Inh")
     secname = _SEC.get(parts[0].lower())
     if secname in ("Character", "Paragraph"):                 # formulas mean the first row (Char.Size)
-        return set_cell(row(section(s, secname), ix="0"), parts[1], mc.get("V"), "Inh")
+        sec = section(s, secname)
+        r = next((x for x in sec.findall(V + "Row") if x.get("IX") == "0"), None)
+        if r is None:
+            r = ET.Element(V + "Row", {"IX": "0"})
+            sec.insert(0, r)                                  # counted rows stand in order: before an IX="1" the shape has
+        return set_cell(r, parts[1], mc.get("V"), "Inh")
     if secname is None:
         return None
     return set_cell(_local_row(s, secname, parts[1], ev), parts[2] if len(parts) > 2 else "Value", mc.get("V"), "Inh")
@@ -818,8 +823,9 @@ def _walk(ev: _Eval, stats: Stats) -> dict:
                 two.append(((x, y), (-side[0], -side[1]) if holds(b, other) else side))  # a frame's point is entered from inside
         except (KeyError, EvalError, ValueError, TypeError):
             continue
-        ready.append((not straight(*two), len(ready), sid, g, walks, two))
-    for _bent, _n, sid, g, walks, two in sorted(ready, key=lambda x: x[:2]):      # the straight hops first: the others keep off them
+        order = 2 if g["BeginX"] == g["EndX"] else 0 if straight(*two) else 1
+        ready.append((order, len(ready), sid, g, walks, two))
+    for _o, _n, sid, g, walks, two in sorted(ready, key=lambda x: x[:2]):      # the straight hops first, a block's loop to itself last
         s = P.by_id[sid]
         mine = [boxes[g["BeginX"]], boxes[g["EndX"]]]
         solid = [b for k, b in boxes.items() if k not in (g["BeginX"], g["EndX"]) and not any(holds(b, q) for q in mine)]

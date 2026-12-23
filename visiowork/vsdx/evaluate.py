@@ -220,8 +220,10 @@ class _P:
             return vals[0]
         if fn in ("MAX", "MIN"):
             return (max if fn == "MAX" else min)(_num(x) for x in vals)
-        if fn == "BOUND":        # BOUND(value, type, ignore, low, high [, ignore, low, high]...): type 0 clamps to the nearest range
+        if fn == "BOUND":        # BOUND(value, type, ignore, low, high [, ignore, low, high]...): type 0 clamps to the nearest range, 2 is off
             x, lims = _num(vals[0]), []
+            if _num(vals[1]) == 2:                      # type 2: the bound is disabled
+                return x
             if _num(vals[1]) != 0:
                 raise EvalError("unsupported BOUND type")
             for i in range(2, len(vals) - 2, 3):
