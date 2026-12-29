@@ -9,7 +9,8 @@ it is built, not by what the checker thinks. On it: boxes, ellipses, diamonds, b
 flipped, a group in a group) whose inner box is what lines are glued to, frames and fill-only backgrounds round neighbouring cells, a
 heading in a frame, straight and bent lines glued to connection points or to a whole shape, labels on one or several lines, block
 arrows, free text, texts that end 0 to 0.05 in from a line, labels of many lines whose short lines stand beside a box, blocks with a pin square
-in a corner, blocks with labelled sub-boxes or port boxes, containers with a heading and one small block, icons with a caption below them, texts of two paragraphs aligned to opposite sides with a box beside each; documents that store
+in a corner, blocks with labelled sub-boxes or port boxes, containers with a heading and one small block, containers
+with a caption at mid-height (centred, left) that hold wired blocks at 5 to 24 % fill, a wire in them and one that leaves, icons with a caption below them, texts of two paragraphs aligned to opposite sides with a box beside each; documents that store
 every cell and documents whose shapes inherit from their masters; known, unknown and
 monospaced fonts, a page scale. Prints how many pages gave findings; a clean page must give none, a planted
 fault exactly its own rule on its own shape."""
@@ -32,7 +33,8 @@ LABELS = ["data", "req", "ack", "s0", "clk 25MHz", "12.3456MHz", "second_a / sta
 FONTS = ["Arial", "Times New Roman", "Calibri", "Some Font", "Some Mono", "Some Mono TC"]
 PX, PY = 3.0, 2.0            # cell pitch
 FAULTS = ("C001", "C004", "C005", "C008 box", "C008 label", "C008 text", "C009", "C010", "C011", "C012", "C013", "D004 text", "D004 line", "D004 cross",
-          "C008 long line", "C008 pin block", "C008 caption", "C008 paragraph", "C008 sub block")
+          "C008 long line", "C008 pin block", "C008 caption", "C008 paragraph", "C008 sub block",
+          "C008 wired caption", "C008 wired block", "C008 wired passing", "C008 wired pin")
 
 
 def _on(q, x, y, angle, fx, fy):
@@ -148,6 +150,54 @@ def _container(p, r, x, y, k, a, b) -> None:
     p.line((x - 1.2, y + 0.55), (x + 1.2, y + 0.55), "req", begin=(a, "pin"), end=(b, "pin"), txt=(x + 0.5, y - 0.3), size=8 * k, font=r.choice(FONTS))
 
 
+def _wired(p, r, x, y, k, a, b, fault: str | None = None) -> list:
+    """Round (x, y): a container with its caption at mid-height, centred or left, and 2 to 6 blocks above and below the caption that take 5 to
+    24 % of it; a labelled wire between two of them and one that
+    leaves it. Planted: a wire's label on the caption or on a
+    block (`caption`, `block`), the label of a line that only passes through on the ground of a centred one (`passing`), that of a wire from
+    a pin square on the ground of a block with nothing else in it (`pin`)."""
+    kw = dict(size=8 * k, font=r.choice(FONTS))
+    gap = 0.75                                                                   # between two blocks: room for a label
+    while True:
+        cols = r.randint(2, 3)
+        n, bw, bh = r.randint(2, 2 * cols), r.uniform(0.42, 1.2) / k, r.uniform(0.21, 0.6) / k            # by their size on paper
+        w, h = cols * bw + (cols + 1) * gap, 2 * bh + 1.2
+        f = max(math.sqrt(n * bw * bh / r.uniform(0.05, 0.24) / (w * h)), 1.0)      # wider and higher until the blocks take that share
+        w, h = w * f, h * f
+        if w < 9.8 and h < 8.8 and n * bw * bh > 0.05 * w * h:
+            break
+    left = r.random() < 0.5 and fault not in ("passing", "pin")
+    look = dict(fill=1) if (v := r.random()) < 0.4 else dict(fill=0) if v < 0.7 else dict(fill=0, line=2)
+    pitch, row = bw + (w - cols * bw) / (cols + 1), h / 2 - 0.1 - bh / 2
+    spots = [((i - (cols - 1) / 2) * pitch, s * row) for s in (1, -1) for i in range(cols)][: n if fault != "pin" else 0]
+    if r.random() < 0.6:
+        q, into, ox, oy = p.box(x, y, w, h, "chip_top", points=(), halign=0 if left else 1, **look, **kw), None, x, y
+    else:
+        q, ox, oy = p.group(x, y, w, h, text="chip_top"), w / 2, h / 2
+        p.xml[q][1] = p.xml[q][1].replace('<Cell N="VerticalAlign" V="0"/>', '<Cell N="VerticalAlign" V="1"/>') + \
+            f'<Section N="Character"><Row IX="0"><Cell N="Size" V="{8 * k / 72}"/></Row></Section><Section N="Paragraph"><Row IX="0">' \
+            f'<Cell N="HorzAlign" V="{0 if left else 1}"/></Row></Section>' + geometry([(0, 0), (w, 0), (w, h), (0, h), (0, 0)], 1 - look["fill"])
+        into = q
+    ids = [p.box(ox + u, oy + v, bw, bh, r.choice(["s0", "u1", ""]), into=into, points=(), **kw) for u, v in spots]
+    label = dict(size=8 * k, font=r.choice(FONTS), txtw=gap - 0.05)
+    if fault == "pin":
+        s = r.uniform(0.1, 0.19) / k
+        pin = p.box(ox + w / 2 - s / 2, oy + row, s, s, "", into=into, points=())
+        return [q, p.line((x + w / 2, y + row), (x + w / 2 + 0.08, y + row), "req", begin=(pin, "pin"), end=(b, "pin"), txt=(x + w / 4, y + row), **label)]
+    (u0, v0), (u1, _) = spots[:2]
+    mid = (x + (u0 + u1) / 2, y + v0)
+    third = cols if n > cols and r.random() < 0.5 else 0                          # a block at the left; its wire leaves up or down, the label beside it
+    u, v = spots[third]
+    up = 1 if v > 0 else -1
+    on = {"caption": (x if not left else x - w / 2 + 0.25, y), "block": (x + u1, y + v0)}.get(fault)
+    wires = [p.line((x + u0 + bw / 2, y + v0), (x + u1 - bw / 2, y + v0), "req", begin=(ids[0], "pin"), end=(ids[1], "pin"), txt=on or mid, **label),
+             p.line((x + u, y + v + up * bh / 2), (x + u, y + up * (h / 2 + 0.05)), "s0", begin=(ids[third], "pin"), end=(a, "pin"),
+                    txt=(x + u - bw / 2 - gap / 2, y + v), **label)]
+    if fault == "passing":
+        wires = [p.line((x - w / 2 - 0.1, y - 0.25), (x + w / 2 + 0.1, y - 0.25), "ack", begin=(a, "pin"), end=(b, "pin"), txt=(x, y - 0.35), **label)]
+    return [ids[1] if fault == "block" else q, wires[0]]
+
+
 def _caption(p, r, x, y, k, a, b, crossing: bool = False) -> list:
     """An icon with its text below it, and a line above both whose text stands between line and icon (`crossing`: on the caption)."""
     w = r.uniform(0.4, 0.6)
@@ -242,6 +292,10 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
                 p.line(a, b, begin=(t.sid, ca), end=(o.sid, cb))
             else:
                 p.line(a, b, begin=(t.sid, ca), end=(o.sid, cb), via=((a[0], my), (b[0], my)))
+    r = random.Random(f"wired {seed}")                                            # its own numbers: the rest of the page stays as it was
+    if fault is None and r.random() < 0.5:
+        p.h += 9                                                                 # above the page's other rows
+        _wired(p, r, p.w / 2, p.h - 4.5, k, things[(0, 0)].sid, things[(1, 0)].sid)
     if fault is None:
         return d, None
     # the two bottom rows' first two cells always hold a thing each, joined by a labelled line
@@ -289,6 +343,9 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
         p.h += 3
         make = {"C008 pin block": _pin_block, "C008 caption": _caption, "C008 paragraph": _paragraphs, "C008 sub block": _sub_block}[fault]
         want = make(p, r, 2, p.h - 1.5, k, t.sid, o.sid, crossing=True)
+    elif fault.startswith("C008 wired"):
+        p.h += 9
+        want = _wired(p, r, p.w / 2, p.h - 4.5, k, t.sid, o.sid, fault.split()[-1])
     return d, (fault.split()[0], want)
 
 

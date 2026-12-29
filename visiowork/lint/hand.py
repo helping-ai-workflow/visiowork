@@ -51,7 +51,7 @@ LETTER_HIT = (0.008, 0.05, 0.15)        # C008 / D004: how much of the height of
 FRAME_SHARE = 0.25      # C008: a box whose inner boxes take this share of it is a frame round them, not a block with an icon in it
 FRAME_BLOCK = (0.4, 0.2)        # C008: so is a box round one of this size (longer, shorter side) that has a text or a line glued to it, unless
                                 # the box is a block itself: its own text stands in the middle of it (_named_block)
-MIDDLE = 1 / 3          # C008: the share of a box's height (across the lines of its text) that is its middle; a text above or below is a heading
+MIDDLE = 1 / 3          # C008: the share of a box's height and width that is its middle; a text whose centre stands outside it is a heading
 AT_BORDER = 0.05        # C008: an end this close to the outline of the shape it is glued to stands on its border
 PIN_TOL = 0.01          # C009
 GLUE_TOL = 0.02         # C010
@@ -347,19 +347,41 @@ def c005(doc, ctx) -> list:
 # ---------------------------------------------------------------- C008 / D004: texts
 def _named_block(s) -> bool:
     """The shape's own text stands in the middle of it, as a block's name does: whatever small things it holds, it is a block. A heading
-    stands at its top or bottom (or, turned, at a side), a caption outside it. Measured across the lines of the text."""
+    stands at its top, its bottom or one of its sides, a caption outside it. Measured across the lines of the text and along them."""
     if s.text_box is None or not s.bodies:
         return False
-    a, _, _, d = s.text_box.rect
-    n = math.dist(a, d) or 1.0
-    up = (d[0] - a[0]) / n, (d[1] - a[1]) / n
+    a, b, _, d = s.text_box.rect
+    for q in (b, d):
+        n = math.dist(a, q) or 1.0
+        ux, uy = (q[0] - a[0]) / n, (q[1] - a[1]) / n
+        box, text = ([p[0] * ux + p[1] * uy for p in pts] for pts in ([p for r in s.bodies for p in r], [p for _, r in s.text_box.parts for p in r]))
+        if abs(min(text) + max(text) - min(box) - max(box)) / 2 > (max(box) - min(box)) * MIDDLE / 2:
+            return False
+    return True
 
-    def span(pts):
-        t = [q[0] * up[0] + q[1] * up[1] for q in pts]
-        return min(t), max(t)
-    lo, hi = span([q for r in s.bodies for q in r])
-    t0, t1 = span([q for _, r in s.text_box.parts for q in r])
-    return abs((t0 + t1) - (lo + hi)) / 2 <= (hi - lo) * MIDDLE / 2
+
+def _big(s) -> bool:
+    """A block by its size on paper (FRAME_BLOCK), not a pin square, a line or a mere text."""
+    short, long = sorted((s.box[2] - s.box[0], s.box[3] - s.box[1]))
+    return not s.one_d and bool(s.paths or s.kids) and long >= FRAME_BLOCK[0] - 1e-6 and short >= FRAME_BLOCK[1] - 1e-6
+
+
+def _own_ground(box, line) -> bool:
+    """`box` is the ground this line is drawn on: both its ends are at shapes that lie in the box, or one is at a block in it (its wire
+    leaves the box). An end is at the shape it is glued to, else at those it stands at. A port square counts for a block in the box that it
+    lies in or on the border of; one of the box itself is no block."""
+    pg, b = line.page, _extent([q for r in box.bodies for q in r])
+    whole = (b[2] - b[0]) * (b[3] - b[1])
+    inside = [o for o in pg.shapes.values() if o is not box and o is not line and o.shown and o.box and _within(o.box, b)
+              and (o.box[2] - o.box[0]) * (o.box[3] - o.box[1]) < 0.98 * whole]
+    held, block = [], False
+    for end, q in zip(("begin", "end"), getattr(line, "ends", ())):
+        glued = pg.shapes.get(pg.glue.get((line.id, end), (None,))[0])
+        spot = (q[0] - AT_BORDER, q[1] - AT_BORDER, q[0] + AT_BORDER, q[1] + AT_BORDER)
+        at = [o for o in inside if (o is glued if glued is not None else not o.one_d and not _apart(o.box, spot))]
+        held.append(bool(at))
+        block = block or any(_big(o) or not o.one_d and any(_big(x) and not _apart(x.box, o.box) for x in inside) for o in at)
+    return block or len(held) == 2 and all(held)
 
 
 def _inner(s, pg) -> tuple:
@@ -377,8 +399,7 @@ def _inner(s, pg) -> tuple:
         o = pg.shapes[i]
         kept.append(o.box)
         took += a
-        sides = sorted((o.box[2] - o.box[0], o.box[3] - o.box[1]))
-        if took >= FRAME_SHARE * whole or not block and sides[1] >= FRAME_BLOCK[0] and sides[0] >= FRAME_BLOCK[1] and (o.text or o.id in pg.glued):
+        if took >= FRAME_SHARE * whole or not block and _big(o) and (o.text or o.id in pg.glued):
             return True, True
     return bool(kept), False
 
@@ -429,13 +450,13 @@ class Obstacle:
 
     def _free(self, line, text) -> bool:
         """The label may lie on the shape's area: a frame round other boxes (one the line runs in, too, unless it is a block with a name in the
-        middle), or a background."""
+        middle), the ground of the line's own ends, or a background."""
         if self._inner is None:
             self._inner = _inner(self.s, self.pg)
         holds, frame = self._inner
         if frame or holds and not _named_block(self.s) and not (self.s.filled and self.s.z > line.z) and _runs_in(line, self.s):
             return True
-        return not holds and _background(self.s, line, text)
+        return _own_ground(self.s, line) if holds else _background(self.s, line, text)
 
     def hit(self, line, text):
         h = _hit(self.s.bodies, text) if self.block else None
