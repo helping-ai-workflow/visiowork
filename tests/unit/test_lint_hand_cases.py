@@ -145,6 +145,15 @@ def test_c008_a_label_inside_a_container_is_clean(tmp_path, inner):
     assert [f for f in found(d, tmp_path) if f[0] == "C008"] == [("C008", "error", ids[0], n)]
 
 
+def test_c008_a_container_at_half_scale(tmp_path):
+    """The block in it is 0.45 x 0.25 in on paper; the label stands half on the container's border."""
+    d, p, a, b = start(scale=0.5)
+    p.box(4, 7, 3, 2, "", points=())
+    p.box(4, 7, 0.9, 0.5, "s0", size=4)
+    label(p, a, b, "data", (5.5, 6.4), size=4)
+    assert found(d, tmp_path) == []
+
+
 def test_c008_a_line_that_runs_in_a_box_with_small_ones_makes_it_a_frame(tmp_path):
     for y, want in ((5, 0), (7, 1)):
         d, p, a, b = start()

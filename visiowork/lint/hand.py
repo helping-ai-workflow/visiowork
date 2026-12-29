@@ -46,7 +46,7 @@ LABEL_HIT = 0.04        # C008 / D004: inches along a line of text that may be c
 LETTER_HIT = (0.008, 0.05, 0.15)        # C008 / D004: how much of the height of its letters may be: inches, or this share of large type, at
                                         # most that share of small type (a text between two lines of another covers 0.18)
 FRAME_SHARE = 0.25      # C008: a box whose inner boxes take this share of it is a frame round them, not a block with an icon in it
-FRAME_BLOCK = (0.5, 0.25)       # C008: so is a box round one of this size (longer, shorter side) that has a text or a line glued to it
+FRAME_BLOCK = (0.4, 0.2)        # C008: so is a box round one of this size (longer, shorter side) that has a text or a line glued to it
 AT_BORDER = 0.05        # C008: an end this close to the outline of the shape it is glued to stands on its border
 PIN_TOL = 0.01          # C009
 GLUE_TOL = 0.02         # C010
