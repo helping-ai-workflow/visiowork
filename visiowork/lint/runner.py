@@ -142,6 +142,7 @@ def run(doc: Document, rules_files: list, ctx: Optional[LintCtx] = None, fix: bo
     foreign = Document(doc.path, [pg for pg in doc.pages if is_foreign(pg)])
     rep.hand_drawn = [(pg.index, pg.name) for pg in foreign.pages]
     own = doc if not foreign.pages else Document(doc.path, [pg for pg in doc.pages if not any(pg is f for f in foreign.pages)])
+    strangers = {pg.index for pg in foreign.pages}
     for r in load_rules(rules_files):
         if ctx.kind is not None and r["applies"] not in ("any", "hand_drawn", ctx.kind):
             continue
@@ -149,7 +150,7 @@ def run(doc: Document, rules_files: list, ctx: Optional[LintCtx] = None, fix: bo
         if r["applies"] == "block":
             # block pages are NOT "free": their shapes are Text-master instances, so every rule that is not block-only (the S-rules,
             # the common rules) runs on them; block rules see every page (a link may lead to a hand-drawn one) and self-select on
-            # Bk* data, which no hand-drawn page has.
+            # Bk* data; a hand-drawn page can have a row of that kind by chance, so what they say about one is dropped.
             runs.append((r["check"], r["severity"], doc))
         elif r["applies"] != "hand_drawn":
             # only master-less (free) pages are left out of the non-block rules except FREE_RULES
@@ -162,6 +163,8 @@ def run(doc: Document, rules_files: list, ctx: Optional[LintCtx] = None, fix: bo
             runs.append((*there, foreign))
         for check, severity, target in runs:
             for v in resolve(check)(target, ctx):
+                if target is doc and v.page in strangers:
+                    continue
                 v.rule, v.severity = r["id"], severity      # the rule file is authoritative
                 if v.fix is not None and not r["auto_fixable"]:
                     v.fix = None

@@ -2,15 +2,15 @@
 
 `is_foreign(page)`: nothing on the page comes from visiowork. ONE visiowork shape makes it an ordinary page, judged by every rule as
 before: a damaged generated page must not escape its rules by looking hand-drawn. What marks a shape (nested in a group or not):
-  * a master of the shipped stencil. Names nobody else uses (WaveBlock, SYNC2, PortIn, DFF-CLR ...) count by themselves. Plain words
-    (Text, Module, port, gate, ff, junction) also occur in other stencils, so they count with visiowork's own cell `User.One`, which
-    every master of the stencil has; "Dynamic connector" is Visio's own and never counts;
-  * Shape Data visiowork writes: any Bk<Name>, or a row of MARK_DATA (Net, Scope, Role, DomainColor ...), spelled exactly so. Its rows Box
-    and Lane are everyday words and never stand alone, so they do not count. Net, Scope and Role are words others may use too: such a page
-    is then judged as an ordinary one, the safe side;
-  * the User cells One, IsWD (a waveform diagram's frame, which has no master).
-Every instance of a visiowork master inherits User.One and most inherit such Shape Data, so ungrouping, renaming or recolouring does
-not remove the mark. A page with no shape at all is not foreign (nothing on it was drawn by anybody).
+  * a master of the shipped stencil. Names nobody else uses (WaveBlock, WaveLane ...) count by themselves. Names other stencils have too
+    (INV, AND2, DFF, PortIn, SYNC2, Text, Module, gate ...) count with visiowork's own cell `User.One`, which every master of the stencil
+    has; "Dynamic connector" is Visio's own and never counts. `User.One` on any other shape is somebody else's cell;
+  * Shape Data visiowork writes: a row of MARK_BLOCK (BkKind, BkId ...) or of MARK_DATA (Net, Scope, Role, DomainColor ...), spelled exactly
+    so. Its rows Box and Lane are everyday words and never stand alone, so they do not count. Net, Scope and Role are words others may use
+    too: such a page is then judged as an ordinary one, the safe side;
+  * the User cell IsWD (a waveform diagram's frame, which has no master).
+A generated page that lost its master links, its Shape Data or its User cells (one of the three, on every shape) is still told by the
+others. A page with no shape at all is not foreign (nothing on it was drawn by anybody).
 
 Free pages (runner.is_free: no 2-D shape has a master) are another question: a page can be free and foreign (a state diagram of plain
 shapes), free and ordinary (plain shapes and one wire with Shape Data Net), or foreign and not free (Visio's own Box, Circle ...).
@@ -25,21 +25,28 @@ from __future__ import annotations
 import math
 import re
 
-from visiowork.vsdx.drawn import _at, drawn
+from visiowork.vsdx.drawn import LETTERS, _at, drawn
 from visiowork.vsdx.read import provisional
 from visiowork.vsdx.xml import V
 from .common import _v
 
 # masters of stencil/visiowork.vssx (tests/unit/test_lint_hand.py compares the two lists)
-OWN_MASTERS = {"DFF", "DFF-CLR", "DFF-SET", "DFFE", "AND2", "NAND2", "OR2", "NOR2", "XOR2", "XNOR2", "INV", "BUF", "PortIn", "PortOut",
-               "PortInOut", "SYNC2", "SYNC3", "sync_cell", "WaveEdge", "WaveSpan", "WaveBlock", "WaveFrame", "WaveHeader", "WaveName",
-               "WaveBlockPhase", "WaveLane", "WaveTail", "WaveDiagram"}
-PLAIN_MASTERS = {"Text", "Module", "port", "gate", "ff", "junction"}
-MARK_USER = {"One", "IsWD"}
+OWN_MASTERS = {"WaveEdge", "WaveSpan", "WaveBlock", "WaveFrame", "WaveHeader", "WaveName", "WaveBlockPhase", "WaveLane", "WaveTail",
+               "WaveDiagram"}
+PLAIN_MASTERS = {"Text", "Module", "port", "gate", "ff", "junction", "DFF", "DFF-CLR", "DFF-SET", "DFFE", "AND2", "NAND2", "OR2", "NOR2",
+                 "XOR2", "XNOR2", "INV", "BUF", "PortIn", "PortOut", "PortInOut", "SYNC2", "SYNC3", "sync_cell"}
 MARK_DATA = {"Net", "Scope", "Role", "DomainColor", "BoxParent", "LabelKey", "LabelAt", "UnitNs", "BlockOf", "NetRole"}
+# the Shape Data of a block figure's shapes (the same test compares it with what block/build.py writes)
+MARK_BLOCK = {"BkAt", "BkBandDir", "BkBus", "BkCell", "BkClass", "BkDiagram", "BkDir", "BkEdge", "BkFill", "BkFlow", "BkGated", "BkGrid", "BkId",
+              "BkIn", "BkKind", "BkLabel", "BkLane", "BkLayout", "BkLeft", "BkLink", "BkName", "BkNote", "BkOwner", "BkPeer", "BkPort", "BkRight",
+              "BkRole", "BkShared", "BkShowId", "BkSide", "BkTo"}
 
-LABEL_HIT = 0.04        # C008 / D004: inches two texts, or a text and a box, may overlap in x or in y
-LETTERS = (0.25, 0.8)   # D004: the letters of a line of text, as shares of its height from below (the rest is line spacing)
+LABEL_HIT = 0.04        # C008 / D004: inches along a line of text that may be covered (half of a shorter one)
+LETTER_HIT = (0.008, 0.05, 0.15)        # C008 / D004: how much of the height of its letters may be: inches, or this share of large type, at
+                                        # most that share of small type (a text between two lines of another covers 0.18)
+FRAME_SHARE = 0.25      # C008: a box whose inner boxes take this share of it is a frame round them, not a block with an icon in it
+FRAME_BLOCK = (0.5, 0.25)       # C008: so is a box round one of this size (longer, shorter side) that has a text or a line glued to it
+AT_BORDER = 0.05        # C008: an end this close to the outline of the shape it is glued to stands on its border
 PIN_TOL = 0.01          # C009
 GLUE_TOL = 0.02         # C010
 GAP, GAP_RUN = 0.2, 0.05        # C011: closer than GAP over more than GAP_RUN
@@ -51,9 +58,9 @@ NEST = 0.02             # C004: inches a box may stick out of the box it stands 
 # ---------------------------------------------------------------- whose page is it
 def _marked(master, data, user) -> bool:
     name = re.sub(r"\.\d+$", "", master or "")               # Visio numbers a second master of one name: "WaveBlock.35"
-    if name in OWN_MASTERS or MARK_USER & set(user):
+    if name in OWN_MASTERS or "IsWD" in user or name in PLAIN_MASTERS and "One" in user:
         return True
-    return bool(MARK_DATA & set(data)) or any(re.match(r"Bk[A-Z]", k) for k in data)
+    return bool((MARK_DATA | MARK_BLOCK) & set(data))
 
 
 def _marked_inside(page) -> bool:
@@ -166,22 +173,27 @@ def _bite(poly, rect, tol: float):
     return (w, h) if min(w, h) > tol else None
 
 
-def _hit(polys, text, tol: float):
-    """((width, height), line) of the line of `text` that one of `polys` covers most; None when no more than `tol` is covered. Line by line, each
-    as wide as its own letters; a text that lies between two lines covers a part of both, so their covered heights count together."""
-    best, high = None, 0.0
-    for said, rect in text.parts:
-        spans = [c for c in (_covered(p, rect) for p in polys) if c and c[0][1] - c[0][0] > tol]
+def _hit(polys, text, touch: bool = False):
+    """((width, height), line) of the line of `text` that one of `polys` covers most; None when its letters are clear (LABEL_HIT, LETTER_HIT;
+    `touch`: when nothing of them is covered). What is judged is the band the letters stand in, not the line spacing round it, at every type
+    size; the size returned is what is covered of the whole line. Line by line, each as wide as its own letters; a text that lies between two
+    lines covers a part of both, so what it covers counts together."""
+    best, much = None, 0.0
+    for (said, rect), (_, band) in zip(text.parts, text.letters):
+        wide = 0.0 if touch else min(LABEL_HIT, math.dist(band[0], band[1]) / 2)
+        spans = [(c, p) for c, p in ((_covered(p, band), p) for p in polys) if c and c[0][1] - c[0][0] > wide]
         if not spans:
             continue
-        top = -math.inf
-        for lo, hi in sorted(c[1] for c in spans):
+        top, high = -math.inf, 0.0
+        for lo, hi in sorted(c[1] for c, _ in spans):
             high += max(hi - max(lo, top), 0.0)
             top = max(top, hi)
-        size = max(((c[0][1] - c[0][0], c[1][1] - c[1][0]) for c in spans), key=lambda s: s[0] * s[1])
+        tall = math.dist(band[0], band[3])
+        much += high / min(max(LETTER_HIT[0], LETTER_HIT[1] * tall), LETTER_HIT[2] * tall)              # over 1: too much
+        size = max(((c[0][1] - c[0][0], c[1][1] - c[1][0]) for c in (_covered(p, rect) for _, p in spans)), key=lambda s: s[0] * s[1])
         if best is None or size[0] * size[1] > best[0][0] * best[0][1]:
             best = size, said
-    return best if high > tol else None
+    return best if much > (0.0 if touch else 1.0) else None
 
 
 def _ring(b) -> list:
@@ -280,6 +292,14 @@ def _overlap(x, y):
     return min(both) if all(both) else None
 
 
+def _copy(a, b) -> bool:
+    """Two boxes of one size and one text on the same spot: C004 reports them, D004 does not repeat it."""
+    if a.parent or b.parent or a.one_d or b.one_d or not a.text or a.text != b.text:
+        return False
+    pa, pb = ([q for r in _solid(s) for q in r] for s in (a, b))
+    return bool(pa and pb) and _within(_extent(pa), _extent(pb)) and _within(_extent(pb), _extent(pa))
+
+
 def c004(doc, ctx) -> list:
     """Two boxes that overlap in part. A box inside another is a drawing of nesting, not a defect; a text without a box is no box. Two of one
     size and one text on the same spot are a copy somebody left on its original."""
@@ -290,7 +310,7 @@ def c004(doc, ctx) -> list:
         boxes = [x for x in boxes if max(x[2][2] - x[2][0], x[2][3] - x[2][1]) > 0.1]            # a dot on a border is a dot
         for i, (a, pa, ba) in enumerate(boxes):
             for b, pb, bb in boxes[i + 1:]:
-                if _within(ba, bb) and _within(bb, ba) and a.text and a.text == b.text:
+                if not _apart(ba, bb) and _copy(a, b):
                     out.append(_say(pg, f"{_name(a)} and {_name(b)} lie on each other at {a.at(ba[:2])}: a copy left on its original?",
                                     [a.id, b.id], p))
                     continue
@@ -318,65 +338,108 @@ def c005(doc, ctx) -> list:
 
 
 # ---------------------------------------------------------------- C008 / D004: texts
-def _is_frame(s, pg) -> bool:
-    """A box other boxes stand in: a group with children, or a shape another drawn box lies inside of."""
-    if s.kids:
-        return True
-    b = s.box
-    return any(o is not s and not o.one_d and o.shown and o.bodies and _within(o.box, b)
-               and (o.box[2] - o.box[0]) * (o.box[3] - o.box[1]) < 0.98 * (b[2] - b[0]) * (b[3] - b[1])
-               and max(o.box[2] - o.box[0], o.box[3] - o.box[1]) > 0.1 for o in pg.shapes.values())
+def _inner(s, pg) -> tuple:
+    """(is a box drawn inside the shape's outline?, is the shape a frame round such boxes: FRAME_SHARE, FRAME_BLOCK)."""
+    b = _extent([q for r in s.bodies for q in r])
+    whole = (b[2] - b[0]) * (b[3] - b[1])
+    size = {o.id: (o.box[2] - o.box[0]) * (o.box[3] - o.box[1]) for o in pg.shapes.values()
+            if o is not s and not o.one_d and o.shown and o.bodies and _within(o.box, b) and max(o.box[2] - o.box[0], o.box[3] - o.box[1]) > 0.1}
+    kept: list = []
+    took = 0.0
+    for i, a in sorted(size.items(), key=lambda kv: -kv[1]):
+        if a >= 0.98 * whole or any(_within(pg.shapes[i].box, k) for k in kept):
+            continue
+        o = pg.shapes[i]
+        kept.append(o.box)
+        took += a
+        sides = sorted((o.box[2] - o.box[0], o.box[3] - o.box[1]))
+        if took >= FRAME_SHARE * whole or sides[1] >= FRAME_BLOCK[0] and sides[0] >= FRAME_BLOCK[1] and (o.text or o.id in pg.glued):
+            return True, True
+    return bool(kept), False
 
 
-def _background(box, line, text) -> bool:
-    """A leaf box this line's label may lie on: it is behind the line, the line itself runs over it and does not end on it by glue,
-    and it has no text, or a heading (text at its top or bottom) clear of the label. An outlined one must hold the whole label."""
-    if box.z > line.z or any(line.page.glue.get((line.id, e), (None,))[0] == box.id for e in ("begin", "end")):
+def _runs_in(line, box) -> bool:
+    """The line itself runs, or ends, inside the box. One glued to the box comes in from its border; one glued to its middle belongs to it as
+    to any block."""
+    at = [q for e, q in zip(("begin", "end"), getattr(line, "ends", ())) if line.page.glue.get((line.id, e), (None,))[0] == box.id]
+    edges = [(p, q) for r in box.bodies for p, q in zip(r, r[1:])]
+    if any(min(_from_edge(q, *e) for e in edges) > AT_BORDER for q in at):
         return False
-    if box.text_box is not None and (_hit([r for _, r in box.text_box.parts], text, 0.0) or int(box.num("VerticalAlign", 1)) == 1):
-        return False
-    if box.lined and not _within(_extent(text.rect), box.box):
-        return False
+    if not line.paths:                                          # not routed yet: only its ends are known
+        return any(len(_common(_ring((x - 0.01, y - 0.01, x + 0.01, y + 0.01)), _hull(b))) > 2 for x, y in getattr(line, "ends", ()) for b in box.bodies)
     return any(sum(_inside_len(a, b, _hull(body)) for a, b, _ in _pieces(line)) > 0.05 for body in box.bodies)
 
 
-def _obstacles(pg) -> list:
-    """[(shape, polygons, box, is a box)] of what a line's label must keep off: leaf boxes with a fill or a text, and texts drawn
-    outside such a box (free text, the heading of a frame)."""
-    out = []
-    for s in pg.shapes.values():
-        if s.one_d or not s.shown:
-            continue
-        leaf = bool(s.bodies) and (s.filled or s.text_box is not None) and not _is_frame(s, pg)
-        polys = list(s.bodies) if leaf else []
-        if s.text_box is not None and not leaf:
-            polys = [r for _, r in s.text_box.parts]
-        if polys:
-            out.append((s, polys, _extent([q for r in polys for q in r]), leaf))
-    return out
+def _from_edge(q, a, b) -> float:
+    """Distance of point q from segment a - b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy or 1.0)
+    t = min(max(t, 0.0), 1.0)
+    return math.dist(q, (a[0] + t * dx, a[1] + t * dy))
+
+
+def _background(box, line, text) -> bool:
+    """A box without boxes in it that this line's label may lie on: it is behind the line, the line itself runs over it, and it has no text, or
+    a heading (text at its top or bottom) clear of the label. An outlined one must hold the whole label."""
+    if box.z > line.z:
+        return False
+    if box.text_box is not None and (_hit([r for _, r in box.text_box.letters], text, True) or int(box.num("VerticalAlign", 1)) == 1):
+        return False
+    if box.lined and not _within(_extent(text.rect), box.box):
+        return False
+    return _runs_in(line, box)
+
+
+class Obstacle:
+    """A shape a line's label must keep off: a block (the area it paints) and the text of any shape, wherever it stands.
+    `hit(line, text)` -> (what _hit says, is it the block?) or None."""
+
+    def __init__(self, s, pg) -> None:
+        self.s, self.pg = s, pg
+        self.block = bool(s.bodies) and (s.filled or s.text_box is not None)
+        self.letters = [r for _, r in s.text_box.letters] if s.text_box is not None else []
+        pts = [q for r in (s.bodies if self.block else []) for q in r] + [q for r in self.letters for q in r]
+        self.box = _extent(pts) if pts else None
+        self._inner = None
+
+    def _free(self, line, text) -> bool:
+        """The label may lie on the shape's area: a frame round other boxes, or a background."""
+        if self._inner is None:
+            self._inner = _inner(self.s, self.pg)
+        holds, frame = self._inner
+        if frame or holds and not (self.s.filled and self.s.z > line.z) and _runs_in(line, self.s):
+            return True
+        return not holds and _background(self.s, line, text)
+
+    def hit(self, line, text):
+        h = _hit(self.s.bodies, text) if self.block else None
+        if h and not self._free(line, text):
+            return h, True
+        h = _hit(self.letters, text) if self.letters else None
+        return (h, False) if h else None
 
 
 def c008(doc, ctx) -> list:
-    """The text of a line, where it is drawn and wrapped as Visio wraps it, on a box it does not belong to or on another line's text."""
+    """The text of a line, where it is drawn and wrapped as Visio wraps it, on a box it does not belong to, on a text or on another line's text."""
     out = []
     for p, pg in _each(doc):
         labels = [(s, s.text_box) for s in pg.shapes.values() if s.one_d and s.text_box is not None]
-        obst = _obstacles(pg) if labels else []
+        obst = [Obstacle(s, pg) for s in pg.shapes.values() if not s.one_d and s.shown] if labels else []
+        obst = [o for o in obst if o.box]
         labels = [(s, t, _extent(t.rect)) for s, t in labels]
         for i, (s, t, b) in enumerate(labels):
-            for o, polys, ob, leaf in obst:
-                if _apart(b, ob, LABEL_HIT * 0.5) or _symbol(s, o):
-                    continue
-                hit = _hit(polys, t, LABEL_HIT)
-                if hit and not (leaf and _background(o, s, t)):
-                    bite = hit[0]
-                    what = _name(o) if leaf else f"the text {_short(o.text)!r} of shape {o.id}"
-                    out.append(_say(pg, f"the text {_short(s.text)!r} of line {s.id} lies on {what}: {bite[0]:.2f} x {bite[1]:.2f} in of {_which(t, hit[1])} "
-                                        f"are covered; the text is drawn from {s.at(b[:2])} to {s.at(b[2:])}{_wrapped(t)}", [s.id, o.id], p))
+            hits = [(o, h) for o in obst if not _apart(b, o.box) and not _symbol(s, o.s) for h in [o.hit(s, t)] if h]
+            for o, (hit, block) in hits:
+                if block and not o.s.text and any(on and x is not o and _within(o.box, x.box) and not _within(x.box, o.box) for x, (_, on) in hits):
+                    continue                                                  # an icon in a block that is reported
+                bite = hit[0]
+                what = _name(o.s) if block else f"the text {_short(o.s.text)!r} of shape {o.s.id}"
+                out.append(_say(pg, f"the text {_short(s.text)!r} of line {s.id} lies on {what}: {bite[0]:.2f} x {bite[1]:.2f} in of {_which(t, hit[1])} "
+                                    f"are covered; the text is drawn from {s.at(b[:2])} to {s.at(b[2:])}{_wrapped(t)}", [s.id, o.s.id], p))
             for s2, t2, b2 in labels[i + 1:]:
-                if _apart(b, b2, LABEL_HIT * 0.5) or _symbol(s, s2):
+                if _apart(b, b2) or _symbol(s, s2):
                     continue
-                hit = _hit([r for _, r in t2.parts], t, LABEL_HIT)
+                hit = _hit([r for _, r in t2.letters], t)
                 if hit:
                     bite = hit[0]
                     out.append(_say(pg, f"the texts {_short(s.text)!r} of line {s.id} and {_short(s2.text)!r} of line {s2.id} lie on each "
@@ -429,13 +492,13 @@ def d004(doc) -> list:
         texts = [(s, s.text_box, _extent(s.text_box.rect)) for s in pg.shapes.values() if not s.one_d and s.text_box is not None]
         for i, (a, ta, ba) in enumerate(texts):
             for b, tb, bb in texts[i + 1:]:
-                if _apart(ba, bb, LABEL_HIT * 0.5) or _symbol(a, b):
+                if _apart(ba, bb) or _symbol(a, b):
                     continue
                 low, high = (ba, b) if a.z < b.z else (bb, a)
                 if high.filled and any(_within(low, _extent(r), 0.0) for r in high.bodies):
                     continue                                                  # the lower text is wholly behind a filled box: not seen
-                hit = _hit([r for _, r in tb.parts], ta, LABEL_HIT)
-                if hit:
+                hit = _hit([r for _, r in tb.letters], ta)
+                if hit and not _copy(a, b):
                     bite = hit[0]
                     v = _say(pg, f"the text {_short(a.text)!r} of shape {a.id} and the text {_short(b.text)!r} of shape {b.id} lie on each "
                                  f"other: {bite[0]:.2f} x {bite[1]:.2f} in of {_which(ta, hit[1])} near {a.at((max(ba[0], bb[0]), max(ba[1], bb[1])))}{_guess(ta, tb)}", [a.id, b.id], p)
@@ -466,7 +529,7 @@ def _pins(s) -> list:
       * a line or an arrow is turned along its ends, which stand at x = 0 and Width of its own box: the pin divides Begin - End as
         LocPinX divides Width, however the shape is turned or flipped;
       * a connector's box spans its ends unturned (Width = EndX - BeginX, Height = EndY - BeginY): the same in x and in y apart;
-      * a shape whose ends are not on the line through its LocPin (at its lower edge, at half its height): Begin + the way from there to
+      * a shape whose ends are not on the line through its LocPin (at its lower edge, at half its height, at its upper edge): Begin + the way from there to
         LocPin, turned and flipped."""
     n = s.num
     w, h = n("Width"), n("Height")
@@ -477,7 +540,7 @@ def _pins(s) -> list:
     a, fx, fy = n("Angle"), (-1 if n("FlipX") else 1), (-1 if n("FlipY") else 1)
     if abs(a) < 1e-9:
         out.append((bx + f * (ex - bx), by + g * (ey - by)))
-    for y0 in (0.0, h / 2):
+    for y0 in (0.0, h / 2, h):
         dx, dy = lx * fx, (ly - y0) * fy
         out.append((bx + math.cos(a) * dx - math.sin(a) * dy, by + math.sin(a) * dx + math.cos(a) * dy))
     return out

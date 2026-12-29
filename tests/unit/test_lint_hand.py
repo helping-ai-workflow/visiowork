@@ -50,7 +50,7 @@ def test_a_clean_hand_drawn_page_has_no_finding_and_is_named(tmp_path):
     assert r.violations == [] and r.hand_drawn == [(1, "Overview")] and r.to_dict()["hand_drawn_pages"] == [1]
 
 
-@pytest.mark.parametrize("mark", [NET, ONE, NET.replace('"Net"', '"BkRole"'), NET.replace('"Net"', '"Scope"'), ONE.replace('"One"', '"IsWD"')])
+@pytest.mark.parametrize("mark", [NET, NET.replace('"Net"', '"BkRole"'), NET.replace('"Net"', '"Scope"'), ONE.replace('"One"', '"IsWD"')])
 @pytest.mark.parametrize("nested", [False, True])
 def test_one_visiowork_shape_makes_it_an_ordinary_page(tmp_path, mark, nested):
     d, p, a, b = pair()
@@ -59,6 +59,16 @@ def test_one_visiowork_shape_makes_it_an_ordinary_page(tmp_path, mark, nested):
     r = rep_of(d, tmp_path)
     assert r.hand_drawn == [] and "hand_drawn_pages" not in r.to_dict()
     assert {v.rule for v in r.violations} >= {"C003", "D005"}                 # judged as before
+
+
+@pytest.mark.parametrize("extra", [ONE, NET.replace('"Net"', '"BkCount"'), NET.replace('"Net"', '"Bkgd"')])
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_cell_one_or_a_row_that_starts_like_ours_is_no_mark(tmp_path, extra, nested):
+    d, p, a, b = pair()
+    g = p.group(4, 2, 2, 1) if nested else None
+    p.box(1 if nested else 4, 0.5 if nested else 2, 1, 0.5, "", extra=extra, into=g)
+    r = rep_of(d, tmp_path)
+    assert r.hand_drawn == [(1, "Overview")] and r.violations == []
 
 
 def test_shape_data_of_somebody_else_is_no_mark(tmp_path):

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import posixpath
 import re
 import zipfile
 import xml.etree.ElementTree as ET
@@ -21,12 +22,31 @@ _SHEET = re.compile(r"Sheet\.(\d+)!")
 
 
 def _rels(z, part: str) -> dict:
+    """{relationship id: name of the part it leads to in the package} of a part. A target is relative to the part's folder, or absolute
+    (`/visio/pages/page1.xml`)."""
     d, f = part.rsplit("/", 1)
     name = f"{d}/_rels/{f}.rels"
     if name not in z.namelist():
         return {}
     root = ET.fromstring(z.read(name))
-    return {r.get("Id"): r.get("Target") for r in root.findall("{%s}Relationship" % PRNS)}
+    return {r.get("Id"): posixpath.normpath(posixpath.join("/", d, r.get("Target") or "")).lstrip("/")
+            for r in root.findall("{%s}Relationship" % PRNS)}
+
+
+def _drop_missing_masters(root, masters: dict) -> None:
+    """A shape that names a master the document does not have (or that has no shape in it) stands as a shape without one, and so do the
+    children it took from that master. Changes the parsed page, so every reader sees the same."""
+    def walk(el, mid, lost):
+        for s in el.findall(V + "Shapes/" + V + "Shape"):
+            m, gone = mid, lost
+            if s.get("Master") is not None:
+                m, gone = s.get("Master"), s.get("Master") not in masters
+                if gone:
+                    del s.attrib["Master"]
+            if s.get("MasterShape") is not None and (gone or m in masters and s.get("MasterShape") not in masters[m][1]):
+                del s.attrib["MasterShape"]
+            walk(s, m, gone)
+    walk(root, None, False)
 
 
 def _cellmap(el, out: dict, prefix: str = "") -> None:
@@ -70,14 +90,17 @@ class Package:
             if "visio/masters/masters.xml" in z.namelist():
                 rel = _rels(z, "visio/masters/masters.xml")
                 for m in ET.fromstring(z.read("visio/masters/masters.xml")).findall(V + "Master"):
-                    root = ET.fromstring(z.read("visio/masters/" + rel[m.find(V + "Rel").get(RID)]))
+                    root = ET.fromstring(z.read(rel[m.find(V + "Rel").get(RID)]))
                     flat = {s.get("ID"): s for s in root.iter(V + "Shape")}
-                    top = root.find(V + "Shapes").find(V + "Shape")
+                    top = root.find(V + "Shapes/" + V + "Shape")
+                    if top is None:
+                        continue                 # an empty master has no cells to give
                     self.masters[m.get("ID")] = (m.get("NameU"), flat, top)
             rel = _rels(z, "visio/pages/pages.xml")
             self.pages = []
             for p in ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page"):
-                root = ET.fromstring(z.read("visio/pages/" + rel[p.find(V + "Rel").get(RID)]))
+                root = ET.fromstring(z.read(rel[p.find(V + "Rel").get(RID)]))
+                _drop_missing_masters(root, self.masters)
                 self.pages.append((p, root))
             names = set(z.namelist())
             self.document_xml = z.read("visio/document.xml") if "visio/document.xml" in names else None      # styles and fonts,

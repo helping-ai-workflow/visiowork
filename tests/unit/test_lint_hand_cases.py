@@ -1,0 +1,295 @@
+"""More of visiowork/lint/hand.py: whose page it is when marks are lost or shared, blocks and frames, texts outside their shapes, type of every
+size, the limits of each rule from both sides."""
+import io
+import pathlib
+import zipfile
+import xml.etree.ElementTree as ET
+
+import pytest
+from hand_page import MASTERS, HandDoc
+
+from visiowork.lint import hand
+from visiowork.vsdx import read
+from visiowork.vsdx.xml import V
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+ONE = '<Section N="User"><Row N="One"><Cell N="Value" V="1"/></Row></Section>'
+
+
+def found(d, tmp_path):
+    from visiowork.check import check
+    return sorted((v.rule, v.severity, *sorted(v.shape_ids)) for v in check(d.save(tmp_path / "d.vsdx")).violations)
+
+
+def start(**kw):
+    d = HandDoc()
+    p = d.page(**kw)
+    return d, p, p.box(2, 5, 1, 0.8, "pipe_core"), p.box(6, 5, 1, 0.8, "check_unit")
+
+
+def label(p, a, b, text, at, **kw):
+    """A line between the boxes, whose text stands at `at`."""
+    return p.line((2.5, 5), (5.5, 5), text, begin=(a, 2), end=(b, 1), txt=at, **kw)
+
+
+# ---------------------------------------------------------------- whose page
+def renamed(d, tmp_path, name, one=False):
+    """The document with its master Box under another name, with the cell User.One or without."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(d.data())) as z, zipfile.ZipFile(out, "w") as o:
+        for n in z.namelist():
+            t = z.read(n).decode("utf-8")
+            if n.endswith("masters/masters.xml"):
+                t = t.replace('NameU="Box" Name="Box"', f'NameU="{name}" Name="{name}"')
+            if n.endswith("masters/master1.xml") and one:
+                t = t.replace('<Section N="Geometry"', ONE + '<Section N="Geometry"', 1)
+            o.writestr(n, t)
+    f = tmp_path / "n.vsdx"
+    f.write_bytes(out.getvalue())
+    return str(f)
+
+
+@pytest.mark.parametrize("name", sorted(hand.PLAIN_MASTERS) + ["INV.35"])
+def test_a_persons_own_stencil_may_use_the_names_of_gates(tmp_path, name):
+    from visiowork.check import check
+    d, p, a, b = start()
+    label(p, a, b, "data", (4, 5.1))
+    r = check(renamed(d, tmp_path, name))
+    assert r.hand_drawn == [(1, "Overview")] and r.violations == []
+    assert check(renamed(d, tmp_path, name, one=True)).hand_drawn == []
+
+
+def test_a_name_only_visiowork_uses_counts_by_itself(tmp_path):
+    d, *_ = start()
+    for name in sorted(hand.OWN_MASTERS):
+        assert not hand.is_foreign(read.read(renamed(d, tmp_path, name)).pages[0]), name
+    assert "Box" in MASTERS
+
+
+def without(path, what) -> bytes:
+    """A generated file whose every shape lost its link to a master, its Shape Data ("Property") or its User cells, the masters' too."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(path) as z, zipfile.ZipFile(out, "w") as o:
+        for n in z.namelist():
+            data = z.read(n)
+            if n.endswith(".xml") and ("/pages/page" in n or "/masters/master" in n) and not n.endswith(("pages.xml", "masters.xml")):
+                root = ET.fromstring(data)
+                for s in root.iter(V + "Shape"):
+                    if what == "Master":
+                        s.attrib.pop("Master", None), s.attrib.pop("MasterShape", None)
+                    for sec in [x for x in s.findall(V + "Section") if x.get("N") == what]:
+                        s.remove(sec)
+                data = ET.tostring(root)
+            o.writestr(n, data)
+    return out.getvalue()
+
+
+GENERATED = sorted((ROOT / "tests/fixtures").rglob("*.vsdx"))
+
+
+@pytest.mark.parametrize("what", ["Master", "Property", "User"])
+@pytest.mark.parametrize("path", GENERATED, ids=lambda f: "-".join(f.relative_to(ROOT / "tests/fixtures").parts))
+def test_a_generated_page_that_lost_one_kind_of_mark_keeps_its_rules(path, what):
+    pages = read.read(without(path, what)).pages
+    assert any(p.shapes for p in pages)
+    for pg in pages:
+        assert not hand.is_foreign(pg), pg.name
+
+
+def test_the_shape_data_of_block_figures_is_listed():
+    import re
+    said = set()
+    for f in (ROOT / "visiowork" / "block").glob("*.py"):
+        said |= set(re.findall(r'"(Bk[A-Z]\w*)"\s*:', f.read_text(encoding="utf-8")))
+    assert said and said <= hand.MARK_BLOCK
+
+
+# ---------------------------------------------------------------- C008: blocks, icons, frames
+def grouped(p, x, y, w, h):
+    """A group with an outline and a fill of its own."""
+    g = p.group(x, y, w, h)
+    pts = [(0, 0), (w, 0), (w, h), (0, h), (0, 0)]
+    from hand_page import geometry
+    p.xml[g][1] += geometry(pts)
+    return g
+
+
+@pytest.mark.parametrize("small", [None, 0.2, 0.4])
+@pytest.mark.parametrize("group", [False, True])
+def test_c008_a_block_with_an_icon_in_it_is_a_block(tmp_path, small, group):
+    d, p, a, b = start()
+    q = grouped(p, 4, 6, 2, 1) if group else p.box(4, 6, 2, 1, "xfer_a")
+    if small:
+        p.box(*((1.6, 0.6) if group else (4.6, 6.1)), small, small, "", into=q if group else None)
+    n = label(p, a, b, "data", (3.4, 6))
+    assert found(d, tmp_path) == [("C008", "error", q, n)]
+
+
+def test_c008_a_label_on_the_icon_is_one_finding(tmp_path):
+    d, p, a, b = start()
+    q = p.box(4, 6, 2, 1, "xfer_a")
+    p.box(4.7, 6, 0.3, 0.3, "")
+    n = label(p, a, b, "data", (4.7, 6))
+    assert found(d, tmp_path) == [("C008", "error", q, n)]
+
+
+@pytest.mark.parametrize("inner", [[(3.2, 7, 1.2, 0.6), (4.8, 7, 1.2, 0.6)], [(2, 7.6, 0.8, 0.4)]])
+def test_c008_a_label_inside_a_container_is_clean(tmp_path, inner):
+    """Round two blocks, or round a small one in a corner; the label's own line runs elsewhere. On a block in it, it is reported."""
+    d, p, a, b = start()
+    p.box(4, 6.8, 5.6, 2.4, "chip_top", valign=0)
+    ids = [p.box(*r, "s0") for r in inner]
+    label(p, a, b, "data", (4, 6.2))
+    assert found(d, tmp_path) == []
+    n = label(p, a, b, "req", inner[0][:2])
+    assert [f for f in found(d, tmp_path) if f[0] == "C008"] == [("C008", "error", ids[0], n)]
+
+
+def test_c008_a_line_that_runs_in_a_box_with_small_ones_makes_it_a_frame(tmp_path):
+    for y, want in ((5, 0), (7, 1)):
+        d, p, a, b = start()
+        q = p.box(4, y, 2, 1, "")
+        p.box(4.8, y + 0.3, 0.2, 0.2, "")
+        n = label(p, a, b, "data", (4, y + 0.1))
+        assert found(d, tmp_path) == [("C008", "error", q, n)] * want
+
+
+@pytest.mark.parametrize("via", [False, True])
+def test_c008_a_line_from_the_frames_own_border(tmp_path, via):
+    """From the left border of the frame to a block outside it on the right, through the frame. From a block's border outwards it is on the block."""
+    d, p, a, b = start()
+    q = p.box(4, 2, 3, 1.4, "chip_top", valign=0)
+    n = p.line((2.5, 2), (5.5, 4.6), "data", begin=(q, 1), end=(b, 4), via=((5.5, 2),) if via else (), txt=(3.4, 2.1) if via else (3, 2.3))
+    p.connects[-1] = p.connects[-1].replace('ToCell="Connections.X4" ToPart="103"', 'ToCell="PinX" ToPart="3"')
+    assert found(d, tmp_path) == []
+    d, p, a, b = start()
+    n = label(p, a, b, "data", (2.3, 5.25))
+    assert found(d, tmp_path) == [("C008", "error", a, n)]
+
+
+def test_c008_a_background_is_behind_the_line_and_holds_the_whole_label(tmp_path):
+    for x, first, want in ((4, True, 0), (4, False, 1), (3.2, True, 1)):
+        d = HandDoc()
+        p = d.page()
+        bg = p.box(4, 5, 1.6, 0.9, "") if first else None
+        a, b = p.box(2, 5, 1, 0.8, "pipe_core"), p.box(6, 5, 1, 0.8, "check_unit")
+        n = label(p, a, b, "data", (x, 5.1))
+        bg = bg or p.box(4, 5, 1.6, 0.9, "")
+        assert found(d, tmp_path) == [("C008", "error", *sorted((bg, n)))] * want
+
+
+# ---------------------------------------------------------------- C008: texts outside their shape
+BELOW = dict(TxtPinX=0.3, TxtPinY=-0.15, TxtWidth=1.2, TxtHeight=0.2, TxtLocPinX=0.6, TxtLocPinY=0.1)
+
+
+def test_c008_the_caption_under_an_icon_is_an_obstacle(tmp_path):
+    for y, want in ((1.55, 1), (1.2, 0)):
+        d, p, a, b = start()
+        q = p.box(4, 2, 0.6, 0.6, "icon caption", more=BELOW)
+        n = p.line((2.5, 1.0), (5.5, 1.0), "req", begin=(a, "pin"), end=(b, "pin"), txt=(4, y))
+        assert found(d, tmp_path) == [("C008", "error", q, n)] * want
+
+
+def test_c008_the_caption_of_a_group_is_an_obstacle(tmp_path):
+    d, p, a, b = start()
+    g = p.group(4, 2, 0.6, 0.6, text="icon caption")
+    p.xml[g][1] += "".join(f'<Cell N="{k}" V="{v}"/>' for k, v in BELOW.items())
+    p.box(0.3, 0.3, 0.6, 0.6, "", into=g)
+    n = p.line((2.5, 1.0), (5.5, 1.0), "req", begin=(a, "pin"), end=(b, "pin"), txt=(4, 1.57))
+    assert found(d, tmp_path) == [("C008", "error", g, n)]
+
+
+# ---------------------------------------------------------------- the letters, not the line spacing
+@pytest.mark.parametrize("size", [3, 4, 8, 20, 40, 72])
+@pytest.mark.parametrize("side", [1, -1])
+def test_letters_on_a_box_are_found_at_every_size_and_line_spacing_is_not(tmp_path, size, side):
+    """The box covers a third of the letters' height, or only spacing above (below) them."""
+    line = size * 1.2 / 72
+    edge = line * (0.3 if side > 0 else 0.25)                       # from the middle of the line to the end of the letters
+    for into, want in ((edge - line * 0.18, 1), (edge + 0.002, 0)):
+        d, p, a, b = start(h=14)
+        q = p.box(4, 9 + side * (into + 1), 2, 2, "")
+        n = p.line((2.5, 5), (5.5, 5), "no", begin=(a, 2), end=(b, 1), txt=(4, 9), size=size)
+        assert found(d, tmp_path) == [("C008", "error", q, n)] * want
+        d, p, a, b = start(h=14)
+        t, s = p.note(4, 9, 4, 1.4, "no", size=size), p.note(4, 9 + side * (into + line * (0.25 if side > 0 else 0.3)), 4, 1.4, "no", size=size)
+        assert found(d, tmp_path) == [("D004", "error", t, s)] * want
+
+
+@pytest.mark.parametrize("size", [4, 8, 24])
+def test_d004_a_text_between_two_lines_of_another(tmp_path, size):
+    d = HandDoc()
+    p = d.page()
+    a, b = p.note(4, 4, 4, 1, "every sample\nexcept last", size=size), p.note(4, 4, 4, 1, "remark", size=size)
+    assert found(d, tmp_path) == [("D004", "error", a, b)]
+
+
+# ---------------------------------------------------------------- C004 / D004, C009
+@pytest.mark.parametrize("fill", [0, 1])
+def test_a_copy_left_on_its_original_is_one_finding(tmp_path, fill):
+    d = HandDoc()
+    p = d.page()
+    a, b = p.box(3, 3, 1, 0.8, "pulse_a", fill=fill), p.box(3, 3, 1, 0.8, "pulse_a", fill=fill)
+    x, y = p.note(6, 3, 1, 0.3, "remark"), p.note(6, 3, 1, 0.3, "remark")                     # texts without a box: no C004
+    assert found(d, tmp_path) == [("C004", "warn", a, b), ("D004", "error", x, y)]
+
+
+@pytest.mark.parametrize("share", [0.0, 0.5, 1.0])
+def test_c009_a_shape_whose_ends_lie_on_one_of_its_edges(tmp_path, share):
+    """0.4 in high, its ends at the bottom, in the middle or at the top of it."""
+    for off, want in ((0.0, 0), (0.05, 1)):
+        d, p, a, b = start()
+        n = p.line((3, 2), (5, 2), "", geo=[(0, 0.4 * share), (1, 0), (1.1, 0.4), (2, 0.4 * share)], master=None, begin=(a, "pin"), end=(b, "pin"),
+                   shift=(0.0, 0.2 - 0.4 * share + off))
+        assert found(d, tmp_path) == [("C009", "error", n)] * want
+
+
+# ---------------------------------------------------------------- the limits, from both sides
+def test_c009_pin_tol(tmp_path):
+    for off, want in ((0.009, 0), (0.011, 1)):
+        d, p, a, b = start()
+        n = p.line((3, 2), (5, 2), "", begin=(a, "pin"), end=(b, "pin"), shift=(0, off))
+        assert found(d, tmp_path) == [("C009", "error", n)] * want
+
+
+def test_c010_glue_tol(tmp_path):
+    for off, want in ((0.019, 0), (0.021, 1)):
+        d, p, a, b = start()
+        n = p.line((2.5, 5), (5.5, 5 + off), "", begin=(a, 2), end=(b, 1))
+        assert found(d, tmp_path) == [("C010", "error", b, n)] * want
+
+
+def test_c011_gap(tmp_path):
+    for gap, want in ((0.199, 1), (0.201, 0)):
+        d, p, a, b = start()
+        n, m = (p.line((3, y), (5, y), "", begin=(a, "pin"), end=(b, "pin")) for y in (2, 2 + gap))
+        assert found(d, tmp_path) == [("C011", "warn", n, m)] * want
+
+
+def test_c013_off_page(tmp_path):
+    for off, want in ((0.049, 0), (0.051, 1)):
+        d, p, a, b = start()
+        n = p.line((3, 1), (5, 1), "", begin=(a, "pin"), end=(b, "pin"), via=((3, -off), (5, -off)))
+        assert found(d, tmp_path) == [("C013", "warn", n)] * want
+
+
+# ---------------------------------------------------------------- what is not judged
+def test_a_connector_visio_has_yet_to_walk_is_not_judged_by_its_stored_route(tmp_path):
+    for walking, want in ((True, []), (False, ["C009", "C010", "C013"])):
+        d, p, a, b = start()
+        f = {"BeginX": (3, "_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)")} if walking else {}
+        p.line((3, 1), (5, 1), "", begin=(a, 2), end=(b, "pin"), via=((3, -1), (5, -1)), shift=(0.3, 0), more=f)
+        assert [x[0] for x in found(d, tmp_path)] == want
+
+
+def test_the_inside_of_one_symbol_is_not_judged(tmp_path):
+    """Two texts, and a line's text on a box, inside one instance of a master; the same in a plain group are findings."""
+    for master, want in (("", ["C008", "D004"]), (' Master="2"', [])):
+        d, p, a, b = start()
+        g = p.group(4, 2, 2, 1)
+        p.xml[g][0] += master
+        p.note(0.5, 0.25, 0.8, 0.3, "one remark", into=g)
+        p.note(0.5, 0.27, 0.8, 0.3, "two remarks", into=g)
+        p.box(1.5, 0.75, 0.6, 0.3, "", into=g)
+        p.line((1, 0.4), (1.9, 0.4), "req", into=g, txt=(1.5, 0.75))
+        assert [x[0] for x in found(d, tmp_path)] == want

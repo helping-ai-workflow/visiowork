@@ -6,7 +6,9 @@ Box, Plain, Dynamic connector; styles; a page scale). Neutral names only.
     p.line((2.75, 5), (5.25, 5), "data", begin=(a, 2), end=(b, 1))
     d.save(path)
 
-Coordinates are drawing inches. Every shape stores all its cells, as Visio does."""
+Coordinates are drawing inches. Every shape stores all its cells. `HandDoc(inherit=True)` writes a shape as Visio does: only what differs from
+its master, whose outline, connection points and text place are formulas of its size (a computed cell Visio refreshes: F="Inh").
+`HandDoc(theme=font)`: the style sheets' font is the theme's."""
 from __future__ import annotations
 
 import io
@@ -38,14 +40,36 @@ def _rect(w, h, nofill=0) -> str:
 
 
 def geometry(pts, nofill=0, ix=0, noline=0, rows_of_master=0) -> str:
-    """`rows_of_master`: how many rows the master's section has; those the shape does not use are deleted, as Visio writes it."""
-    rows = "".join(f'<Row T="{"LineTo" if i else "MoveTo"}" IX="{i + 1}">{_cells({"X": x, "Y": y})}</Row>' for i, (x, y) in enumerate(pts))
+    """`pts`: points of a polygon, or whole rows ("ArcTo", {"X": .., "Y": .., "A": ..}). `rows_of_master`: how many rows the master's section
+    has; those the shape does not use are deleted, as Visio writes it."""
+    typed = [q if isinstance(q[0], str) else ("LineTo" if i else "MoveTo", {"X": q[0], "Y": q[1]}) for i, q in enumerate(pts)]
+    rows = "".join(f'<Row T="{t}" IX="{i + 1}">{_cells(c)}</Row>' for i, (t, c) in enumerate(typed))
     rows += "".join(f'<Row T="LineTo" IX="{i}" Del="1"/>' for i in range(len(pts) + 1, rows_of_master + 1))
     return f'<Section N="Geometry" IX="{ix}">{_cells({"NoFill": nofill, "NoLine": noline, "NoShow": 0})}{rows}</Section>'
 
 
 def _char(font, size, bold=0) -> str:
     return f'<Section N="Character"><Row IX="0">{_cells({"Font": font, "Size": size / 72, "Style": bold})}</Row></Section>'
+
+
+def _points(points, w, h, names=None) -> str:
+    return "".join(f'<Row {f"N={quoteattr(names[i])}" if names else f"IX={quoteattr(str(i))}"} T="Connection">'
+                   f'{_cells({"X": (a * w, f"Width*{a}"), "Y": (b * h, f"Height*{b}")})}</Row>' for i, (a, b) in enumerate(points))
+
+
+# what the masters of an inheriting document give their shapes, beside place and size
+GIVEN = {"Angle": 0.0, "FlipX": 0, "FlipY": 0, "FillPattern": 1, "LinePattern": 1, "VerticalAlign": 1}
+_GIVEN_TEXT = _char("Arial", 8) + '<Section N="Paragraph"><Row IX="0"><Cell N="HorzAlign" V="1"/></Row></Section>'
+
+
+def _differing(cells: dict) -> dict:
+    """The cells a shape of an inheriting document stores: those its master does not give, the pin in its box refreshed."""
+    return {k: (v[0], "Inh") if k.startswith("LocPin") and isinstance(v, tuple) else v for k, v in cells.items() if k not in GIVEN or GIVEN[k] != v}
+
+
+def paragraphs(*rows) -> str:
+    """The Paragraph section of a text whose paragraphs differ: a dict of cells each (their text: `runs`)."""
+    return '<Section N="Paragraph">' + "".join(f'<Row IX="{i}">{_cells(r)}</Row>' for i, r in enumerate(rows)) + "</Section>"
 
 
 class HandPage:
@@ -57,7 +81,8 @@ class HandPage:
         self.n = 0
         self.layers: list = []                 # (name, visible)
 
-    def add(self, attrs: str, body: str, text: str | None = None, into: int | None = None) -> int:
+    def add(self, attrs: str, body: str, text: "str | tuple | None" = None, into: int | None = None) -> int:
+        """`text` as a tuple: one string a paragraph, each set by its own Paragraph row."""
         self.n += 1
         self.xml[self.n] = [attrs, body, text, []]
         (self.tops if into is None else self.xml[into][3]).append(self.n)
@@ -66,15 +91,18 @@ class HandPage:
     # ---- 2-D
     def box(self, x, y, w, h, text="", *, master="Box", font="Arial", size=8, bold=0, fill=1, line=1, angle=0.0, flipx=0, flipy=0, into=None,
             points=SIDES, names=None, geo=None, valign=1, halign=1, more=None, extra="") -> int:
-        """A box with its centre at (x, y). `geo`: its outline in local inches; `names`: names of its connection points."""
+        """A box with its centre at (x, y). `geo`: its outline in local inches; `names`: names of its connection points; `halign` as a tuple:
+        the cells of a Paragraph row for each paragraph of a `text` given as a tuple; `font` None: that of the style sheet."""
         cells = {"PinX": x, "PinY": y, "Width": w, "Height": h, "LocPinX": (w / 2, "Width*0.5"), "LocPinY": (h / 2, "Height*0.5"),
                  "Angle": angle, "FlipX": flipx, "FlipY": flipy, "FillPattern": fill, "LinePattern": line, "VerticalAlign": valign, **(more or {})}
-        cps = "".join(f'<Row {f"N={quoteattr(names[i])}" if names else f"IX={quoteattr(str(i))}"} T="Connection">'
-                      f'{_cells({"X": (a * w, f"Width*{a}"), "Y": (b * h, f"Height*{b}")})}</Row>' for i, (a, b) in enumerate(points))
+        cps = _points(points, w, h, names)
         m = f' Master="{MASTERS[master]}"' if master else ""
-        body = _cells(cells) + (_char(font, size, bold) if text else "") + \
-            f'<Section N="Paragraph"><Row IX="0">{_cells({"HorzAlign": halign})}</Row></Section>' + \
-            (f'<Section N="Connection">{cps}</Section>' if cps else "") + (geometry(geo, rows_of_master=5 if master else 0) if geo else _rect(w, h)) + extra
+        own = not (master and self.doc.inherit)                 # it stores everything itself
+        para = paragraphs(*halign) if isinstance(halign, tuple) else paragraphs({"HorzAlign": halign})
+        body = _cells(cells if own else _differing(cells)) + \
+            (_char(font, size, bold) if text and font and (own or (font, size, bold) != ("Arial", 8, 0)) else "") + (para if own or halign != 1 else "") + \
+            (f'<Section N="Connection">{cps}</Section>' if cps and (own or points != SIDES or names) else "") + \
+            (geometry(geo, rows_of_master=5 if master else 0) if geo else _rect(w, h) if own else "") + extra
         return self.add(f'Type="Shape"{m} LineStyle="3" FillStyle="3" TextStyle="3"', body, text, into)
 
     def note(self, x, y, w, h, text, **kw) -> int:
@@ -117,8 +145,10 @@ class HandPage:
                  "TxtPinX": lx2, "TxtPinY": ly2, "TxtWidth": txtw if txtw else (1.0, "MAX(TEXTWIDTH(TheText),5*Char.Size)"), "TxtHeight": th,
                  "TxtLocPinX": (txtw or 1.0) / 2, "TxtLocPinY": th / 2, "TxtAngle": ta, **(more or {})}
         m = f' Master="{MASTERS[master]}"' if master else ""
-        body = _cells(cells) + (_char(font, size, bold) if text else "") + \
-            f'<Section N="Paragraph"><Row IX="0">{_cells({"HorzAlign": halign})}</Row></Section>' + geometry(pts, 0 if fill else 1, rows_of_master=3 if master else 0)
+        if master and self.doc.inherit:
+            cells = {k: v for k, v in cells.items() if k not in ("Angle", "LinePattern") or v != GIVEN[k]}
+        para = paragraphs(*halign) if isinstance(halign, tuple) else paragraphs({"HorzAlign": halign})
+        body = _cells(cells) + (_char(font, size, bold) if text else "") + para + geometry(pts, 0 if fill else 1, rows_of_master=3 if master else 0)
         sid = self.add(f'Type="Shape"{m} LineStyle="3" FillStyle="3" TextStyle="3"', body, text, into)
         for spec, part, cell in ((begin, 9, "BeginX"), (end, 12, "EndX")):
             if spec is not None:
@@ -135,7 +165,10 @@ class HandPage:
 
     def _shape(self, sid) -> str:
         attrs, body, text, kids = self.xml[sid]
-        t = f"<Text>{escape(text)}\n</Text>" if text else ""
+        if isinstance(text, tuple):
+            t = "<Text>" + "".join(f'<pp IX="{i}"/>{escape(x)}\n' for i, x in enumerate(text)) + "</Text>"
+        else:
+            t = f"<Text>{escape(text)}\n</Text>" if text else ""
         k = f'<Shapes>{"".join(self._shape(i) for i in kids)}</Shapes>' if kids else ""
         return f'<Shape ID="{sid}" {attrs}>{body}{t}{k}</Shape>'
 
@@ -151,8 +184,9 @@ class HandPage:
 
 
 class HandDoc:
-    def __init__(self) -> None:
+    def __init__(self, inherit: bool = False, theme: str | None = None) -> None:
         self.pages: list = []
+        self.inherit, self.theme = inherit, theme
 
     def page(self, name="Overview", w=11.0, h=8.5, scale=1.0) -> HandPage:
         self.pages.append(HandPage(self, name, w, h, scale))
@@ -171,7 +205,10 @@ class HandDoc:
                + "".join(f'<Override PartName="{p}" ContentType="application/vnd.ms-visio.{t}+xml"/>' for p, t in ct) + "</Types>"}
         out["_rels/.rels"] = rels([(REL + "document", "visio/document.xml")])
         style = _cells({"LinePattern": 1, "LineWeight": 0.01, "FillPattern": 1, "LeftMargin": 4 / 72, "RightMargin": 4 / 72, "TopMargin": 4 / 72,
-                        "BottomMargin": 4 / 72, "VerticalAlign": 1}) + _char("Calibri", 12)
+                        "BottomMargin": 4 / 72, "VerticalAlign": 1}) + _char("Themed" if self.theme else "Calibri", 12)
+        if self.theme:
+            out["visio/theme/theme1.xml"] = f'{HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>' \
+                f'<a:fontScheme name="t"><a:minorFont><a:latin typeface={quoteattr(self.theme)}/></a:minorFont></a:fontScheme></a:themeElements></a:theme>'
         out["visio/document.xml"] = f'{HEAD}<VisioDocument {NS}><StyleSheets><StyleSheet ID="0" NameU="No Style">{style}</StyleSheet>' \
             '<StyleSheet ID="3" NameU="Normal" LineStyle="0" FillStyle="0" TextStyle="0"/></StyleSheets></VisioDocument>'
         out["visio/_rels/document.xml.rels"] = rels([(REL + "masters", "masters/masters.xml"), (REL + "pages", "pages/pages.xml")])
@@ -182,6 +219,11 @@ class HandDoc:
         conn = {**xf, "BeginX": 0, "BeginY": 0, "EndX": 1, "EndY": 1, "ObjType": 2}
         for k, (nm, cells) in enumerate((("Box", xf), ("Plain", xf), ("Dynamic connector", conn))):
             geo = geometry([(0, 0), (0, 1), (1, 1)], 1) if k == 2 else _rect(1, 1)
+            if self.inherit and k < 2:
+                size = ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0))
+                geo = geometry([("LineTo" if i else "MoveTo", {"X": (a, f"Width*{a}"), "Y": (b, f"Height*{b}")}) for i, (a, b) in enumerate(size)])
+                geo = _GIVEN_TEXT + f'<Section N="Connection">{_points(SIDES, 1, 1)}</Section>' + geo
+                cells = {**cells, **GIVEN}
             out[f"visio/masters/master{k + 1}.xml"] = f'{HEAD}<MasterContents {NS}><Shapes><Shape ID="5" NameU="{nm}" Type="Shape" LineStyle="3" ' \
                 f'FillStyle="3" TextStyle="3">{_cells(cells)}{geo}</Shape></Shapes></MasterContents>'
         out["visio/pages/pages.xml"] = f'{HEAD}<Pages {NS}>' + "".join(

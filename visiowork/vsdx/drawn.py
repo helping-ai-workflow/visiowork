@@ -26,6 +26,7 @@ _LINE = {"LineWeight", "LineColor", "LinePattern", "LineColorTrans"}
 _FILL = {"FillForegnd", "FillBkgnd", "FillPattern", "FillForegndTrans"}
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _SEC = {"user": "User", "prop": "Property", "connections": "Connection", "controls": "Control", "scratch": "Scratch"}
+LETTERS = (0.25, 0.8)             # the letters of a line of text, as shares of its height from below (the rest is line spacing)
 OUTLINE_ROWS = 10                 # a 1-D shape with more geometry rows than this is a drawn outline (a block arrow), not a line
 
 
@@ -88,7 +89,7 @@ class Styles:
 
 class Text:
     """A text as drawn: `lines` (their text), `font`, `parts` = [(text, its four page corners)] of each line that shows something, as wide as
-    that line, `rect` = the corners round all of them. `spans`: (from, to, from, to) of each line along the text and up it, from `center`."""
+    that line, `letters` = the same for the band its letters stand in, `rect` = the corners round all of them. `spans`: (from, to, from, to) of each line along the text and up it, from `center`."""
 
     def __init__(self, center, u, v, spans, lines, font) -> None:
         self.lines, self.font = lines, font
@@ -97,6 +98,8 @@ class Text:
             return [(center[0] + a * u[0] + b * v[0], center[1] + a * u[1] + b * v[1]) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
         self.parts = [(t, corners(*s)) for t, s in zip(lines, spans) if t.strip()]
         shown = [s for t, s in zip(lines, spans) if t.strip()]
+        lo, hi = LETTERS
+        self.letters = [(t, corners(x0, x1, y0 + (y1 - y0) * lo, y0 + (y1 - y0) * hi)) for (t, _), (x0, x1, y0, y1) in zip(self.parts, shown)]
         self.rect = corners(*(f(s[i] for s in shown) for i, f in enumerate((min, max, min, max))))
 
 
@@ -393,21 +396,24 @@ class XmlShape(Drawn):
     # ---- text
     @cached_property
     def text(self) -> str:
-        return "".join(c for c, _ in self._runs).strip()
+        return "".join(c[0] for c in self._runs).strip()
 
     @cached_property
     def _runs(self) -> list:
-        """[(character, Character row)] of the shape's text as shown (fields by their stored value)."""
+        """[(character, Character row, Paragraph row)] of the shape's text as shown (fields by their stored value)."""
         t = self.el.find(V + "Text")
         if t is None and self.mel is not None:
             t = self.mel.find(V + "Text")
         if t is None:
             return []
-        out, cp = [(c, "0") for c in t.text or ""], "0"
+        cp = pp = "0"
+        out = [(c, cp, pp) for c in t.text or ""]
         for ch in t:
             if ch.tag == V + "cp":
                 cp = ch.get("IX", "0")
-            out += [(c, cp) for c in "".join(ch.itertext()) + (ch.tail or "")]
+            elif ch.tag == V + "pp":
+                pp = ch.get("IX", "0")
+            out += [(c, cp, pp) for c in "".join(ch.itertext()) + (ch.tail or "")]
         while out and out[-1][0] in "\r\n":
             out.pop()
         return out
@@ -415,12 +421,13 @@ class XmlShape(Drawn):
     @cached_property
     def text_box(self) -> Text | None:
         """Where the text stands on the page, line by line, wrapped at the width of its block; None when nothing is shown. A font without a
-        width table wraps by its plain estimate and is as wide as its low one (fontw)."""
+        width table wraps by its plain estimate and is as wide as its low one (fontw). Each paragraph is aligned and spaced by its own
+        Paragraph row (that of its first character); its SpBefore / SpAfter count for the first and the last paragraph too."""
         if not self.text or self.num("HideText") or not self.visible:
             return None
         n = self.num
         look = {}
-        for ix in {c for _, c in self._runs}:
+        for ix in {c[1] for c in self._runs}:
             def ch(cell, _ix=ix):
                 v = self.raw(f"Character/{_ix}/{cell}")
                 return v if v is not None or _ix == "0" else self._style(f"Character/0/{cell}")
@@ -429,11 +436,14 @@ class XmlShape(Drawn):
             look[ix] = (self.page.styles.font(ch("Font")), bool(int(_f(ch("Style"))) & 1), _f(ch("Size"), 1 / 9) or 1 / 9,
                         _f(ch("Case")) == 1)
         fk = {ix: fontw.known(f) for ix, (f, *_) in look.items()}
-        chars = []
-        for c, ix in self._runs:
+        paras = [([], self._runs[0][2])]                      # [(its characters, its Paragraph row)]
+        for i, (c, ix, _) in enumerate(self._runs):
+            if c in "\n\u2029":
+                paras.append(([], self._runs[min(i + 1, len(self._runs) - 1)][2]))
+                continue
             f, bold, size, caps = look[ix]
             for x in c.upper() if caps else c:
-                chars.append((x, 0.0, 0.0, size) if x in "\r\n\v\u2028\u2029" else
+                paras[-1][0].append((x, 0.0, 0.0, size) if x in "\r\n\v\u2028\u2029" else
                              (x, fontw.char_em(x, f, bold) * size, fontw.char_em(x, f, bold, True) * size, size))
         k = self.page.scale
         tw = n("TxtWidth", abs(n("Width")))
@@ -445,13 +455,23 @@ class XmlShape(Drawn):
         room = None if fits or n("TxtWidth", 1.0) <= 0 else max((th if vertical else tw) * k - (tm + bm if vertical else lm + rm), 0.0)
         if room is not None and "TxtWidth" not in self.own and "TxtWidth" not in self.base and self.one_d and abs(tw) * k < lm + rm:
             room = None                                      # a line without a text block of its own that is shorter than its margins
-        lines = fontw.wrap(chars, room)
+        size = max(s for _, _, s, _ in look.values())
+        lines, hs, aligned, gaps = [], [], [], []             # gaps: the space above each line
+        after = 0.0
+        for cs, ix in paras:
+            def para(cell, default, _ix=ix):
+                v = self.raw(f"Paragraph/{_ix}/{cell}")
+                return _f(v if v is not None or _ix == "0" else self._style(f"Paragraph/0/{cell}"), default)
+            sp, ha = para("SpLine", -1.2), int(para("HorzAlign", 1))
+            for i, ln in enumerate(fontw.wrap(cs, room)):
+                lines.append(ln)
+                hs.append(sp if sp > 0 else (-sp or 1.0) * max((c[3] for c in ln), default=size))
+                aligned.append(ha)
+                gaps.append(0.0 if i else after + para("SpBefore", 0.0))
+            after = para("SpAfter", 0.0)
         ws = [sum(c[2] for c in ln) for ln in lines]
         w = max(ws, default=0.0)
-        size = max(s for _, _, s, _ in look.values())
-        sp = n("Paragraph/0/SpLine", -1.2)
-        hs = [sp if sp > 0 else (-sp or 1.0) * max((c[3] for c in ln), default=size) for ln in lines]
-        h = sum(hs)
+        h = sum(hs) + sum(gaps) + after
         if w <= 0:
             return None
         ta = n("TxtAngle")
@@ -465,11 +485,12 @@ class XmlShape(Drawn):
         if vertical:                                          # columns: judged as one block
             said, spans = [" ".join(said)], [(-h / 2, h / 2, -w / 2, w / 2)]
         else:
-            ha, va = int(n("Paragraph/0/HorzAlign", 1)), int(n("VerticalAlign", 1))
+            va = int(n("VerticalAlign", 1))
             y = {0: th * k / 2 - tm, 2: -th * k / 2 + bm + h}.get(va, (bm - tm + h) / 2)              # the top of the first line
             turn = -1 if m[0] * m[3] - m[1] * m[2] < 0 else 1   # mirrored: the block moves with the shape, the letters stay readable
             spans = []
-            for lw, lh in zip(ws, hs):
+            for lw, lh, ha, gap in zip(ws, hs, aligned, gaps):
+                y -= gap
                 x = turn * {0: -tw * k / 2 + lm + lw / 2, 3: -tw * k / 2 + lm + lw / 2, 2: tw * k / 2 - rm - lw / 2}.get(ha, (lm - rm) / 2)
                 spans.append((x - lw / 2, x + lw / 2, y - lh, y))
                 y -= lh
@@ -525,6 +546,11 @@ class DrawnPage:
         self.shapes[s.id] = s
         if s.parent is not None:
             s.parent.kids.append(s)
+
+    @cached_property
+    def glued(self) -> set:
+        """The shapes a line is glued to."""
+        return {t[0] for t in self.glue.values()}
 
     @property
     def tops(self) -> list:
