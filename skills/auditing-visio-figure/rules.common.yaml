@@ -1,15 +1,18 @@
 # Common lint rules (any diagram kind). Format per rule: id, severity, check ("module:function"), applies, auto_fixable, message
-- {id: C001, severity: error, check: "visiowork.lint.common:c001", applies: any, auto_fixable: false,
+# On a hand-drawn page (nothing on it comes from visiowork: visiowork/lint/hand.py) a rule for any figure runs as it is, unless `hand_drawn` says
+# otherwise: false = not there, {check, severity} = what differs there. A kind rule
+# (schematic / waveform / block) runs there only when that kind is asked for (--kind). The rules for hand-drawn pages alone: rules.hand.yaml.
+- {id: C001, severity: error, check: "visiowork.lint.common:c001", applies: any, auto_fixable: false, hand_drawn: {check: "visiowork.lint.hand:c001", severity: warn},
    message: "connector 兩端都要黏上 (both ends glued)"}
-- {id: C002, severity: error, check: "visiowork.lint.common:c002", applies: any, auto_fixable: false,
+- {id: C002, severity: error, check: "visiowork.lint.common:c002", applies: any, auto_fixable: false, hand_drawn: false,
    message: "不准用轉折點拼線：junction 只接 2 條線，或 junction 是隱藏的"}
-- {id: C003, severity: error, check: "visiowork.lint.common:c003", applies: any, auto_fixable: true,
+- {id: C003, severity: error, check: "visiowork.lint.common:c003", applies: any, auto_fixable: true, hand_drawn: false,
    message: "元件必須是某個 container 或 list 的成員"}
-- {id: C004, severity: error, check: "visiowork.lint.common:c004", applies: any, auto_fixable: false,
+- {id: C004, severity: error, check: "visiowork.lint.common:c004", applies: any, auto_fixable: false, hand_drawn: {check: "visiowork.lint.hand:c004", severity: warn},
    message: "元件不准重疊"}
-- {id: C005, severity: error, check: "visiowork.lint.common:c005", applies: any, auto_fixable: false,
+- {id: C005, severity: error, check: "visiowork.lint.common:c005", applies: any, auto_fixable: false, hand_drawn: {check: "visiowork.lint.hand:c005"},
    message: "元件不准超出頁面"}
-- {id: C006, severity: error, check: "visiowork.lint.common:c006", applies: any, auto_fixable: false,
+- {id: C006, severity: error, check: "visiowork.lint.common:c006", applies: any, auto_fixable: false, hand_drawn: false,
    message: "不准連到隱藏 (noshow) 的連接點"}
-- {id: C007, severity: warn, check: "visiowork.lint.common:c007", applies: any, auto_fixable: false,
+- {id: C007, severity: warn, check: "visiowork.lint.common:c007", applies: any, auto_fixable: false, hand_drawn: false,
    message: "port / lane 名稱比外框寬，文字會被裁切或換行"}

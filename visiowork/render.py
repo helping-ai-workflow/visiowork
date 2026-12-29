@@ -31,7 +31,7 @@ import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 
-from visiowork.vsdx.xml import V, find_cell, get_text, iter_shapes
+from visiowork.vsdx.xml import V, find_cell, get_text, iter_shapes, rels
 
 TIMEOUT = 180          # seconds for one LibreOffice conversion (a cold start with a new profile takes a few seconds)
 
@@ -66,13 +66,12 @@ def _tools() -> tuple:
 def _page_parts(z: zipfile.ZipFile) -> list:
     """The page parts in page order (pages.xml order = Visio's page index = LibreOffice's PDF page order)."""
     rid = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
-    rels = ET.fromstring(z.read("visio/pages/_rels/pages.xml.rels"))
-    target = {r.get("Id"): r.get("Target") for r in rels}
+    target = rels(z, "visio/pages/pages.xml")
     out = []
     for p in ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page"):
         rel = p.find(V + "Rel")
         if rel is not None and rel.get(rid) in target:
-            out.append(("visio/pages/" + target[rel.get(rid)], p.get("Background") == "1"))
+            out.append((target[rel.get(rid)], p.get("Background") == "1"))
     return out
 
 

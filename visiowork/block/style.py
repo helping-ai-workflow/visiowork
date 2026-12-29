@@ -11,7 +11,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 
-from visiowork.vsdx.xml import V
+from visiowork.vsdx.xml import V, rels
 
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 BIG = 6.0            # square inches: a box larger than this holds other boxes (a container / a strip), a smaller one is a block
@@ -21,8 +21,7 @@ def _local(path: str, index: int) -> tuple:
     """Most common local Rounding (inches) and Character Size (points) of the page's 2-D shapes; None when no shape sets one."""
     with zipfile.ZipFile(path) as z:
         pages = ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page")
-        rels = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("visio/pages/_rels/pages.xml.rels"))}
-        root = ET.fromstring(z.read("visio/pages/" + rels[pages[index - 1].find(V + "Rel").get(REL)]))
+        root = ET.fromstring(z.read(rels(z, "visio/pages/pages.xml")[pages[index - 1].find(V + "Rel").get(REL)]))
     rnd, size = collections.Counter(), collections.Counter()
     for s in root.iter(V + "Shape"):
         if any(c.get("N") == "BeginX" for c in s.findall(V + "Cell")):
@@ -44,8 +43,7 @@ def headings(path: str, index: int) -> list:
     which a top-level read of the page does not see. In page order, without repeats."""
     with zipfile.ZipFile(path) as z:
         pages = ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page")
-        rels = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("visio/pages/_rels/pages.xml.rels"))}
-        root = ET.fromstring(z.read("visio/pages/" + rels[pages[index - 1].find(V + "Rel").get(REL)]))
+        root = ET.fromstring(z.read(rels(z, "visio/pages/pages.xml")[pages[index - 1].find(V + "Rel").get(REL)]))
     out: list = []
 
     def walk(shapes, depth):

@@ -10,7 +10,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from visiowork.vsdx.xml import PRNS, RID, V  # noqa: E402
+from visiowork.vsdx.xml import RID, V, rels  # noqa: E402
 
 OUT = pathlib.Path(__file__).resolve().parents[1] / "visiowork" / "vsdx" / "data" / "connector.xml"
 
@@ -18,10 +18,9 @@ OUT = pathlib.Path(__file__).resolve().parents[1] / "visiowork" / "vsdx" / "data
 def main(src: str) -> None:
     with zipfile.ZipFile(src) as z:
         mx = ET.fromstring(z.read("visio/masters/masters.xml"))
-        rels = ET.fromstring(z.read("visio/masters/_rels/masters.xml.rels"))
-        target = {r.get("Id"): r.get("Target") for r in rels.findall("{%s}Relationship" % PRNS)}
+        target = rels(z, "visio/masters/masters.xml")
         m = next(x for x in mx.findall(V + "Master") if x.get("NameU") == "Dynamic connector")
-        contents = ET.fromstring(z.read("visio/masters/" + target[m.find(V + "Rel").get(RID)]))
+        contents = ET.fromstring(z.read(target[m.find(V + "Rel").get(RID)]))
         doc = ET.fromstring(z.read("visio/document.xml"))
         top = contents.find(V + "Shapes").find(V + "Shape")
         style = next(s for s in doc.find(V + "StyleSheets") if s.get("ID") == top.get("LineStyle"))

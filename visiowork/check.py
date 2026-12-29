@@ -59,6 +59,11 @@ and reports every defect that must not reach the user. Each rule here comes from
   D009 causality (error): in a span that marks a reset (it covers a reset lane), no other lane (clocks aside) changes after the span
        starts but before the reset lane's edge in it (a response drawn before its cause).
 
+Pages a person drew (nothing on them comes from visiowork: lint/hand.py `is_foreign`) are recognised by themselves and named in the
+report. Of the rules above only D004 (as lint/hand.py `d004` judges it) and D007's page names run there, and D005 not when every page is
+such a page; the common rules C001, C004, C005 and C008 - C013 judge the drawing itself.
+On every page C014 (error) names a master its shapes use and the document lacks or holds without a shape in it: the file is damaged.
+
 It also runs `audit --via xml` (every kind's rules, on the cached values as stored) and keeps its violations under their own rule ids.
 The report is the audit's YAML (status, counts, violations); `check` exits 1 when any error is reported."""
 from __future__ import annotations
@@ -548,7 +553,8 @@ def d006(doc) -> list:
 
 
 # ---------------------------------------------------------------- pages
-def d007(doc) -> list:
+def d007(doc, foreign=frozenset()) -> list:
+    """`foreign`: indexes of the hand-drawn pages; a title is a convention of visiowork's own pages."""
     from visiowork.wave import struct as st
     out = []
     names = [p.name or "" for p in doc.pages]
@@ -561,7 +567,7 @@ def d007(doc) -> list:
     for p in doc.pages:
         wave = bool(st.diagrams(p))
         schem = any((s.master or "") == "Module" for s in p.shapes.values())
-        if not (wave or schem):
+        if not (wave or schem) or p.index in foreign:
             continue
         t = [s.text.strip() for s in p.shapes.values() if s.data.get("Role") in ("WaveTitle", "PageTitle") and (s.text or "").strip()]
         if not t:
@@ -1742,10 +1748,20 @@ def check(path, vcd_root=None, vcd=None, pages=None) -> Report:
     if pages is not None:
         pages = set(pages)
         doc, names = Document(full.path, [p for p in full.pages if p.index in pages]), {p.name for p in full.pages}
+    # a hand-drawn page is judged by rules.common.yaml (`hand_drawn`) and rules.hand.yaml, D004 as lint/hand.py reads it and D007's page
+    # names; every other D rule is about what visiowork draws and sees only the pages it drew
+    from visiowork.lint import hand
+    foreign = {p.index for p in full.pages if hand.is_foreign(p)}
+    own_stencil = not foreign or any(p.shapes and p.index not in foreign for p in full.pages)       # a page to edit with the stencil
     rep = Report()
     rep.violations += audit_xml(doc, names)
+    drawn_by_hand = Document(doc.path, [p for p in doc.pages if p.index in foreign])
+    rep.hand_drawn = [(p.index, p.name) for p in drawn_by_hand.pages]
+    if foreign:
+        doc = Document(doc.path, [p for p in doc.pages if p.index not in foreign])
+        pages = {p.index for p in doc.pages}
     for rule, viols in (("D001", d001(doc, path, vcd_root, vcd)), ("D002", d002(doc)), ("D003", d003(doc)),
-                        ("D004", d004(doc, str(path))), ("D005", d005(path)), ("D006", d006(doc)), ("D007", d007(full)),
+                        ("D004", d004(doc, str(path)) + hand.d004(drawn_by_hand)), ("D005", d005(path) if own_stencil else []), ("D006", d006(doc)), ("D007", d007(full, foreign)),
                         ("D008", d008(doc, path, vcd_root, vcd)), ("D009", d009(doc)), ("D010", d010(doc)), ("D011", d011(doc, str(path))),
                         ("D012", d012(doc)), ("D013", d013(doc)), ("D014", d014(doc, str(path))), ("D015", d015(doc)), ("D016", d016(doc)), ("D017", d017(path, pages)), ("D018", d018(doc)), ("D019", d019(doc)), ("D020", d020(doc)),
                         ("D021", d021(doc, str(path))), ("D022", d022(doc)), ("D023", d023(doc, str(path))), ("D024", d024(doc)),

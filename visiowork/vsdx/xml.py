@@ -1,6 +1,7 @@
 """ShapeSheet XML helpers over stdlib ElementTree (the .vsdx 2012 schema): cells, sections, rows, text."""
 from __future__ import annotations
 
+import posixpath
 import xml.etree.ElementTree as ET
 
 NS = "http://schemas.microsoft.com/office/visio/2012/main"
@@ -10,6 +11,22 @@ V = "{%s}" % NS
 RID = "{%s}id" % RNS
 ET.register_namespace("", NS)
 ET.register_namespace("r", RNS)
+
+
+def part_name(source: str, target: str | None) -> str:
+    """The part of the package a relationship of part `source` leads to. A target is relative to the folder of `source`, or absolute
+    (`/visio/pages/page1.xml`); a part's name has no leading slash here."""
+    return posixpath.normpath(posixpath.join("/", source.rsplit("/", 1)[0], target or "")).lstrip("/")
+
+
+def rels(z, source: str) -> dict:
+    """{relationship id: part name} of part `source` of the open package `z` (a ZipFile)."""
+    d, f = source.rsplit("/", 1)
+    name = f"{d}/_rels/{f}.rels"
+    if name not in z.namelist():
+        return {}
+    return {r.get("Id"): part_name(source, r.get("Target")) for r in ET.fromstring(z.read(name)).findall("{%s}Relationship" % PRNS)}
+
 
 # a shape's children are written in this order (the schema's sequence): cells, triggers, sections, Text, Data, ForeignData, Shapes
 _ORDER = {V + "Cell": 0, V + "Trigger": 1, V + "Section": 2, V + "Text": 3, V + "Data1": 4, V + "Data2": 4, V + "Data3": 4,
