@@ -96,6 +96,64 @@ def test_a_generated_page_that_lost_one_kind_of_mark_keeps_its_rules(path, what)
         assert not hand.is_foreign(pg), pg.name
 
 
+def alone(path, keep) -> list:
+    """[(page model, what it is)]: every top-level shape `keep(element, name, user cells)` takes, alone on a page and without a master."""
+    out = []
+    with zipfile.ZipFile(path) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    page = next(n for n in sorted(parts) if n.startswith("visio/pages/page") and n != "visio/pages/pages.xml" and b"<Shape " in parts[n])
+    seen = set()
+    for s in ET.fromstring(parts[page]).findall(V + "Shapes/" + V + "Shape"):
+        user = frozenset(r.get("N") for x in s.findall(V + "Section") if x.get("N") == "User" for r in x.findall(V + "Row"))
+        name = (s.get("NameU") or "").split(".")[0]
+        if (name, user) in seen or not keep(s, name, user):
+            continue
+        seen.add((name, user))
+        s.attrib.pop("Master", None)
+        root = ET.Element(V + "PageContents")
+        ET.SubElement(root, V + "Shapes").append(s)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as o:
+            for n, b in parts.items():
+                o.writestr(n, ET.tostring(root) if n == page else b)
+        out += [(p, name or sorted(user)) for p in read.read(buf.getvalue()).pages if p.shapes and str(next(iter(p.shapes))) == s.get("ID")]
+    return out
+
+
+@pytest.mark.parametrize("path", [f for f in GENERATED if "wave" in f.parent.name], ids=lambda f: "-".join(f.relative_to(ROOT / "tests/fixtures").parts))
+def test_a_waveform_cell_stored_without_a_master_is_ours_when_it_is_alone(path):
+    """By its name, and by its cells TL, Go and PX when it has none."""
+    for by_name in (True, False):
+        pages = alone(path, lambda s, name, user: name in hand.OWN_MASTERS if by_name else {"TL", "Go", "PX"} <= user)
+        for p, what in pages:
+            assert not hand.is_foreign(p), what
+            if not by_name:
+                for s in p.shapes.values():
+                    s.name = "Sheet.1"
+                assert not hand.is_foreign(p), what
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_only_the_cells_of_a_waveform_together_are_a_mark(tmp_path, nested):
+    def rows(*names):
+        return '<Section N="User">' + "".join(f'<Row N="{n}"><Cell N="Value" V="1"/></Row>' for n in names) + "</Section>"
+    for names, mine in ((("One",), False), (("TL", "Go"), False), (("PX", "One"), False), (("TL", "Go", "PX"), True)):
+        d = HandDoc()
+        p = d.page()
+        p.box(1, 1, 1, 0.5, "s0", master=None, extra=rows(*names), into=p.group(4, 4, 2, 2) if nested else None)
+        assert hand.is_foreign(read.read(d.save(tmp_path / "d.vsdx")).pages[0]) is not mine, names
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_shape_with_a_name_only_visiowork_uses_is_ours_without_a_master(tmp_path, nested):
+    for name, mine in (("WaveBlock.35", True), ("WaveName", True), ("DFF", False), ("Wave", False)):
+        d = HandDoc()
+        p = d.page()
+        n = p.box(1, 1, 1, 0.5, "s0", master=None, into=p.group(4, 4, 2, 2) if nested else None)
+        p.xml[n][0] += f' NameU="{name}"'
+        assert hand.is_foreign(read.read(d.save(tmp_path / "d.vsdx")).pages[0]) is not mine, name
+
+
 def test_the_shape_data_of_block_figures_is_listed():
     import re
     said = set()
@@ -204,6 +262,64 @@ def test_c008_a_box_full_of_small_ones_is_a_frame(tmp_path):
         for i in range(n_small):
             p.box(3.3 + 0.45 * i, 7.25, 0.4, 0.4, "")
         n = label(p, a, b, "data", (4, 6.7))
+        assert found(d, tmp_path) == [("C008", "error", q, n)] * want
+
+
+@pytest.mark.parametrize("w,h,sub", [(3, 2, (0.4, 0.2, "cfg")), (3, 2, (0.42, 0.22, "cfg")), (3, 2, (0.39, 0.2, "cfg")), (2.4, 1.4, (0.45, 0.22, "cfg")), (3, 2, (0.42, 0.22, ""))])
+@pytest.mark.parametrize("group", [False, True])
+@pytest.mark.parametrize("angle", [0.0, 1.5707963])
+def test_c008_a_block_with_its_own_text_in_it_is_no_frame(tmp_path, w, h, sub, group, angle):
+    """A sub-box with a text, or a port box with a line glued to it, in its corner; the label lies on its blank body."""
+    d, p, a, b = start(h=11)
+    if angle:                                                       # turned: its text runs up, still in the middle
+        w, h = h, w
+    x, y = 4, 8
+    if group:
+        q = grouped(p, x, y, w, h)
+        p.xml[q][2] = "xfer_a"
+        p.xml[q][1] = p.xml[q][1].replace('<Cell N="VerticalAlign" V="0"/>', f'<Cell N="VerticalAlign" V="1"/><Cell N="TxtAngle" V="{angle}"/>')
+        s = p.box(w - 0.3, h - 0.2, *sub, into=q)
+    else:
+        q = p.box(x, y, w, h, "xfer_a", more=dict(TxtAngle=angle))
+        s = p.box(x + w / 2 - 0.3, y + h / 2 - 0.2, *sub)
+    if not sub[2]:
+        p.line((x + w / 2 - 0.1, y + h / 2 - 0.2), (x + w / 2 + 1, y + h / 2 - 0.2), "", begin=(s, 2), end=(b, "pin"))
+    n = label(p, a, b, "data", (x - w / 2 + 0.35, y - h / 2 + 0.3))
+    assert found(d, tmp_path) == [("C008", "error", q, n)]
+
+
+def test_c008_a_line_through_a_block_with_a_pin_square_makes_no_frame_of_it(tmp_path):
+    """The label's own line runs through it, below its text; and another line does, while the label's runs elsewhere."""
+    for own in (True, False):
+        d, p, a, b = start()
+        q = p.box(4, 5, 2.4, 1.4, "xfer_a")
+        p.box(5.1, 5.6, 0.2, 0.2, "")
+        lines = [p.line((2.5, 4.6), (5.5, 4.6), t, begin=(a, "pin"), end=(b, "pin"), txt=(3.3, 4.7)) for t in ([] if own else [""])]
+        n = p.line((2.5, y := 4.6 if own else 7), (5.5, y), "data", begin=(a, "pin"), end=(b, "pin"), txt=(3.3, 4.75))
+        assert found(d, tmp_path) == [("C008", "error", q, n)] and len(lines) == (not own)
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.5])
+@pytest.mark.parametrize("head", ["top", "bottom", "corner", "beside", "none"])
+def test_c008_a_container_with_a_heading_and_one_small_block_is_a_frame(tmp_path, scale, head):
+    """The heading stands at its top, its bottom, in a corner, or turned at its left side."""
+    d, p, a, b = start(scale=scale)
+    kw = {"top": dict(valign=0), "bottom": dict(valign=2), "corner": dict(valign=0, halign=0), "none": {},
+          "beside": dict(more=dict(TxtPinX=0.15, TxtPinY=1.2, TxtWidth=2.4, TxtHeight=0.3, TxtLocPinX=1.2, TxtLocPinY=0.15, TxtAngle=1.5707963))}[head]
+    p.box(4, 6.8, 5.6, 2.4, "" if head == "none" else "chip_top", size=8 * scale, **kw)
+    p.box(3, 7.2, 0.8 / scale, 0.4 / scale, "s0", size=8 * scale)
+    label(p, a, b, "data", (5.4, 6.4), size=8 * scale)
+    assert found(d, tmp_path) == []
+
+
+def test_c008_a_container_whose_caption_is_in_the_middle_is_a_frame_by_its_blocks(tmp_path):
+    """They take a quarter of it: a label beside the caption is clean. One small block does not make it one."""
+    for w, want in ((1.6, 0), (0.6, 1)):
+        d, p, a, b = start()
+        q = p.box(4, 6.8, 5, 2, "chip_top")
+        for x in (2.5, 5.5):
+            p.box(x, 7.3, w, 0.9 * w / 1.6 + 0.02, "s0")
+        n = label(p, a, b, "data", (4, 6.2))
         assert found(d, tmp_path) == [("C008", "error", q, n)] * want
 
 

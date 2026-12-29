@@ -8,7 +8,8 @@ before: a damaged generated page must not escape its rules by looking hand-drawn
   * Shape Data visiowork writes: a row of MARK_BLOCK (BkKind, BkId ...) or of MARK_DATA (Net, Scope, Role, DomainColor ...), spelled exactly
     so. Its rows Box and Lane are everyday words and never stand alone, so they do not count. Net, Scope and Role are words others may use
     too: such a page is then judged as an ordinary one, the safe side;
-  * the User cell IsWD (a waveform diagram's frame, which has no master).
+  * the User cell IsWD (a waveform diagram's frame, which has no master), or the cells TL, Go and PX together (WAVE_CELLS: a waveform's cell);
+  * the name of a master nobody else uses on the shape itself: a waveform's cells are stored without a master ("WaveBlock.35").
 (tests/unit/test_lint_hand_cases.py takes each kind of mark from every generated fixture.)
 A generated page that lost its master links, its Shape Data or its User cells (one of the three, on every shape) is still told by the
 others. A page with no shape at all is not foreign (nothing on it was drawn by anybody).
@@ -42,11 +43,15 @@ MARK_BLOCK = {"BkAt", "BkBandDir", "BkBus", "BkCell", "BkClass", "BkDiagram", "B
               "BkIn", "BkKind", "BkLabel", "BkLane", "BkLayout", "BkLeft", "BkLink", "BkName", "BkNote", "BkOwner", "BkPeer", "BkPort", "BkRight",
               "BkRole", "BkShared", "BkShowId", "BkSide", "BkTo"}
 
+WAVE_CELLS = {"TL", "Go", "PX"}        # User cells every cell, name and tail of a waveform has; one of them alone may be anybody's
+
 LABEL_HIT = 0.04        # C008 / D004: inches along a line of text that may be covered (half of a shorter one)
 LETTER_HIT = (0.008, 0.05, 0.15)        # C008 / D004: how much of the height of its letters may be: inches, or this share of large type, at
                                         # most that share of small type (a text between two lines of another covers 0.18)
 FRAME_SHARE = 0.25      # C008: a box whose inner boxes take this share of it is a frame round them, not a block with an icon in it
-FRAME_BLOCK = (0.4, 0.2)        # C008: so is a box round one of this size (longer, shorter side) that has a text or a line glued to it
+FRAME_BLOCK = (0.4, 0.2)        # C008: so is a box round one of this size (longer, shorter side) that has a text or a line glued to it, unless
+                                # the box is a block itself: its own text stands in the middle of it (_named_block)
+MIDDLE = 1 / 3          # C008: the share of a box's height (across the lines of its text) that is its middle; a text above or below is a heading
 AT_BORDER = 0.05        # C008: an end this close to the outline of the shape it is glued to stands on its border
 PIN_TOL = 0.01          # C009
 GLUE_TOL = 0.02         # C010
@@ -57,9 +62,9 @@ NEST = 0.02             # C004: inches a box may stick out of the box it stands 
 
 
 # ---------------------------------------------------------------- whose page is it
-def _marked(master, data, user) -> bool:
-    name = re.sub(r"\.\d+$", "", master or "")               # Visio numbers a second master of one name: "WaveBlock.35"
-    if name in OWN_MASTERS or "IsWD" in user or name in PLAIN_MASTERS and "One" in user:
+def _marked(master, data, user, called) -> bool:
+    name, called = (re.sub(r"\.\d+$", "", n or "") for n in (master, called))      # Visio numbers a second one of a name: "WaveBlock.35"
+    if name in OWN_MASTERS or called in OWN_MASTERS or "IsWD" in user or WAVE_CELLS <= set(user) or name in PLAIN_MASTERS and "One" in user:
         return True
     return bool((MARK_DATA | MARK_BLOCK) & set(data))
 
@@ -82,14 +87,15 @@ def _marked_inside(page) -> bool:
             src_els.append(m[2])
         elif el.get("MasterShape") is not None and mid in pkg.masters and el.get("MasterShape") in pkg.masters[mid][1]:
             src_els.append(pkg.masters[mid][1][el.get("MasterShape")])
-        if _marked(m[0] if m else None, [k for e in src_els for k in rows(e, "Property")], [k for e in src_els for k in rows(e, "User")]):
+        if _marked(m[0] if m else None, [k for e in src_els for k in rows(e, "Property")], [k for e in src_els for k in rows(e, "User")],
+                   el.get("NameU") or el.get("Name")):
             return True
     return False
 
 
 def is_foreign(page) -> bool:
     """Nothing on the page comes from visiowork (see the module's text). An empty page is not foreign."""
-    if not page.shapes or any(_marked(s.master, s.data, s.user) for s in page.shapes.values()):
+    if not page.shapes or any(_marked(s.master, s.data, s.user, s.name) for s in page.shapes.values()):
         return False
     # a model without a file behind it (simulated, or JSON) carries no User cells: there the stencil's name has to do
     if "_source" not in page.__dict__ and any(re.sub(r"\.\d+$", "", s.master or "") in PLAIN_MASTERS and not s.user
@@ -339,8 +345,26 @@ def c005(doc, ctx) -> list:
 
 
 # ---------------------------------------------------------------- C008 / D004: texts
+def _named_block(s) -> bool:
+    """The shape's own text stands in the middle of it, as a block's name does: whatever small things it holds, it is a block. A heading
+    stands at its top or bottom (or, turned, at a side), a caption outside it. Measured across the lines of the text."""
+    if s.text_box is None or not s.bodies:
+        return False
+    a, _, _, d = s.text_box.rect
+    n = math.dist(a, d) or 1.0
+    up = (d[0] - a[0]) / n, (d[1] - a[1]) / n
+
+    def span(pts):
+        t = [q[0] * up[0] + q[1] * up[1] for q in pts]
+        return min(t), max(t)
+    lo, hi = span([q for r in s.bodies for q in r])
+    t0, t1 = span([q for _, r in s.text_box.parts for q in r])
+    return abs((t0 + t1) - (lo + hi)) / 2 <= (hi - lo) * MIDDLE / 2
+
+
 def _inner(s, pg) -> tuple:
-    """(is a box drawn inside the shape's outline?, is the shape a frame round such boxes: FRAME_SHARE, FRAME_BLOCK)."""
+    """(is a box drawn inside the shape's outline?, is the shape a frame round such boxes: FRAME_SHARE, or FRAME_BLOCK and no block itself)."""
+    block = _named_block(s)
     b = _extent([q for r in s.bodies for q in r])
     whole = (b[2] - b[0]) * (b[3] - b[1])
     size = {o.id: (o.box[2] - o.box[0]) * (o.box[3] - o.box[1]) for o in pg.shapes.values()
@@ -354,7 +378,7 @@ def _inner(s, pg) -> tuple:
         kept.append(o.box)
         took += a
         sides = sorted((o.box[2] - o.box[0], o.box[3] - o.box[1]))
-        if took >= FRAME_SHARE * whole or sides[1] >= FRAME_BLOCK[0] and sides[0] >= FRAME_BLOCK[1] and (o.text or o.id in pg.glued):
+        if took >= FRAME_SHARE * whole or not block and sides[1] >= FRAME_BLOCK[0] and sides[0] >= FRAME_BLOCK[1] and (o.text or o.id in pg.glued):
             return True, True
     return bool(kept), False
 
@@ -404,11 +428,12 @@ class Obstacle:
         self._inner = None
 
     def _free(self, line, text) -> bool:
-        """The label may lie on the shape's area: a frame round other boxes, or a background."""
+        """The label may lie on the shape's area: a frame round other boxes (one the line runs in, too, unless it is a block with a name in the
+        middle), or a background."""
         if self._inner is None:
             self._inner = _inner(self.s, self.pg)
         holds, frame = self._inner
-        if frame or holds and not (self.s.filled and self.s.z > line.z) and _runs_in(line, self.s):
+        if frame or holds and not _named_block(self.s) and not (self.s.filled and self.s.z > line.z) and _runs_in(line, self.s):
             return True
         return not holds and _background(self.s, line, text)
 

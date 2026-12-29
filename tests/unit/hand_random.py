@@ -9,7 +9,7 @@ it is built, not by what the checker thinks. On it: boxes, ellipses, diamonds, b
 flipped, a group in a group) whose inner box is what lines are glued to, frames and fill-only backgrounds round neighbouring cells, a
 heading in a frame, straight and bent lines glued to connection points or to a whole shape, labels on one or several lines, block
 arrows, free text, texts that end 0 to 0.05 in from a line, labels of many lines whose short lines stand beside a box, blocks with a pin square
-in a corner, icons with a caption below them, texts of two paragraphs aligned to opposite sides with a box beside each; documents that store
+in a corner, blocks with labelled sub-boxes or port boxes, containers with a heading and one small block, icons with a caption below them, texts of two paragraphs aligned to opposite sides with a box beside each; documents that store
 every cell and documents whose shapes inherit from their masters; known, unknown and
 monospaced fonts, a page scale. Prints how many pages gave findings; a clean page must give none, a planted
 fault exactly its own rule on its own shape."""
@@ -32,7 +32,7 @@ LABELS = ["data", "req", "ack", "s0", "clk 25MHz", "12.3456MHz", "second_a / sta
 FONTS = ["Arial", "Times New Roman", "Calibri", "Some Font", "Some Mono", "Some Mono TC"]
 PX, PY = 3.0, 2.0            # cell pitch
 FAULTS = ("C001", "C004", "C005", "C008 box", "C008 label", "C008 text", "C009", "C010", "C011", "C012", "C013", "D004 text", "D004 line", "D004 cross",
-          "C008 long line", "C008 pin block", "C008 caption", "C008 paragraph")
+          "C008 long line", "C008 pin block", "C008 caption", "C008 paragraph", "C008 sub block")
 
 
 def _on(q, x, y, angle, fx, fy):
@@ -113,6 +113,41 @@ def _pin_block(p, r, x, y, k, a, b, crossing: bool = False) -> list:
     return [q, p.line((x - 1.2, y + 0.55), (x + 1.2, y + 0.55), "req", begin=(a, "pin"), end=(b, "pin"), txt=at, size=8 * k, font=r.choice(FONTS))]
 
 
+def _sub_block(p, r, x, y, k, a, b, crossing: bool = False) -> list:
+    """In the cell at (x, y): a block with its name in the middle and one or two sub-boxes along its top, each with a text or a port box with a
+    line glued to it; sometimes an unrelated line runs through the block. A line passes above it, its text beside the block (`crossing`: on its
+    blank body)."""
+    w, h, s = 1.9, 0.9, r.uniform(0.2, 0.24)
+    y0, kw = y - 0.2, dict(points=(), size=8 * k)
+    if r.random() < 0.6:
+        q, into, ox, oy = p.box(x, y0, w, h, r.choice(["xfer_a", "pulse_b"]), **kw), None, x - w / 2, y0 - h / 2
+    else:
+        q, ox, oy = p.group(x, y0, w, h, text="xfer_a"), 0.0, 0.0
+        p.xml[q][1] = p.xml[q][1].replace('<Cell N="VerticalAlign" V="0"/>', '<Cell N="VerticalAlign" V="1"/>') + \
+            geometry([(0, 0), (w, 0), (w, h), (0, h), (0, 0)])
+        into = q
+    for i in range(r.randint(1, 2)):
+        sw, named = r.uniform(0.4, 0.5), r.random() < 0.6
+        sx = w - 0.05 - sw / 2 if i == 0 else 0.05 + sw / 2
+        sub = p.box(ox + sx, oy + h - 0.02 - s / 2, sw, s, r.choice(["cfg", "s0"]) if named else "", into=into, **kw)
+        if not named:
+            out = 1 if i == 0 else -1
+            p.line((x - w / 2 + sx + out * sw / 2, y0 + h / 2 - 0.02 - s / 2), (x + out * 1.25, y0 + h / 2 - 0.02 - s / 2), "", begin=(sub, "pin"), end=(a, "pin"))
+    if r.random() < 0.4:
+        p.line((x - 1.25, y0 - h / 2 + 0.08), (x + 1.25, y0 - h / 2 + 0.08), "", begin=(a, "pin"), end=(b, "pin"))
+    at = (x - 0.6, y0 - 0.25) if crossing else (x, y + 0.4)
+    return [q, p.line((x - 1.2, y + 0.55), (x + 1.2, y + 0.55), "req", begin=(a, "pin"), end=(b, "pin"), txt=at, size=8 * k, font=r.choice(FONTS))]
+
+
+def _container(p, r, x, y, k, a, b) -> None:
+    """In the cell at (x, y): a container with a heading and one small block; the text of a line above it stands on its free background."""
+    kw = dict(points=(), size=8 * k)
+    p.box(x, y - 0.1, 2.4, 0.9, "chip_top", valign=0, halign=r.choice([0, 1]), **kw)
+    w, h = r.uniform(0.42, 0.5) / k, r.uniform(0.21, 0.23) / k                  # its size on paper is what counts, under a quarter of the container
+    p.box(x - 1.15 + w / 2, y - 0.53 + h / 2, w, h, r.choice(["s0", "cfg"]), **kw)
+    p.line((x - 1.2, y + 0.55), (x + 1.2, y + 0.55), "req", begin=(a, "pin"), end=(b, "pin"), txt=(x + 0.5, y - 0.3), size=8 * k, font=r.choice(FONTS))
+
+
 def _caption(p, r, x, y, k, a, b, crossing: bool = False) -> list:
     """An icon with its text below it, and a line above both whose text stands between line and icon (`crossing`: on the caption)."""
     w = r.uniform(0.4, 0.6)
@@ -181,7 +216,7 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
                    halign=r.choice([0, 1]), valign=r.choice([0, 1]))
     lines = []
     for x, y in later:
-        r.choice([_beside, _at_line, _pin_block, _caption, _paragraphs])(p, r, x, y, k, things[(0, 0)].sid, things[(1, 0)].sid)
+        r.choice([_beside, _at_line, _pin_block, _sub_block, _container, _caption, _paragraphs])(p, r, x, y, k, things[(0, 0)].sid, things[(1, 0)].sid)
 
     def label(a, b, room):
         """A text in the gap a - b: above the line, or on it, its block no wider than the gap."""
@@ -250,9 +285,9 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
     elif fault == "C008 long line":
         p.h += 3                                              # a row of its own above the page's others
         want = [_beside(p, r, 2, p.h - 1.5, k, t.sid, o.sid, crossing=True)]
-    elif fault in ("C008 pin block", "C008 caption", "C008 paragraph"):
+    elif fault in ("C008 pin block", "C008 caption", "C008 paragraph", "C008 sub block"):
         p.h += 3
-        make = {"C008 pin block": _pin_block, "C008 caption": _caption, "C008 paragraph": _paragraphs}[fault]
+        make = {"C008 pin block": _pin_block, "C008 caption": _caption, "C008 paragraph": _paragraphs, "C008 sub block": _sub_block}[fault]
         want = make(p, r, 2, p.h - 1.5, k, t.sid, o.sid, crossing=True)
     return d, (fault.split()[0], want)
 
