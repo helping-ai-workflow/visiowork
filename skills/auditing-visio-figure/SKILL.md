@@ -15,7 +15,7 @@ Prerequisite: `using-visiowork`.
 
 ## The document check: must pass before handing a document to a user
 `python -m visiowork check --doc F.vsdx [--vcd-root DIR] [--report R.yaml]` reads the FINISHED file, the drawn shapes and not the spec. It exits 1 on any error. Every `--via vsdx` build runs it at the end on the page it wrote (plus the document-level rules) and prints it under `check:`; run it once on the whole finished document. Never hand a document over while it reports an error. Each rule is a defect a user found in a delivered document:
-- **C014 damaged file** (any page, hand-drawn ones too; `audit` as well): shapes name a master the document does not have, or one without a shape in it. The message names the master and the shapes. Rebuild the page, or take the file from a backup: `page` and `build` commands refuse to write into such a file.
+- **C014 damaged file** (any page, hand-drawn ones too; `audit` as well): shapes name a master the document does not have, or one without a shape in it (or an unreadable one), also when only a master they use names it. The message names the master and the shapes. Rebuild the page, or take the file from a backup: `page` and `build` commands refuse to write into such a file.
 - **D001 waveform truth:** every lane with a `src` is compared with its VCD at every transition and every cell boundary (levels, clock edges, bus values). The VCD and window come from one of three places:
   - `wave import --vcd` records them on the diagram;
   - a WaveDrom JSON records them with `"visiowork": {"vcd": FILE, "window_ns": [T0, T1]}`;
@@ -57,7 +57,7 @@ Prerequisite: `using-visiowork`.
 
 ## Hand-drawn files
 `check` and `audit` recognise a page a person drew in Visio by themselves and judge it by rules of its own; no flag is needed. Such a page (nothing on it comes from visiowork) is named as `hand-drawn page(s)` in the output; one visiowork shape makes it an ordinary page. A person's own stencil may use names such as INV or DFF. On a hand-drawn page:
-- errors: **C005** a box off the page; **C008** a line's text on a box or on another text (a caption outside its shape too; the free area of a frame round other boxes is fine); **C009** a line drawn away from its own ends (typical after a copy); **C010** a glued end that does not stand on its connection point; **C014** a master that is missing or empty; **D004** two texts on each other;
+- errors: **C005** a box off the page; **C008** a line's text on a box or on another text (a caption outside its shape too; the free area of a frame round other boxes is fine, and so is the box a wire's own blocks stand in); **C009** a line drawn away from its own ends (typical after a copy); **C010** a glued end that does not stand on its connection point; **C014** a master that is missing or empty; **D004** two texts on each other;
 - warnings: **C001** an end that is not glued; **C004** boxes that overlap in part (one inside the other is fine); **C011** two lines so close that they read as one; **C012** a line glued to nothing and without a text; **C013** a line off the page; **D004** a line through a text.
 
 Report these to the user and let them decide: some ends are left free on purpose, and nothing is repaired automatically.

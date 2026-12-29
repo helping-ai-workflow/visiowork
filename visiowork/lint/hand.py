@@ -50,7 +50,8 @@ LETTER_HIT = (0.008, 0.05, 0.15)        # C008 / D004: how much of the height of
                                         # most that share of small type (a text between two lines of another covers 0.18)
 FRAME_SHARE = 0.25      # C008: a box whose inner boxes take this share of it is a frame round them, not a block with an icon in it
 FRAME_BLOCK = (0.4, 0.2)        # C008: so is a box round one of this size (longer, shorter side) that has a text or a line glued to it, unless
-                                # the box is a block itself: its own text stands in the middle of it (_named_block)
+                                # the box is a block itself: its own text stands in the middle of it (_named_block). A wire that leaves
+                                # one of this size has its label on the ground of the box round it (_own_ground)
 MIDDLE = 1 / 3          # C008: the share of a box's height and width that is its middle; a text whose centre stands outside it is a heading
 AT_BORDER = 0.05        # C008: an end this close to the outline of the shape it is glued to stands on its border
 PIN_TOL = 0.01          # C009
