@@ -178,6 +178,26 @@ def test_c008_a_background_is_behind_the_line_and_holds_the_whole_label(tmp_path
         assert found(d, tmp_path) == [("C008", "error", *sorted((bg, n)))] * want
 
 
+def test_c008_a_block_a_line_crosses_is_no_background(tmp_path):
+    """Its text stands in the middle of it; the label lies beside that text."""
+    d = HandDoc()
+    p = d.page()
+    q = p.box(4, 5, 2, 1, "s0")
+    a, b = p.box(2, 5, 1, 0.8, "pipe_core"), p.box(6, 5, 1, 0.8, "check_unit")
+    n = label(p, a, b, "data", (4.6, 5.3))
+    assert found(d, tmp_path) == [("C008", "error", q, n), ("D004", "warn", q, n)]            # the line runs through its text, too
+
+
+def test_c008_a_box_full_of_small_ones_is_a_frame(tmp_path):
+    for n_small, want in ((2, 1), (4, 0)):
+        d, p, a, b = start()
+        q = p.box(4, 7, 2, 1, "")
+        for i in range(n_small):
+            p.box(3.3 + 0.45 * i, 7.25, 0.4, 0.4, "")
+        n = label(p, a, b, "data", (4, 6.7))
+        assert found(d, tmp_path) == [("C008", "error", q, n)] * want
+
+
 # ---------------------------------------------------------------- C008: texts outside their shape
 BELOW = dict(TxtPinX=0.3, TxtPinY=-0.15, TxtWidth=1.2, TxtHeight=0.2, TxtLocPinX=0.6, TxtLocPinY=0.1)
 

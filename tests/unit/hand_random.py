@@ -8,7 +8,9 @@ font measures it (its block is never wider than the gap and Visio breaks a word 
 it is built, not by what the checker thinks. On it: boxes, ellipses, diamonds, boxes turned by 90 / 180 degrees or flipped, groups (turned,
 flipped, a group in a group) whose inner box is what lines are glued to, frames and fill-only backgrounds round neighbouring cells, a
 heading in a frame, straight and bent lines glued to connection points or to a whole shape, labels on one or several lines, block
-arrows, free text, texts that end 0 to 0.05 in from a line, labels of many lines whose short lines stand beside a box; known, unknown and
+arrows, free text, texts that end 0 to 0.05 in from a line, labels of many lines whose short lines stand beside a box, blocks with a pin square
+in a corner, icons with a caption below them, texts of two paragraphs aligned to opposite sides with a box beside each; documents that store
+every cell and documents whose shapes inherit from their masters; known, unknown and
 monospaced fonts, a page scale. Prints how many pages gave findings; a clean page must give none, a planted
 fault exactly its own rule on its own shape."""
 from __future__ import annotations
@@ -23,14 +25,14 @@ import sys
 if __name__ == "__main__":
     sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[2]), str(pathlib.Path(__file__).resolve().parent)]
 
-from hand_page import HandDoc
+from hand_page import HandDoc, geometry
 
 NAMES = ["pulse_a", "pulse_b", "xfer_a", "pipe_core", "check_unit", "alarm_hub", "line_io", "PART_A", "regs core", "idle src 2"]
 LABELS = ["data", "req", "ack", "s0", "clk 25MHz", "12.3456MHz", "second_a / start_b", "cfg and st", "資料", "tick-out", "a/b/c"]
 FONTS = ["Arial", "Times New Roman", "Calibri", "Some Font", "Some Mono", "Some Mono TC"]
 PX, PY = 3.0, 2.0            # cell pitch
 FAULTS = ("C001", "C004", "C005", "C008 box", "C008 label", "C008 text", "C009", "C010", "C011", "C012", "C013", "D004 text", "D004 line", "D004 cross",
-          "C008 long line")
+          "C008 long line", "C008 pin block", "C008 caption", "C008 paragraph")
 
 
 def _on(q, x, y, angle, fx, fy):
@@ -96,6 +98,45 @@ def _beside(p, r, x, y, k, a, b, crossing: bool = False) -> int:
                   font=font, halign=0 if side > 0 else 2)
 
 
+def _pin_block(p, r, x, y, k, a, b, crossing: bool = False) -> list:
+    """In the cell at (x, y): a block, or a group with an outline of its own, with a pin square in a corner; a line passes above it, its text
+    beside the block (`crossing`: on the block, clear of the square)."""
+    w, h, s = 1.4, 0.8, r.uniform(0.12, 0.2)
+    if r.random() < 0.5:
+        q = p.box(x, y - 0.3, w, h, r.choice(["", "xfer_a"]), points=(), size=8 * k)
+        p.box(x + w / 2 - s / 2, y - 0.3 + h / 2 - s / 2, s, s, "", points=())
+    else:
+        q = p.group(x, y - 0.3, w, h)
+        p.xml[q][1] += geometry([(0, 0), (w, 0), (w, h), (0, h), (0, 0)])
+        p.box(w - s / 2, h - s / 2, s, s, "", points=(), into=q)
+    at = (x - 0.3, y - 0.45) if crossing else (x, y + 0.35)
+    return [q, p.line((x - 1.2, y + 0.55), (x + 1.2, y + 0.55), "req", begin=(a, "pin"), end=(b, "pin"), txt=at, size=8 * k, font=r.choice(FONTS))]
+
+
+def _caption(p, r, x, y, k, a, b, crossing: bool = False) -> list:
+    """An icon with its text below it, and a line above both whose text stands between line and icon (`crossing`: on the caption)."""
+    w = r.uniform(0.4, 0.6)
+    q = p.box(x, y - 0.1, w, w, "icon caption", points=(), size=8 * k, font=r.choice(FONTS), master=r.choice(["Box", None]),
+              more=dict(TxtPinX=w / 2, TxtPinY=-0.2, TxtWidth=2.4, TxtHeight=0.2, TxtLocPinX=1.2, TxtLocPinY=0.1))
+    at = (x + r.uniform(-0.1, 0.1), y - 0.1 - w / 2 - 0.2) if crossing else (x, y + 0.37)
+    return [q, p.line((x - 1.2, y + 0.55), (x + 1.2, y + 0.55), "req", begin=(a, "pin"), end=(b, "pin"), txt=at, size=8 * k, font=r.choice(FONTS))]
+
+
+def _paragraphs(p, r, x, y, k, a, b, crossing: bool = False) -> list:
+    """A line's text of two paragraphs, one at each side of its block, and a box on the free side of the first (`crossing`: of the second as
+    well, so it lies on it)."""
+    lh, size = 8 * 1.2 / 72, 8 * k                                              # a line of text: 8 pt x k on paper is this high in the drawing
+    side = r.choice([0, 2])                                                     # the first paragraph's: left or right
+    out = 1 if side == 0 else -1
+    before = r.choice([0.0, 0.1])
+    first = y + lh + before / 2                                                 # the middle of the first paragraph, of two lines
+    y0 = first - lh if not crossing else first - 2 * lh - before
+    q = p.box(x + out * 0.65, (y0 + first + lh) / 2, 0.5, first + lh - y0, "", points=())
+    n = p.line((x - 1.2, y - 0.55), (x + 1.2, y - 0.55), ("s0\u2028s0", "s1 req\u2028s1 req"), begin=(a, "pin"), end=(b, "pin"), txt=(x, y), txtw=1.8, txth=0.8, size=size,
+               font=r.choice(FONTS), halign=({"HorzAlign": side}, {"HorzAlign": 2 - side, "SpBefore": before * k}))
+    return [q, n]
+
+
 def _at_line(p, r, x, y, k, a, b) -> None:
     """In the cell at (x, y): a line, level or upright, and texts on both sides that end 0 to 0.05 in from it."""
     margin, size = 4 / 72 / k, 8 * k
@@ -114,7 +155,7 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
     """(HandDoc, (rule, shape ids of which the finding names one)) of a random page; None instead of the pair without a fault."""
     r = random.Random(seed)
     nx, ny = r.randint(3, 5), r.randint(3, 4)
-    d = HandDoc()
+    d = HandDoc(inherit=r.random() < 0.4)
     k = scale or r.choice([1.0, 1.0, 1.0, 0.5])
     p = d.page(r.choice(["Overview", "Page-1", "總覽"]), nx * PX + 1, ny * PY + 1, k)
     at = {(i, j): (0.5 + PX * (i + 0.5), 0.5 + PY * (j + 0.5)) for i in range(nx) for j in range(ny)}
@@ -140,7 +181,7 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
                    halign=r.choice([0, 1]), valign=r.choice([0, 1]))
     lines = []
     for x, y in later:
-        r.choice([_beside, _at_line])(p, r, x, y, k, things[(0, 0)].sid, things[(1, 0)].sid)
+        r.choice([_beside, _at_line, _pin_block, _caption, _paragraphs])(p, r, x, y, k, things[(0, 0)].sid, things[(1, 0)].sid)
 
     def label(a, b, room):
         """A text in the gap a - b: above the line, or on it, its block no wider than the gap."""
@@ -209,6 +250,10 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
     elif fault == "C008 long line":
         p.h += 3                                              # a row of its own above the page's others
         want = [_beside(p, r, 2, p.h - 1.5, k, t.sid, o.sid, crossing=True)]
+    elif fault in ("C008 pin block", "C008 caption", "C008 paragraph"):
+        p.h += 3
+        make = {"C008 pin block": _pin_block, "C008 caption": _caption, "C008 paragraph": _paragraphs}[fault]
+        want = make(p, r, 2, p.h - 1.5, k, t.sid, o.sid, crossing=True)
     return d, (fault.split()[0], want)
 
 

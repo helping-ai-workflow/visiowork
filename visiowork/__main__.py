@@ -608,7 +608,8 @@ def parser() -> argparse.ArgumentParser:
                             "com: draw through Visio into the live document")
 
     p = add(sub, "check", cmd_check, "check a FINISHED .vsdx before handing it to a user (waveforms against their VCD, glitches, "
-                                     "unconnected pins, overlaps, stencil, IP-block layout, page names): exit 1 on any error")
+                                     "unconnected pins, overlaps, stencil, IP-block layout, page names): exit 1 on any error. A page a person drew in Visio "
+                                     "(nothing on it comes from visiowork) is recognised by itself and judged by rules for hand-drawn pages")
     p.add_argument("--vcd-root", help="folder holding the VCD files the waveforms were imported from (when not at their recorded path)")
     p.add_argument("--vcd", dest="vcd_window", action="append", metavar="PAGE=FILE:T0_NS:T1_NS",
                    help="the VCD and window (ns) the waveform on PAGE (number or name) was drawn from; overrides what the diagram records")

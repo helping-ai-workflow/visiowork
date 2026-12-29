@@ -9,6 +9,7 @@ before: a damaged generated page must not escape its rules by looking hand-drawn
     so. Its rows Box and Lane are everyday words and never stand alone, so they do not count. Net, Scope and Role are words others may use
     too: such a page is then judged as an ordinary one, the safe side;
   * the User cell IsWD (a waveform diagram's frame, which has no master).
+(tests/unit/test_lint_hand_cases.py takes each kind of mark from every generated fixture.)
 A generated page that lost its master links, its Shape Data or its User cells (one of the three, on every shape) is still told by the
 others. A page with no shape at all is not foreign (nothing on it was drawn by anybody).
 
@@ -36,7 +37,7 @@ OWN_MASTERS = {"WaveEdge", "WaveSpan", "WaveBlock", "WaveFrame", "WaveHeader", "
 PLAIN_MASTERS = {"Text", "Module", "port", "gate", "ff", "junction", "DFF", "DFF-CLR", "DFF-SET", "DFFE", "AND2", "NAND2", "OR2", "NOR2",
                  "XOR2", "XNOR2", "INV", "BUF", "PortIn", "PortOut", "PortInOut", "SYNC2", "SYNC3", "sync_cell"}
 MARK_DATA = {"Net", "Scope", "Role", "DomainColor", "BoxParent", "LabelKey", "LabelAt", "UnitNs", "BlockOf", "NetRole"}
-# the Shape Data of a block figure's shapes (the same test compares it with what block/build.py writes)
+# the Shape Data of a block figure's shapes (tests/unit/test_lint_hand_cases.py compares it with what visiowork/block writes)
 MARK_BLOCK = {"BkAt", "BkBandDir", "BkBus", "BkCell", "BkClass", "BkDiagram", "BkDir", "BkEdge", "BkFill", "BkFlow", "BkGated", "BkGrid", "BkId",
               "BkIn", "BkKind", "BkLabel", "BkLane", "BkLayout", "BkLeft", "BkLink", "BkName", "BkNote", "BkOwner", "BkPeer", "BkPort", "BkRight",
               "BkRole", "BkShared", "BkShowId", "BkSide", "BkTo"}
@@ -529,7 +530,7 @@ def _pins(s) -> list:
       * a line or an arrow is turned along its ends, which stand at x = 0 and Width of its own box: the pin divides Begin - End as
         LocPinX divides Width, however the shape is turned or flipped;
       * a connector's box spans its ends unturned (Width = EndX - BeginX, Height = EndY - BeginY): the same in x and in y apart;
-      * a shape whose ends are not on the line through its LocPin (at its lower edge, at half its height, at its upper edge): Begin + the way from there to
+      * a shape whose ends are not on the line through its LocPin (at its lower edge, half its height or its upper edge): Begin + the way from there to
         LocPin, turned and flipped."""
     n = s.num
     w, h = n("Width"), n("Height")

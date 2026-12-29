@@ -5,9 +5,9 @@
 `check` and `audit --via xml` work on pages a person drew in Visio. They used to report hundreds of errors there (no container, no visiowork stencil, a box inside a box) and to miss real faults.
 
 ### Added
-- **Hand-drawn pages are recognised by themselves** and named in the output (`hand-drawn page(s) ...`, `hand_drawn_pages` in the report). A page is hand-drawn when nothing on it comes from visiowork: no master of its stencil, no Shape Data or User cell only it writes, in groups too. One visiowork shape makes it an ordinary page, judged as before. An empty page is not hand-drawn.
+- **Hand-drawn pages are recognised by themselves** and named in the output (`hand-drawn page(s) ...`, `hand_drawn_pages` in the report). A page is hand-drawn when nothing on it comes from visiowork: no master of its stencil, no Shape Data or User cell only it writes, in groups too. A master whose name other stencils use as well (INV, AND2, DFF, PortIn, Text ...) counts only with visiowork's own User cell `One`, and that cell or a Shape Data row that merely starts with `Bk` does not count alone. A generated page that lost its master links, its Shape Data or its User cells is still an ordinary one. One visiowork shape makes it an ordinary page, judged as before. An empty page is not hand-drawn.
 - **Rules for hand-drawn pages only** (`rules.hand.yaml`). They judge the page as drawn: groups, turned and flipped shapes, page scale, text wrapped as Visio wraps it.
-  - **C008** (error): the text of a line lies on a box, on a free text or on another line's text by more than 0.04 in both ways. Each line of the text counts with its own width, and the message names the line. Frames and backgrounds the line runs over do not count.
+  - **C008** (error): the text of a line lies on a box, on the text of a shape (a caption outside its shape too) or on another line's text. Its letters are judged, not the line spacing round them: more than 0.04 in along the line, and more than a touch (0.008 in at 8 pt) of their height. Each line of the text counts with its own width and its own paragraph's alignment and spacing, and the message names the line. The free area of a frame or of a background the line runs over does not count. A frame is a box whose inner boxes take a quarter of it, or that holds a block of 0.5 x 0.25 in or more with a text or a line glued to it, or in which the line itself runs; a block with an icon or a pin square in it is a block.
   - **C009** (error): a line is drawn more than 0.01 in from where its Begin and End put it.
   - **C010** (error): an end glued to a connection point stands more than 0.02 in from it.
   - **C011** (warning): two lines side by side less than 0.2 in apart. Lines on each other that share a shape are a trunk and are left alone.
@@ -17,12 +17,16 @@
 - Rule files: `applies: hand_drawn`, and a key `hand_drawn` (false, or `{check, severity}`) that says what a rule does on a hand-drawn page.
 
 ### Changed
-- On a hand-drawn page an unglued end (C001) and a partial overlap (C004) are warnings, and a box inside another is no finding (a copy of the same size and text on its original is). D004 judges the texts of boxes line by line with the same widths; a drawn line is reported when it crosses the letters, not when it stands beside a text or at its end. C002, C003, C006, C007, the page titles of D007, the other D rules and the schematic / waveform / block rules do not run there, and D005 not when every page is hand-drawn. `audit --kind` still runs the rules of the kind it names.
+- On a hand-drawn page an unglued end (C001) and a partial overlap (C004) are warnings, and a box inside another is no finding (a copy of the same size and text on its original is, once). D004 judges the texts of boxes line by line with the same widths; a drawn line is reported when it crosses the letters, not when it stands beside a text or at its end. C002, C003, C006, C007, the page titles of D007, the other D rules and the schematic / waveform / block rules do not run there, and D005 not when every page is hand-drawn. `audit --kind` still runs the rules of the kind it names.
 - Findings on pages visiowork made, and everything it generates, are unchanged.
 
+### Fixed
+- `check` and `audit` no longer stop on a master without a shape, on a shape that names a missing master (it is judged as a shape without one), or on absolute relationship targets (`/visio/pages/page1.xml`).
+
 ### Known limits
-- A curve drawn as a spline is judged by its chord, an italic by its upright widths. A line inside a group is not reported as unglued or stray.
-- `audit` through an open Visio has no drawn geometry: only C001, C004, C005 and C012 judge a hand-drawn page there, and a visiowork shape inside a group is not seen.
+- A curve drawn as a spline is judged by its chord, an italic by its upright widths. A line inside a group is not reported as unglued or stray. Paragraph indents are not read.
+- A hand-drawn page with Shape Data named Net, Scope or Role is judged as an ordinary one.
+- `audit` through an open Visio has no drawn geometry: only C001, C004, C005 and C012 judge a hand-drawn page there, and a visiowork shape inside a group is not seen. A shape without User cells whose master has the name of one of visiowork's counts as visiowork's there.
 - Not run in Visio.
 
 ## [0.11.1] - 2026-12-23
