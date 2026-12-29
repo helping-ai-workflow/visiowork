@@ -1,6 +1,6 @@
 # Rules for hand-drawn pages only (applies: hand_drawn; nothing on the page comes from visiowork: visiowork/lint/hand.py). They judge the page as
 # drawn: groups, turned and flipped shapes, text wrapped with its own font's widths. Not on visiowork's own pages: C009 and C010 report the waveform
-# reference drawings of the repo, C013 a schematic one, and C008 / C011 have their counterparts there (D004, S / B rules).
+# reference drawings of the repo, C013 a schematic one, C008 / C011 have their counterparts there (D004, S / B rules) and C012 would repeat C001.
 - {id: C008, severity: error, check: "visiowork.lint.hand:c008", applies: hand_drawn, auto_fixable: false,
    message: "連線的文字不准壓在方塊或別的文字上"}
 - {id: C009, severity: error, check: "visiowork.lint.hand:c009", applies: hand_drawn, auto_fixable: false,
