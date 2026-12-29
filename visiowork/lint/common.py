@@ -166,9 +166,10 @@ def c014(doc, ctx: LintCtx):
 
     def say(p, m, what):
         n = len(m.ids)
-        some = ", ".join(str(i) for i in m.ids[:5]) + (", ..." if n > 5 else "")
-        out.append(_v(f"page {p.name!r}: {what}, and {n} shape{'s' if n > 1 else ''} of the page use{'' if n > 1 else 's'} it ({some}): the file "
-                      "is damaged", m.ids[:20], p.index))
+        some = f"{n} shape{'s' if n > 1 else ''} of the page (" + ", ".join(str(i) for i in m.ids[:5]) + (", ...)" if n > 5 else ")")
+        said = f"{what}, and {some} use{'' if n > 1 else 's'} it" if what else \
+            f"{some} lost the link to a master, while the inner shapes still name shapes of one"
+        out.append(_v(f"page {p.name!r}: {said}: the file is damaged", m.ids[:20], p.index))
     for p in doc.pages:
         src = p.__dict__.get("_source")
         if src is None:
@@ -179,8 +180,7 @@ def c014(doc, ctx: LintCtx):
                     f"the document has no master with ID {m.mid}")
         torn = [m for index, m in src.pkg.torn if index == src.index]
         for m in torn if torn and not is_foreign(p) else ():
-            say(p, m, f"the master {m.name!r} (ID {m.mid}) lacks inner shapes" if m.mid is not None else
-                "the link to the master of a group is lost")
+            say(p, m, f"the master {m.name!r} (ID {m.mid}) lacks inner shapes" if m.mid is not None else None)
     return out
 
 

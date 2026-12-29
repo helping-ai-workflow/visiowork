@@ -181,7 +181,7 @@ def test_a_shape_that_lost_only_its_own_link_stops_nothing(kind, tmp_path):
         assert audit.main(["--doc", str(f), "--via", "xml", "--report", str(tmp_path / "r.yaml")]) in (0, 1)
 
 
-@pytest.mark.parametrize("name,mark", [("DFF-CLR", "lacks inner shapes"), ("SYNC2", "lacks inner shapes"), ("DFF-CLR", "is lost"), ("SYNC2", "is lost")])
+@pytest.mark.parametrize("name,mark", [("DFF-CLR", "lacks inner shapes"), ("SYNC2", "lacks inner shapes"), ("DFF-CLR", "lost the link"), ("SYNC2", "lost the link")])
 def test_a_part_whose_inner_shapes_lead_nowhere_is_told(name, mark, tmp_path):
     """The master lost its inner shapes, or the part its link to the master: its labels name shapes that are not there."""
     data = example("schem")
@@ -190,11 +190,11 @@ def test_a_part_whose_inner_shapes_lead_nowhere_is_told(name, mark, tmp_path):
 
     def change(n, b):
         root = ET.fromstring(b) if n in (part, "visio/pages/page1.xml") else None
-        if n == part and mark != "is lost":
+        if n == part and mark != "lost the link":
             top = root.find(V + "Shapes/" + V + "Shape")
             top.remove(top.find(V + "Shapes"))
             return ET.tostring(root)
-        if n == "visio/pages/page1.xml" and mark == "is lost":
+        if n == "visio/pages/page1.xml" and mark == "lost the link":
             next(s for s in root.iter(V + "Shape") if s.get("ID") == str(sid)).attrib.pop("Master")
             return ET.tostring(root)
         return b
