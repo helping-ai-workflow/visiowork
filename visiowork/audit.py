@@ -16,6 +16,7 @@ from visiowork.lint import runner
 SKILLS = pathlib.Path(__file__).resolve().parents[1] / "skills"
 RULES = {
     "common": SKILLS / "auditing-visio-figure" / "rules.common.yaml",
+    "hand_drawn": SKILLS / "auditing-visio-figure" / "rules.hand.yaml",
     "schematic": SKILLS / "drawing-logic-schematic" / "rules.yaml",
     "waveform": SKILLS / "drawing-timing-waveform" / "rules.yaml",
     "block": SKILLS / "drawing-block-diagram" / "rules.yaml",
@@ -24,7 +25,7 @@ RULES = {
 
 def default_rules(kind=None) -> list:
     kinds = [kind] if kind else ["schematic", "waveform", "block"]
-    return [str(RULES["common"])] + [str(RULES[k]) for k in kinds]
+    return [str(RULES["common"]), str(RULES["hand_drawn"])] + [str(RULES[k]) for k in kinds]
 
 
 def add_rtl_args(ap: argparse.ArgumentParser) -> None:
@@ -91,6 +92,10 @@ def run_args(ap: argparse.ArgumentParser, a) -> int:
     with open(a.report, "w", encoding="utf-8") as f:
         f.write(rep.to_yaml())
     d = rep.to_dict()
+    if rep.hand_drawn:
+        print(rep.hand_drawn_line())
+        if not _xml_readable(a):
+            print("(read through Visio: the rules on their drawn geometry, C008 - C011 and C013, need the saved file: --via xml)")
     print(f"status: {d['status']}  errors: {d['errors']}  warnings: {d['warnings']}  infos: {d['infos']}  "
           f"fixes_applied: {d['fixes_applied']}")
     print(f"report: {a.report}")

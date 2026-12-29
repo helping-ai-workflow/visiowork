@@ -79,6 +79,9 @@ class Package:
             for p in ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page"):
                 root = ET.fromstring(z.read("visio/pages/" + rel[p.find(V + "Rel").get(RID)]))
                 self.pages.append((p, root))
+            names = set(z.namelist())
+            self.document_xml = z.read("visio/document.xml") if "visio/document.xml" in names else None      # styles and fonts,
+            self.theme_xml = z.read("visio/theme/theme1.xml") if "visio/theme/theme1.xml" in names else None  # read by vsdx/drawn.py
         self._eff: dict = {}
         self._raw: dict = {}                 # id(master element) -> (element, raw_cells)
 

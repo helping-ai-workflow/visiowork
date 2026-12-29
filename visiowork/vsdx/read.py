@@ -20,6 +20,16 @@ _SHEET = re.compile(r"Sheet\.(\d+)!")
 _PART_END = {"9": "begin", "12": "end"}
 
 
+class Source:
+    """The package page a model Page was read from. A copy of the model shares it (a Package is read-only)."""
+
+    def __init__(self, pkg: Package, index: int) -> None:
+        self.pkg, self.index = pkg, index
+
+    def __deepcopy__(self, memo):
+        return self
+
+
 def _values(pkg: Package, s, mid) -> dict:
     """key -> cached value string (raw_cells keys), the master's under the shape's own; locally deleted rows drop out."""
     base: dict = {}
@@ -166,6 +176,7 @@ def _page(pkg: Package, index: int, page_el, root) -> Page:
             layers[name] = {"visible": _num(r.get("Visible"), 1) != 0, "printable": _num(r.get("Print"), 1) != 0}
     pg = Page(index, page_el.get("NameU") or page_el.get("Name") or "", round(_num(pv.get("PageWidth")), 6),
               round(_num(pv.get("PageHeight")), 6), layers=layers)
+    pg.__dict__["_source"] = Source(pkg, index)             # what vsdx/drawn.py reads the drawn geometry from (not part of the model)
     box = root.find(V + "Shapes")
     tops = box.findall(V + "Shape") if box is not None else []
     rich = any(n != "Connector" for n in layers)

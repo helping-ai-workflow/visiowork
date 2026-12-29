@@ -54,4 +54,11 @@ Prerequisite: `using-visiowork`.
 - **D016 page fit** (warning): the figure uses less than 60% of the page's width or height.
 - **D007 pages:** every page named, and names unique. Two pages with the same title is an error; a page without a title is a warning.
 
-Rules: `rules.common.yaml` (any figure), `../drawing-logic-schematic/rules.yaml`, `../drawing-timing-waveform/rules.yaml`, `../drawing-block-diagram/rules.yaml` (B001–B016, ports and boundaries included; the block figure is illustrative, so there is no RTL cross-check).
+## Hand-drawn files
+`check` and `audit` also take a file a person drew in Visio; no flag is needed. A page with nothing from visiowork on it is named as `hand-drawn page(s)` in the output and judged by rules of its own; one visiowork shape makes it an ordinary page. On a hand-drawn page:
+- errors: **C005** a box off the page; **C008** a line's text on a box or on another text; **C009** a line drawn away from its own ends (typical after a copy); **C010** a glued end that does not stand on its connection point; **D004** two texts on each other;
+- warnings: **C001** an end that is not glued; **C004** boxes that overlap in part (one inside the other is fine); **C011** two lines so close that they read as one; **C012** a line glued to nothing and without a text; **C013** a line off the page; **D004** a line through a text.
+
+Report these to the user and let them decide: some ends are left free on purpose, and nothing is repaired automatically.
+
+Rules: `rules.common.yaml` (any figure), `rules.hand.yaml` (hand-drawn pages), `../drawing-logic-schematic/rules.yaml`, `../drawing-timing-waveform/rules.yaml`, `../drawing-block-diagram/rules.yaml` (B001–B016, ports and boundaries included; the block figure is illustrative, so there is no RTL cross-check).
