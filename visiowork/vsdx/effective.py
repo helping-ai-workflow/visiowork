@@ -28,7 +28,33 @@ class Lost(NamedTuple):
     ids: list                   # the shapes of the page that name it
 
 
-def _drop_missing_masters(root, masters: dict) -> tuple:
+def master_contents(data: bytes | None) -> tuple | None:
+    """({shape id: element}, top element) of a master's part; None when there is no part, no shape in it, or it is cut off (no XML)."""
+    try:
+        root = ET.fromstring(data) if data else None
+    except ET.ParseError:
+        return None
+    top = root.find(V + "Shapes/" + V + "Shape") if root is not None else None
+    return None if top is None else ({s.get("ID"): s for s in root.iter(V + "Shape")}, top)
+
+
+def missing_inside(masters: dict) -> dict:
+    """{master ID: [IDs]}: the masters whose own shapes name a master that is not in `masters` ({ID: (NameU, {shape id: element}, top)}), directly
+    or through another one."""
+    names = {i: {s.get("Master") for s in flat.values()} - {None} for i, (_, flat, _) in masters.items()}
+    out = {}
+    for i in names:
+        seen, todo = set(), [i]
+        while todo:
+            for m in names.get(todo.pop(), set()) - seen:
+                seen.add(m)
+                todo.append(m)
+        if seen - set(names):
+            out[i] = sorted(seen - set(names))
+    return out
+
+
+def drop_missing_masters(root, masters: dict) -> tuple:
     """A shape that names a master the document does not have (or that has no shape in it) stands as a shape without one, and so do the
     children it took from that master. Changes the parsed page (never the file), so every reader sees the same. Returns what was dropped, for
     `check` and `audit` to report (C014): {master ID: [ids of the shapes that name it]}, and {master ID, None without one: [ids of the
@@ -87,7 +113,8 @@ def _local(c):
 
 class Package:
     """Read-only view of a .vsdx: masters (by ID), pages, and what its pages name in vain: `lost`, [(page index, Lost)], masters;
-    `torn`, the same for shapes of a master that is there (mid None: of no master at all), `ids` the top-level shapes they stand in."""
+    `torn`, the same for shapes of a master that is there (mid None: of no master at all), `ids` the top-level shapes they stand in;
+    `nested`, [(page index, Lost, [IDs])], masters that are there and hold shapes of masters (IDs) that are not."""
 
     def __init__(self, path_or_bytes):
         src = path_or_bytes if isinstance(path_or_bytes, str) else __import__("io").BytesIO(path_or_bytes)
@@ -100,19 +127,23 @@ class Package:
                 for m in ET.fromstring(z.read("visio/masters/masters.xml")).findall(V + "Master"):
                     said[m.get("ID")] = m.get("NameU") or m.get("Name")
                     part = rel.get(m.find(V + "Rel").get(RID)) if m.find(V + "Rel") is not None else None
-                    root = ET.fromstring(z.read(part)) if part in names else None
-                    top = root.find(V + "Shapes/" + V + "Shape") if root is not None else None
-                    if top is None:
-                        continue                 # an empty master has no cells to give
-                    self.masters[m.get("ID")] = (m.get("NameU"), {s.get("ID"): s for s in root.iter(V + "Shape")}, top)
+                    held = master_contents(z.read(part) if part in names else None)
+                    if held is not None:         # an empty master has no cells to give
+                        self.masters[m.get("ID")] = (m.get("NameU"), *held)
+            inside = missing_inside(self.masters)
             rel = rels(z, "visio/pages/pages.xml")
             self.pages = []
             self.lost: list = []
             self.torn: list = []
+            self.nested: list = []
             for i, p in enumerate(ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page"), 1):
                 root = ET.fromstring(z.read(rel[p.find(V + "Rel").get(RID)]))
-                for into, found in zip((self.lost, self.torn), _drop_missing_masters(root, self.masters)):
+                for into, found in zip((self.lost, self.torn), drop_missing_masters(root, self.masters)):
                     into += [(i, Lost(mid, said.get(mid), ids)) for mid, ids in found.items()]
+                for mid, gone in inside.items():
+                    ids = [int(s.get("ID")) for s in root.iter(V + "Shape") if s.get("Master") == mid]
+                    if ids:
+                        self.nested.append((i, Lost(mid, said.get(mid), ids), gone))
                 self.pages.append((p, root))
             self.document_xml = z.read("visio/document.xml") if "visio/document.xml" in names else None      # styles and fonts,
             self.theme_xml = z.read("visio/theme/theme1.xml") if "visio/theme/theme1.xml" in names else None  # read by vsdx/drawn.py

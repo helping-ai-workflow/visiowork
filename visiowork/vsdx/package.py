@@ -14,8 +14,10 @@ import posixpath
 import re
 import zipfile
 import xml.etree.ElementTree as ET
+from functools import cached_property
 from xml.sax.saxutils import quoteattr
 
+from visiowork.vsdx.effective import drop_missing_masters, master_contents, missing_inside
 from visiowork.vsdx.xml import NS, PRNS, RID, RNS, V, group_cells, num, part_name, set_cell
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -145,21 +147,24 @@ class Doc:
         self.masters_xml = ET.fromstring(self.parts["visio/masters/masters.xml"])
         mrel = self._rels("visio/masters/masters.xml")
         self.masters: dict = {}       # NameU -> (master ID, <Master>, part name, top <Shape>, {shape id: <Shape>})
-        whole: set = set()            # IDs of the masters with a shape in them (a NameU may be there twice)
-        self.empty: dict = {}         # NameU -> <Master> of a master without a shape in it (or without its part): no page uses it
+        whole: dict = {}              # ID -> (NameU, {shape id: <Shape>}, top <Shape>) of the masters with a shape in them (a NameU may be there twice)
+        self.empty: dict = {}         # NameU -> <Master> of a master without a shape in it (or without a readable part): no page uses it
         for m in self.masters_xml.findall(V + "Master"):
             rel = m.find(V + "Rel")
             part = mrel.get(rel.get(RID)) if rel is not None else None
-            root = ET.fromstring(self.parts[part]) if part in self.parts else None
-            top = root.find(V + "Shapes/" + V + "Shape") if root is not None else None
-            if top is None:
+            held = master_contents(self.parts.get(part))
+            if held is None:
                 self.empty[m.get("NameU")] = m
                 continue
-            whole.add(m.get("ID"))
-            self.masters[m.get("NameU")] = (m.get("ID"), m, part, top, {s.get("ID"): s for s in root.iter(V + "Shape")})
+            flat, top = held
+            whole[m.get("ID")] = (m.get("NameU"), flat, top)
+            self.masters[m.get("NameU")] = (m.get("ID"), m, part, top, flat)
         self.pages_xml = ET.fromstring(self.parts["visio/pages/pages.xml"])
         prel = self._rels("visio/pages/pages.xml")
-        lost: list = []
+        inside = missing_inside(whole)
+        names = {m.get("ID"): n for n, m in self.empty.items()}
+        harm: list = []               # what `check` reports as C014, a text each
+        torn: list = []               # [(page number, text)]: on a hand-drawn page no damage (nor for C014)
         self.pages: list = []
         for p in self.pages_xml.findall(V + "Page"):
             part = prel[p.find(V + "Rel").get(RID)]
@@ -171,26 +176,37 @@ class Doc:
                     raise ValueError(f"template page {pg.name} is not empty")
                 pg.frozen = True
                 pg.frozen_masters = [m for m in dict.fromkeys(e.get("Master") for e in root.iter(V + "Shape")) if m is not None]
-                lost += [(pg.name, m) for m in pg.frozen_masters if m not in whole]
+                uses = f"page {pg.name!r} uses"
+                harm += [f"{uses} the master {names[m]!r}, which has no shape in it" if m in names else
+                         f"{uses} a master (ID {m}) the document does not have" for m in pg.frozen_masters if m not in whole]
+                harm += [f"{uses} the master {whole[m][0]!r}, which holds shapes of a master that is missing or empty (ID {', '.join(inside[m])})"
+                         for m in pg.frozen_masters if m in inside]
+                torn += [(len(self.pages) + 1, f"{uses} the master {whole[m][0]!r}, which lacks inner shapes" if m is not None else
+                          f"page {pg.name!r} has shapes that lost the link to a master") for m in drop_missing_masters(root, whole)[1]]
             self.pages.append(pg)
-        if lost:
+        if torn:
+            from visiowork.lint.hand import is_foreign
+            from visiowork.vsdx.read import read
+            pages = read(str(self.path)).pages
+            harm += [t for i, t in torn if not is_foreign(pages[i - 1])]
+        if harm:
             # a master added now could take the ID those shapes name, and they would silently become instances of it
-            names = {m.get("ID"): n for n, m in self.empty.items()}
-            raise ValueError(f"{self.path.name} is damaged, nothing was written: " + "; ".join(
-                f"page {p!r} uses the master {names[m]!r}, which has no shape in it" if m in names else
-                f"page {p!r} uses a master (ID {m}) the document does not have" for p, m in lost) + " (`check` lists the shapes)")
+            raise ValueError(f"{self.path.name} is damaged, nothing was written: " + "; ".join(harm) + " (`check` lists the shapes)")
         self.recalc_on_open = True
         self.prune_masters = False    # True: keep only the masters the pages use (the document stencil then lacks the other parts)
         self._template = None
 
     def _rels(self, part: str) -> dict:
-        """{relationship id: name of the part it leads to}, wherever the target is written from (xml.part_name)."""
+        """{relationship id: name of the part it leads to}, wherever the target is written from (xml.part_name). Empty
+        when the part has no relationships."""
+        if _rels_name(part) not in self.parts:
+            return {}
         root = ET.fromstring(self.parts[_rels_name(part)])
         return {r.get("Id"): part_name(part, r.get("Target")) for r in root.findall("{%s}Relationship" % PRNS)}
 
     def _place_master(self, name: str, m, data: bytes) -> tuple:
         """(ID, part name) of a <Master> element that joins the document with the contents `data`. It takes the place of an empty one of its
-        name (ID, relationship and part stay, so the document never holds two of one name); else it gets an ID no master has."""
+        name (ID, relationship and part stay, so the document never holds two of one name); else it gets an ID no master has and nothing names."""
         old = self.empty.pop(name, None)
         rel = m.find(V + "Rel")
         if old is not None:
@@ -202,7 +218,10 @@ class Doc:
             self.masters_xml[at] = m
         else:
             part = None
-            mid = str(max([int(x.get("ID")) for x in self.masters_xml.findall(V + "Master")] + [0]) + 1)
+            free = max([int(x.get("ID")) for x in self.masters_xml.findall(V + "Master")] + [0]) + 1
+            while free in self._named_inside:
+                free += 1
+            mid = str(free)
             self.masters_xml.append(m)
         if part is None:
             n = 1
@@ -217,6 +236,13 @@ class Doc:
             self.order.append(part)
         self._add_override("/" + part, MASTER_CT)
         return mid, part
+
+    @cached_property
+    def _named_inside(self) -> set:
+        """The master IDs named in the masters' parts, also in one that is cut off or that masters.xml does not list: searched as text, so
+        nothing has to be readable. (A page names none that is missing: such a file is refused.)"""
+        return {int(i) for n, b in self.parts.items() if n.endswith(".xml") and not n.startswith("visio/pages/")
+                for i in re.findall(rb"""\sMaster\s*=\s*["'](\d+)["']""", b.replace(b"\0", b""))}
 
     # ---- masters
     def master(self, name: str):
@@ -396,7 +422,8 @@ class Doc:
                     order.remove(rname)
         # keep only the masters the pages use (Visio's document stencil holds what was dropped)
         mx = copy.deepcopy(self.masters_xml)
-        mrels = ET.fromstring(self.parts[_rels_name("visio/masters/masters.xml")])
+        rname = _rels_name("visio/masters/masters.xml")
+        mrels = ET.fromstring(self.parts[rname]) if rname in self.parts else ET.Element("{%s}Relationships" % PRNS)
         for m in list(mx.findall(V + "Master")):
             if m.get("ID") in used_all or not self.prune_masters:
                 continue
@@ -413,7 +440,8 @@ class Doc:
                         if o.get("PartName") == "/" + mpart:
                             ct.remove(o)
         parts["visio/masters/masters.xml"] = _xml(mx)
-        parts[_rels_name("visio/masters/masters.xml")] = _opc(mrels)
+        if rname in parts:
+            parts[rname] = _opc(mrels)
         parts["visio/pages/pages.xml"] = _xml(self.pages_xml)
         parts["visio/document.xml"] = _xml(self.document)
         parts["[Content_Types].xml"] = _opc(ct)

@@ -158,7 +158,8 @@ def c006(doc, ctx: LintCtx):
 
 def c014(doc, ctx: LintCtx):
     """A master shapes of the page name and the document does not have, or holds without a shape in it (one finding a page and master): what
-    those shapes took from it (outline, connection points, text place) is gone, and the other rules judge what is left. On a page of
+    those shapes took from it (outline, connection points, text place) is gone, and the other rules judge what is left. Also when only the
+    contents of a master they use name such a one. On a page of
     visiowork's also a master that lost some of its inner shapes, and a group that lost its link while its children still name shapes of a
     master. Read from the file; a page read through Visio carries no such record."""
     from .hand import is_foreign
@@ -178,6 +179,10 @@ def c014(doc, ctx: LintCtx):
             if index == src.index:
                 say(p, m, f"the master {m.name!r} (ID {m.mid}) has no shape in it" if m.name is not None else
                     f"the document has no master with ID {m.mid}")
+        for index, m, gone in src.pkg.nested:
+            if index == src.index:
+                say(p, m, f"the master {m.name!r} (ID {m.mid}) holds shapes of a master the document does not have or that has no shape in it "
+                          f"(ID {', '.join(gone)})")
         torn = [m for index, m in src.pkg.torn if index == src.index]
         for m in torn if torn and not is_foreign(p) else ():
             say(p, m, f"the master {m.name!r} (ID {m.mid}) lacks inner shapes" if m.mid is not None else None)

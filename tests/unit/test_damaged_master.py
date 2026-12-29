@@ -336,3 +336,202 @@ def master_parts_any(data: bytes) -> dict:
         ms = {m.get("NameU"): (m.get("ID"), "") for m in ET.fromstring(z.read("visio/masters/masters.xml")).findall(V + "Master")}
     assert len(parts) == len(ms)
     return ms
+
+
+# ---------------------------------------------------------------- a master named only inside another master
+WRITERS = (lambda f: ["page", "add", "--via", "vsdx", "--doc", str(f)],
+           lambda f: ["page", "size", "--via", "vsdx", "--doc", str(f), "--page", "1", "--width", "20", "--height", "9"],
+           lambda f: build("block", f, 2), lambda f: build("schem", f, 2), lambda f: build("wave", f, 2))
+
+
+def two_pages(data: bytes, tmp_path) -> bytes:
+    """With an empty second page, for a build to draw on."""
+    f = tmp_path / "two.vsdx"
+    f.write_bytes(data)
+    assert main(["page", "add", "--via", "vsdx", "--doc", str(f), "--name", "Second", "--width", "17", "--height", "11"]) == 0
+    return f.read_bytes()
+
+
+def refused(data: bytes, tmp_path, capsys) -> str:
+    """Every writer ends with exit code 2 and the ordinary message, and leaves the file alone. The last message."""
+    f = tmp_path / "w.vsdx"
+    f.write_bytes(data)
+    for args in WRITERS:
+        capsys.readouterr()
+        assert main(args(f)) == 2
+        said = capsys.readouterr().err
+        assert "is damaged, nothing was written" in said and "Traceback" not in said, said
+        assert f.read_bytes() == data
+    return said
+
+
+def in_master(data: bytes, name: str, mid: str) -> bytes:
+    """The master `name` holds one shape more, an instance of the master with ID `mid`."""
+    part = master_parts(data)[name][1]
+
+    def change(n, b):
+        if n != part:
+            return b
+        root = ET.fromstring(b)
+        ET.SubElement(root.find(V + "Shapes"), V + "Shape", {"ID": "9001", "Type": "Shape", "Master": mid})
+        return ET.tostring(root)
+    return edited(data, change)
+
+
+def test_a_missing_master_named_inside_a_used_one(tmp_path, capsys):
+    data = two_pages(example("schem"), tmp_path)
+    parts, used = master_parts(data), users(data)
+    mid = parts["PortIn"][0]
+    (v,) = reports(in_master(data, "PortIn", "77"), tmp_path)
+    assert v["page"] == 1 and v["shape_ids"] == used[mid] and "'PortIn'" in v["message"] and "ID 77" in v["message"]
+    assert "ID 77" in refused(in_master(data, "PortIn", "77"), tmp_path, capsys)
+    # through another master, and one that is there without a shape in it
+    unused = [n for n, (i, _) in parts.items() if i not in used]
+    far = in_master(in_master(data, "PortIn", parts[unused[0]][0]), unused[0], "77")
+    empty = damaged(in_master(data, "PortIn", parts[unused[0]][0]), unused[0], "no shapes")
+    for bad, said in ((far, "77"), (empty, parts[unused[0]][0])):
+        (v,) = reports(bad, tmp_path)
+        assert v["shape_ids"] == used[mid] and f"ID {said}" in v["message"]
+        refused(bad, tmp_path, capsys)
+
+
+def test_masters_that_name_each_other_and_are_all_there_are_no_finding(tmp_path):
+    data = example("schem")
+    parts = master_parts(data)
+    ring = in_master(in_master(data, "PortIn", parts["PortOut"][0]), "PortOut", parts["PortIn"][0])
+    f = tmp_path / "d.vsdx"
+    f.write_bytes(ring)
+    assert not [v for v in check(f).violations if v.rule == "C014"]
+    assert main(["page", "add", "--via", "vsdx", "--doc", str(f)]) == 0
+
+
+@pytest.mark.parametrize("how", ["listed", "cut off", "part of no master"])
+def test_a_new_master_never_gets_an_id_that_something_names(tmp_path, how):
+    """A master no page uses names the next free ID: no finding, and the file takes a page, but not a master under that ID."""
+    data = example("wave")
+    parts, used = master_parts(data), users(data)
+    free = [n for n, (i, _) in parts.items() if i not in used]
+    gone, holder = free[0], free[1]
+    data = damaged(data, gone, "not listed")
+    part = parts[holder][1]
+    top = max(int(i) for i, _ in master_parts(data).values())
+    data = in_master(data, holder, str(top + 1))
+    if how == "cut off":
+        data = edited(data, lambda n, b: b[:-20] if n == part else b)
+    elif how == "part of no master":
+        data = damaged(data, holder, "not listed")
+    f = tmp_path / "d.vsdx"
+    f.write_bytes(data)
+    assert not [v for v in check(f).violations if v.rule == "C014"]
+    assert main(["page", "add", "--via", "vsdx", "--doc", str(f)]) == 0
+    new = {n: int(i) for n, (i, _) in master_parts(f.read_bytes()).items()}
+    assert gone in new and top + 1 not in new.values() and len(set(new.values())) == len(new)
+
+
+# ---------------------------------------------------------------- a master part nobody can read
+@pytest.mark.parametrize("cut", ["zero", "half", "last tag"])
+@pytest.mark.parametrize("kind", EXAMPLES)
+def test_an_unreadable_master_part_is_a_master_without_a_shape(tmp_path, capsys, kind, cut):
+    data = two_pages(example(kind), tmp_path)
+    used = users(data)
+    first = next(n for n, (i, _) in master_parts(data).items() if i in used)
+    for name, (mid, part) in master_parts(data).items():
+        bad = edited(data, lambda n, b, p=part: b if n != p else b"" if cut == "zero" else b[:len(b) // 2] if cut == "half" else b.rstrip()[:-3])
+        f = tmp_path / "p.vsdx"
+        f.write_bytes(bad)
+        if mid not in used:
+            assert not [v for v in check(f).violations if v.rule == "C014"]
+            continue
+        (v,) = reports(bad, tmp_path)
+        assert repr(name) in v["message"] and set(v["shape_ids"]) <= set(used[mid])
+        assert main(["preview", "--doc", str(f), "--out", str(tmp_path / "p.svg")]) == 0
+        assert f"master {name!r}" in capsys.readouterr().err
+        if name == first:
+            assert repr(name) in refused(bad, tmp_path, capsys)
+
+
+def test_an_unused_unreadable_master_gets_its_shapes_back(tmp_path):
+    data = example("wave")
+    name = next(n for n, (i, _) in master_parts(data).items() if i not in users(data))
+    mid, part = master_parts(data)[name]
+    f = tmp_path / "d.vsdx"
+    f.write_bytes(edited(data, lambda n, b: b"" if n == part else b))
+    assert main(["page", "add", "--via", "vsdx", "--doc", str(f)]) == 0
+    assert master_parts(f.read_bytes())[name] == (mid, part) and mid in Package(f.read_bytes()).masters
+
+
+# ---------------------------------------------------------------- a master that lost its inner shapes, and the writers
+@pytest.mark.parametrize("name,link", [("DFF-CLR", False), ("SYNC2", False), ("DFF-CLR", True)])
+def test_nothing_is_written_into_a_file_whose_master_lacks_inner_shapes(tmp_path, capsys, name, link):
+    """Nor when a group lost its link (`link`): what `check` calls damaged is refused."""
+    data = two_pages(example("schem"), tmp_path)
+    mid, part = master_parts(data)[name]
+
+    def change(n, b):
+        if n == part and not link:
+            root = ET.fromstring(b)
+            top = root.find(V + "Shapes/" + V + "Shape")
+            top.remove(top.find(V + "Shapes"))
+            return ET.tostring(root)
+        if n == "visio/pages/page1.xml" and link:
+            root = ET.fromstring(b)
+            next(s for s in root.iter(V + "Shape") if s.get("Master") == mid).attrib.pop("Master")
+            return ET.tostring(root)
+        return b
+    bad = edited(data, change)
+    assert len(reports(bad, tmp_path)) == 1
+    assert ("link" if link else repr(name)) in refused(bad, tmp_path, capsys)
+
+
+def test_a_hand_drawn_page_with_a_child_that_leads_nowhere_takes_a_page(tmp_path):
+    """`check` has no finding there, so the file is no damaged one for the writers either."""
+    d = HandDoc()
+    p = d.page()
+    g = p.group(4, 4, 2, 2)
+    p.xml[g][0] += ' Master="2"'
+    b = p.box(1, 1, 1, 0.5, "pulse_a", into=g, master=None)
+    p.xml[b][0] += ' MasterShape="88"'
+    f = d.save(tmp_path / "d.vsdx")
+    assert Package(f).torn and not [v for v in check(f).violations if v.rule == "C014"]
+    assert main(["page", "add", "--via", "vsdx", "--doc", f]) == 0
+
+
+# ---------------------------------------------------------------- no relationships part of the masters
+RELS = "visio/masters/_rels/masters.xml.rels"
+
+
+def test_a_file_without_masters_and_without_their_relationships_works(tmp_path):
+    def change(n, b):
+        if n == "visio/masters/masters.xml":
+            root = ET.fromstring(b)
+            for m in list(root):
+                root.remove(m)
+            return ET.tostring(root)
+        return None if n == RELS or "/masters/master" in n or n.endswith("page1.xml.rels") else b
+    d = HandDoc()
+    d.page().box(2, 2, 1, 0.5, "pulse_a", master=None)
+    for data, kinds in ((d.data(), ("size",)), (two_pages(blank(), tmp_path), EXAMPLES)):
+        f = tmp_path / "d.vsdx"
+        for k in kinds:
+            f.write_bytes(edited(data, change))
+            assert main(["page", "size", "--via", "vsdx", "--doc", str(f), "--page", "1", "--width", "20", "--height", "15"]) == 0
+            assert main(["page", "add", "--via", "vsdx", "--doc", str(f)]) == 0
+            if k != "size":
+                assert main(build(k, f, 1)) == 0
+                assert not [v for v in check(f).violations if v.rule in ("C014", "D005")]
+            assert Package(f.read_bytes()).lost == []
+
+
+def blank() -> bytes:
+    """A new document of visiowork's with an empty page."""
+    with tempfile.TemporaryDirectory() as t:
+        f = pathlib.Path(t) / "e.vsdx"
+        assert main(["page", "add", "--via", "vsdx", "--doc", str(f), "--name", "Overview", "--width", "17", "--height", "11"]) == 0
+        return f.read_bytes()
+
+
+@pytest.mark.parametrize("kind", EXAMPLES)
+def test_a_used_master_without_the_relationships_is_refused(tmp_path, capsys, kind):
+    bad = edited(two_pages(example(kind), tmp_path), lambda n, b: None if n == RELS else b)
+    refused(bad, tmp_path, capsys)
+    assert reports(bad, tmp_path)
