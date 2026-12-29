@@ -307,6 +307,75 @@ def test_c008_follows_a_page_scale(tmp_path):
         assert found(d, tmp_path) == [("C008", "error", q, n)] * want
 
 
+def label_beside(d_x, text, halign, y, font="Arial"):
+    """A label (0.111 in high lines of 8 pt x 1.2 = 0.133 in) whose block of 2 in ends at / starts at x = 4, a box from 4 -+ d_x on, 0.5 in high at y."""
+    d, p, a, b = pair(w=14)
+    sign = -1 if halign == 0 else 1                                               # left-aligned: the box is on the right
+    q = p.box(4 - sign * (d_x + 0.5), y, 1, 0.2, "")
+    n = p.line((2.5, 8), (5.5, 8), text, begin=(a, "pin"), end=(b, "pin"), txt=(4 - sign * 0.95, 7), txtw=2.0, halign=halign, font=font)
+    return d, q, n
+
+
+@pytest.mark.parametrize("halign", [0, 2])
+def test_c008_is_judged_line_by_line(tmp_path, halign):
+    """Two short lines, a blank one, two long ones. The box reaches over the block beside the short lines: no letter is near it. Lower it to the
+    long lines and the message names the line and what is covered of it, not of the block."""
+    text = "s0\nreq\n\nvalid packet except half abort\nlegacy"
+    d, q, n = label_beside(0.5, text, halign, 7.2)
+    assert found(d, tmp_path) == []
+    d, q, n = label_beside(0.5, text, halign, 7.0)                                # the blank line
+    assert found(d, tmp_path) == []
+    d, q, n = label_beside(0.5, text, halign, 7 - 0.1333)
+    (v,) = rep_of(d, tmp_path).violations
+    assert (v.rule, v.shape_ids) == ("C008", [n, q])
+    assert "'valid packet except half abort'" in v.message and " x 0.13 in " in v.message and "legacy" not in v.message.split(":", 2)[2]
+
+
+@pytest.mark.parametrize("font,want", [("Arial", 1), ("Some Font", 0), ("Some Mono", 1)])
+def test_c008_an_estimate_reports_only_what_a_narrower_font_would_not_clear(tmp_path, font, want):
+    """The text ends 0.05 in inside the box in Arial, 0.1 in before it at 0.85 of Arial's widths."""
+    from visiowork import fontw
+    text = "valid packet if ok"
+    d, p, a, b = pair()
+    w = fontw.width(text, 8, "Arial")
+    q = p.box(3 + w - 0.05 + 0.5, 7, 1, 0.3, "")
+    n = p.line((2.5, 8), (5.5, 8), text, begin=(a, "pin"), end=(b, "pin"), txt=(4 - 4 / 72, 7), txtw=2.0, halign=0, font=font)
+    assert found(d, tmp_path) == [("C008", "error", q, n)] * want
+
+
+def test_d004_texts_are_judged_line_by_line(tmp_path):
+    for y, want in ((5.1, 0), (4.95, 1)):
+        d = HandDoc()
+        p = d.page()
+        a = p.note(4, 5, 2, 0.6, "s0\nvalid packet except half abort", halign=0)
+        b = p.note(3.6, y, 1, 0.15, "remark")
+        assert found(d, tmp_path) == [("D004", "error", a, b)] * want
+
+
+@pytest.mark.parametrize("font", ["Arial", "Some Font", "Some Mono"])
+def test_d004_a_line_beside_a_text_does_not_run_through_it(tmp_path, font):
+    """People end a text at a line. Through its middle, or along its letters, is another thing; between two lines of text is not."""
+    d, p, a, b = pair(w=14)
+
+    def wire(p1, p2):
+        return p.line(p1, p2, begin=(a, "pin"), end=(b, "pin"))
+    for k, gap in enumerate((0.0, 0.02, 0.05, -0.05)):                           # the last letter ends so far before the line (after it)
+        p.note(9 - 0.5 - gap + 4 / 72, 1 + k, 1, 0.2, "bus-a (128b)", halign=2, font=font)
+        p.note(9 + 0.5 + gap - 4 / 72, 1.5 + k, 1, 0.2, "bus-b (128b)", halign=0, font=font)
+    wire((9, 0.2), (9, 5.5))
+    p.note(4, 2, 3, 0.4, "valid packet\nexcept half abort", font=font)
+    wire((2.5, 2.0), (5.5, 2.0))                                                 # between its two lines
+    p.note(4, 3, 3, 0.4, "legacy txok", font=font)
+    wire((2.5, 2.945), (5.5, 2.945))                                             # an underline
+    assert found(d, tmp_path) == []
+    t = p.note(12, 5, 1, 0.3, "alarm_hub", font=font)
+    m = p.note(12, 3, 1.5, 0.3, "pipe_core", font=font)
+    s = p.note(12, 1, 0.5, 0.3, "s0", font=font)
+    v = wire((12, 0.5), (12, 5.5))
+    h = wire((10.5, 3.01), (13.5, 3.01))
+    assert found(d, tmp_path) == sorted([("D004", "warn", t, v), ("D004", "warn", m, v), ("D004", "warn", s, v), ("D004", "warn", m, h)])
+
+
 # ---------------------------------------------------------------- C009 (A2)
 @pytest.mark.parametrize("a,b,kw", [((2.5, 5), (5.5, 5), {}), ((5.5, 6), (3, 2), {}), ((2.5, 5), (5.5, 5), {"loc": 0.25}), ((3, 2), (4, 6), {"loc": 0.0}),
                                     ((2.5, 5), (5.5, 2), {"via": ((4, 5), (4, 2))}), ((3, 2), (3, 6), {"via": ((3.5, 2), (3.5, 6))})])

@@ -3,16 +3,23 @@ rules for generated pages: those keep visiowork.textw's estimate (Arial x 1.15 f
 
 Widths are the plain advance widths of the font the text is set in (fontw_data.py: Times New Roman, Arial, Courier New, Calibri,
 regular and bold), which is what GDI+ measures to 0.001 in. An italic counts as its upright face. A CJK character counts 1 em; any
-other character the table lacks 0.6 em. A font without a table falls back to textw's estimate."""
+other character the table lacks 0.6 em.
+
+A font without a table is estimated: by its name a monospaced one (0.6 em a character; a CJK character 1.2 em in one made for a CJK
+region), any other as wide as Arial. A finding must not rest on a guess, so where a text ENDS is judged with `low`: 0.85 of that, about what
+a narrow font takes. Where it wraps follows the plain estimate."""
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 
-from visiowork import textw
 from visiowork.fontw_data import WIDTHS
 
 ALIAS = {"times": "times new roman", "liberation serif": "times new roman", "helvetica": "arial", "liberation sans": "arial",
          "courier": "courier new", "liberation mono": "courier new", "carlito": "calibri"}
+LOW = 0.85                        # of Arial's widths: an unknown font is taken to be at least so wide
+_MONO = re.compile(r"mono|consolas|courier|code", re.I)
+_CJK_FACE = re.compile(r"\b(?:CN|JP|TW|HK|SC|TC|KR)\b")
 FIT_TOL = 0.01                    # inches a line may be wider than its block before it wraps (rounding of the stored cells)
 
 
@@ -22,15 +29,18 @@ def known(font: str) -> bool:
 
 
 @lru_cache(maxsize=4096)
-def char_em(ch: str, font: str, bold: bool = False) -> float:
-    """Advance width of one character, in em."""
+def char_em(ch: str, font: str, bold: bool = False, low: bool = False) -> float:
+    """Advance width of one character, in em. `low`: the least a font without a table is taken to need."""
     o = ord(ch)
-    if o >= 0x2E80:
-        return 1.0
     f = (font or "").strip().lower()
     t = WIDTHS.get((ALIAS.get(f, f), bool(bold)))
+    mono = t is None and _MONO.search(f)
+    if o >= 0x2E80:
+        return 1.2 if mono and _CJK_FACE.search(font) else 1.0
+    if mono:
+        return 0.6
     if t is None:
-        return max(textw.OLD_K, textw.em(ch) * textw.SAFETY * (textw.BOLD if bold else 1.0))
+        return char_em(ch, "arial", bold) * (LOW if low else 1.0)
     if 32 <= o <= 126:
         return t[0][o - 32] / 2048
     if 160 <= o <= 255:
@@ -38,11 +48,9 @@ def char_em(ch: str, font: str, bold: bool = False) -> float:
     return t[2][o] / 2048 if o in t[2] else 0.6
 
 
-def width(text: str, size_pt: float, font: str, bold: bool = False) -> float:
+def width(text: str, size_pt: float, font: str, bold: bool = False, low: bool = False) -> float:
     """Inches one line of text is wide at `size_pt`."""
-    if not known(font):
-        return textw.line_w(text, size_pt, bold=bold)
-    return sum(char_em(c, font, bold) for c in text) * size_pt / 72
+    return sum(char_em(c, font, bold, low) for c in text) * size_pt / 72
 
 
 def _breaks_after(a: str, b: str) -> bool:
@@ -51,9 +59,9 @@ def _breaks_after(a: str, b: str) -> bool:
 
 
 def wrap(chars: list, room: float | None) -> list:
-    """The lines a text is shown in: `chars` = [(character, its width in inches)], `room` = the inches between the block's margins
+    """The lines a text is shown in: `chars` = [(character, its width in inches, ...)], `room` = the inches between the block's margins
     (None: no limit). Explicit breaks first, then words wrapped greedily; a word wider than the block is broken inside, as Visio does.
-    Returns [[(character, width), ...], ...]; spaces at a line's end are dropped (they take no room)."""
+    Returns the same tuples, a list a line; spaces at a line's end are dropped (they take no room)."""
     paras, cur = [], []
     for c in chars:
         if c[0] in "\n\v\u2028\u2029":
@@ -64,7 +72,7 @@ def wrap(chars: list, room: float | None) -> list:
     paras.append(cur)
     out = []
     for p in paras:
-        if room is None or sum(w for _, w in _rstrip(p)) <= room + FIT_TOL:
+        if room is None or _sum(_rstrip(p)) <= room + FIT_TOL:
             out.append(_rstrip(p))
             continue
         words, cur = [], []
@@ -75,10 +83,10 @@ def wrap(chars: list, room: float | None) -> list:
                 cur = []
         line: list = []
         for w in words:
-            if line and sum(x for _, x in line) + sum(x for _, x in _rstrip(w)) > room + FIT_TOL:
+            if line and _sum(line) + _sum(_rstrip(w)) > room + FIT_TOL:
                 out.append(_rstrip(line))
                 line = []
-            while sum(x for _, x in _rstrip(line + w)) > room + FIT_TOL and len(w) > 1:      # a word wider than the block
+            while _sum(_rstrip(line + w)) > room + FIT_TOL and len(w) > 1:      # a word wider than the block
                 k, used = 0, 0.0
                 while k < len(w) and used + w[k][1] <= room + FIT_TOL:
                     used += w[k][1]
@@ -89,6 +97,10 @@ def wrap(chars: list, room: float | None) -> list:
             line = line + w
         out.append(_rstrip(line))
     return out
+
+
+def _sum(chars: list) -> float:
+    return sum(c[1] for c in chars)
 
 
 def _rstrip(chars: list) -> list:

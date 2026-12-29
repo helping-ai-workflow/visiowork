@@ -39,6 +39,7 @@ MARK_USER = {"One", "IsWD"}
 MARK_DATA = {"Net", "Scope", "Role", "DomainColor", "BoxParent", "LabelKey", "LabelAt", "UnitNs", "BlockOf", "NetRole"}
 
 LABEL_HIT = 0.04        # C008 / D004: inches two texts, or a text and a box, may overlap in x or in y
+LETTERS = (0.25, 0.8)   # D004: the letters of a line of text, as shares of its height from below (the rest is line spacing)
 PIN_TOL = 0.01          # C009
 GLUE_TOL = 0.02         # C010
 GAP, GAP_RUN = 0.2, 0.05        # C011: closer than GAP over more than GAP_RUN
@@ -141,19 +142,46 @@ def _common(poly, convex) -> list:
     return out
 
 
-def _bite(poly, rect, tol: float):
-    """How far `poly` reaches into the (possibly turned) rectangle `rect`, along the rectangle's sides: (width, height) when both are
-    over `tol`, else None. Upright boxes: the overlap in x and in y."""
+def _covered(poly, rect):
+    """What `poly` covers of the (possibly turned) rectangle `rect`: ((from, to) along its width, (from, to) up its height), None when nothing."""
     c = _common(poly, rect)
-    if len(c) < 3 or _area(c) < tol * tol / 4:
+    if len(c) < 3 or _area(c) < 1e-6:
         return None
     (ax, ay), (bx, by), _, (dx, dy) = rect
     out = []
     for ux, uy in ((bx - ax, by - ay), (dx - ax, dy - ay)):
         n = math.hypot(ux, uy) or 1.0
-        t = [(q[0] * ux + q[1] * uy) / n for q in c]
-        out.append(max(t) - min(t))
-    return tuple(out) if min(out) > tol else None
+        t = [((q[0] - ax) * ux + (q[1] - ay) * uy) / n for q in c]
+        out.append((min(t), max(t)))
+    return out
+
+
+def _bite(poly, rect, tol: float):
+    """How far `poly` reaches into `rect`, along the rectangle's sides: (width, height) when both are over `tol`, else None. Upright boxes:
+    the overlap in x and in y."""
+    c = _covered(poly, rect)
+    if c is None:
+        return None
+    w, h = (q - p for p, q in c)
+    return (w, h) if min(w, h) > tol else None
+
+
+def _hit(polys, text, tol: float):
+    """((width, height), line) of the line of `text` that one of `polys` covers most; None when no more than `tol` is covered. Line by line, each
+    as wide as its own letters; a text that lies between two lines covers a part of both, so their covered heights count together."""
+    best, high = None, 0.0
+    for said, rect in text.parts:
+        spans = [c for c in (_covered(p, rect) for p in polys) if c and c[0][1] - c[0][0] > tol]
+        if not spans:
+            continue
+        top = -math.inf
+        for lo, hi in sorted(c[1] for c in spans):
+            high += max(hi - max(lo, top), 0.0)
+            top = max(top, hi)
+        size = max(((c[0][1] - c[0][0], c[1][1] - c[1][0]) for c in spans), key=lambda s: s[0] * s[1])
+        if best is None or size[0] * size[1] > best[0][0] * best[0][1]:
+            best = size, said
+    return best if high > tol else None
 
 
 def _ring(b) -> list:
@@ -300,14 +328,14 @@ def _is_frame(s, pg) -> bool:
                and max(o.box[2] - o.box[0], o.box[3] - o.box[1]) > 0.1 for o in pg.shapes.values())
 
 
-def _background(box, line, rect) -> bool:
+def _background(box, line, text) -> bool:
     """A leaf box this line's label may lie on: it is behind the line, the line itself runs over it and does not end on it by glue,
     and it has no text, or a heading (text at its top or bottom) clear of the label. An outlined one must hold the whole label."""
     if box.z > line.z or any(line.page.glue.get((line.id, e), (None,))[0] == box.id for e in ("begin", "end")):
         return False
-    if box.text_box is not None and (_bite(box.text_box.rect, rect, 0.0) or int(box.num("VerticalAlign", 1)) == 1):
+    if box.text_box is not None and (_hit([r for _, r in box.text_box.parts], text, 0.0) or int(box.num("VerticalAlign", 1)) == 1):
         return False
-    if box.lined and not _within(_extent(rect), box.box):
+    if box.lined and not _within(_extent(text.rect), box.box):
         return False
     return any(sum(_inside_len(a, b, _hull(body)) for a, b, _ in _pieces(line)) > 0.05 for body in box.bodies)
 
@@ -322,7 +350,7 @@ def _obstacles(pg) -> list:
         leaf = bool(s.bodies) and (s.filled or s.text_box is not None) and not _is_frame(s, pg)
         polys = list(s.bodies) if leaf else []
         if s.text_box is not None and not leaf:
-            polys = [s.text_box.rect]
+            polys = [r for _, r in s.text_box.parts]
         if polys:
             out.append((s, polys, _extent([q for r in polys for q in r]), leaf))
     return out
@@ -339,18 +367,20 @@ def c008(doc, ctx) -> list:
             for o, polys, ob, leaf in obst:
                 if _apart(b, ob, LABEL_HIT * 0.5) or _symbol(s, o):
                     continue
-                bite = max((c for c in (_bite(r, t.rect, LABEL_HIT) for r in polys) if c), default=None)
-                if bite and not (leaf and _background(o, s, t.rect)):
+                hit = _hit(polys, t, LABEL_HIT)
+                if hit and not (leaf and _background(o, s, t)):
+                    bite = hit[0]
                     what = _name(o) if leaf else f"the text {_short(o.text)!r} of shape {o.id}"
-                    out.append(_say(pg, f"the text {_short(s.text)!r} of line {s.id} lies on {what}: {bite[0]:.2f} x {bite[1]:.2f} in of it "
+                    out.append(_say(pg, f"the text {_short(s.text)!r} of line {s.id} lies on {what}: {bite[0]:.2f} x {bite[1]:.2f} in of {_which(t, hit[1])} "
                                         f"are covered; the text is drawn from {s.at(b[:2])} to {s.at(b[2:])}{_wrapped(t)}", [s.id, o.id], p))
             for s2, t2, b2 in labels[i + 1:]:
                 if _apart(b, b2, LABEL_HIT * 0.5) or _symbol(s, s2):
                     continue
-                bite = _bite(t2.rect, t.rect, LABEL_HIT)
-                if bite:
+                hit = _hit([r for _, r in t2.parts], t, LABEL_HIT)
+                if hit:
+                    bite = hit[0]
                     out.append(_say(pg, f"the texts {_short(s.text)!r} of line {s.id} and {_short(s2.text)!r} of line {s2.id} lie on each "
-                                        f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {s.at((max(b[0], b2[0]), max(b[1], b2[1])))}{_guess(t, t2)}",
+                                        f"other: {bite[0]:.2f} x {bite[1]:.2f} in of {_which(t, hit[1])} near {s.at((max(b[0], b2[0]), max(b[1], b2[1])))}{_guess(t, t2)}",
                                     [s.id, s2.id], p))
     return out
 
@@ -359,8 +389,29 @@ def _wrapped(t) -> str:
     return (f" in {len(t.lines)} lines" if len(t.lines) > 1 else "") + _guess(t)
 
 
+def _which(text, line: str) -> str:
+    """How a message names the line of a text it is about."""
+    return f"its line {_short(line)!r}" if len(text.lines) > 1 else "it"
+
+
+def _through(text, line):
+    """The line of `text` the drawn line `line` crosses, None when it crosses none: it is among the letters (not in the line spacing, not an
+    underline), more than about one character from both ends of the text. Beside a text, or at its last letter, is where people draw
+    lines."""
+    for said, (a, b, _, d) in text.parts:
+        k = min(1.25 / len(said), 0.3)
+
+        def at(x, y, a=a, b=b, d=d):
+            return a[0] + (b[0] - a[0]) * x + (d[0] - a[0]) * y, a[1] + (b[1] - a[1]) * x + (d[1] - a[1]) * y
+        lo, hi = LETTERS
+        core = [at(k, lo), at(1 - k, lo), at(1 - k, hi), at(k, hi)]
+        if sum(_inside_len(p, q, core) for p, q, _ in _pieces(line)) > min(0.05, 0.5 * math.dist(core[1], core[2])):
+            return said
+    return None
+
+
 def _guess(*texts) -> str:
-    """A font without a width table is measured by an estimate on the wide side: the reader has to know."""
+    """A font without a width table is measured by an estimate (on the narrow side): the reader has to know."""
     fonts = sorted({t.font for t in texts if not t.exact})
     return f" (its width is an estimate: no table for the font {', '.join(fonts)})" if fonts else ""
 
@@ -383,10 +434,11 @@ def d004(doc) -> list:
                 low, high = (ba, b) if a.z < b.z else (bb, a)
                 if high.filled and any(_within(low, _extent(r), 0.0) for r in high.bodies):
                     continue                                                  # the lower text is wholly behind a filled box: not seen
-                bite = _bite(tb.rect, ta.rect, LABEL_HIT)
-                if bite:
+                hit = _hit([r for _, r in tb.parts], ta, LABEL_HIT)
+                if hit:
+                    bite = hit[0]
                     v = _say(pg, f"the text {_short(a.text)!r} of shape {a.id} and the text {_short(b.text)!r} of shape {b.id} lie on each "
-                                 f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {a.at((max(ba[0], bb[0]), max(ba[1], bb[1])))}{_guess(ta, tb)}", [a.id, b.id], p)
+                                 f"other: {bite[0]:.2f} x {bite[1]:.2f} in of {_which(ta, hit[1])} near {a.at((max(ba[0], bb[0]), max(ba[1], bb[1])))}{_guess(ta, tb)}", [a.id, b.id], p)
                     out.append(v)
         for w in pg.shapes.values():
             if not _is_line(w) or not w.paths or not w.lined:
@@ -399,9 +451,7 @@ def d004(doc) -> list:
                 if any(b[0] - 0.05 <= q[0] <= b[2] + 0.05 and b[1] - 0.05 <= q[1] <= b[3] + 0.05 for q in tips):
                     continue
                 cx, cy = sum(q[0] for q in t.rect) / 4, sum(q[1] for q in t.rect) / 4
-                core = [(cx + (q[0] - cx) * 0.9, cy + (q[1] - cy) * 0.7) for q in t.rect]      # the letters, not the line spacing
-                run = sum(_inside_len(a, c, core) for a, c, _ in _pieces(w))
-                if run > 0.05:
+                if _through(t, w) is not None:
                     v = _say(pg, f"{_name(w)} runs through the text {_short(s.text)!r} of shape {s.id} near {s.at((cx, cy))}", [w.id, s.id], p)
                     v.severity = "warn"
                     out.append(v)

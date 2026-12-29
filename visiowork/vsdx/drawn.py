@@ -87,12 +87,17 @@ class Styles:
 
 
 class Text:
-    """A text as drawn: `rect` = its four page corners, `lines`, `font`."""
+    """A text as drawn: `lines` (their text), `font`, `parts` = [(text, its four page corners)] of each line that shows something, as wide as
+    that line, `rect` = the corners round all of them. `spans`: (from, to, from, to) of each line along the text and up it, from `center`."""
 
-    def __init__(self, center, u, v, w, h, lines, font) -> None:
-        self.w, self.h, self.lines, self.font = w, h, lines, font
-        self.rect = [(center[0] + a * w / 2 * u[0] + b * h / 2 * v[0], center[1] + a * w / 2 * u[1] + b * h / 2 * v[1])
-                     for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    def __init__(self, center, u, v, spans, lines, font) -> None:
+        self.lines, self.font = lines, font
+
+        def corners(x0, x1, y0, y1):
+            return [(center[0] + a * u[0] + b * v[0], center[1] + a * u[1] + b * v[1]) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        self.parts = [(t, corners(*s)) for t, s in zip(lines, spans) if t.strip()]
+        shown = [s for t, s in zip(lines, spans) if t.strip()]
+        self.rect = corners(*(f(s[i] for s in shown) for i, f in enumerate((min, max, min, max))))
 
 
 class Path:
@@ -409,7 +414,8 @@ class XmlShape(Drawn):
 
     @cached_property
     def text_box(self) -> Text | None:
-        """Where the text stands on the page, wrapped at the width of its block; None when nothing is shown."""
+        """Where the text stands on the page, line by line, wrapped at the width of its block; None when nothing is shown. A font without a
+        width table wraps by its plain estimate and is as wide as its low one (fontw)."""
         if not self.text or self.num("HideText") or not self.visible:
             return None
         n = self.num
@@ -427,7 +433,8 @@ class XmlShape(Drawn):
         for c, ix in self._runs:
             f, bold, size, caps = look[ix]
             for x in c.upper() if caps else c:
-                chars.append((x, 0.0 if x in "\r\n\v\u2028\u2029" else fontw.char_em(x, f, bold) * size))
+                chars.append((x, 0.0, 0.0, size) if x in "\r\n\v\u2028\u2029" else
+                             (x, fontw.char_em(x, f, bold) * size, fontw.char_em(x, f, bold, True) * size, size))
         k = self.page.scale
         tw = n("TxtWidth", abs(n("Width")))
         th = n("TxtHeight", abs(n("Height")))
@@ -439,10 +446,12 @@ class XmlShape(Drawn):
         if room is not None and "TxtWidth" not in self.own and "TxtWidth" not in self.base and self.one_d and abs(tw) * k < lm + rm:
             room = None                                      # a line without a text block of its own that is shorter than its margins
         lines = fontw.wrap(chars, room)
-        w = max((sum(x for _, x in ln) for ln in lines), default=0.0)
+        ws = [sum(c[2] for c in ln) for ln in lines]
+        w = max(ws, default=0.0)
         size = max(s for _, _, s, _ in look.values())
         sp = n("Paragraph/0/SpLine", -1.2)
-        h = len(lines) * (sp if sp > 0 else -sp * size if sp < 0 else size)
+        hs = [sp if sp > 0 else (-sp or 1.0) * max((c[3] for c in ln), default=size) for ln in lines]
+        h = sum(hs)
         if w <= 0:
             return None
         ta = n("TxtAngle")
@@ -452,16 +461,19 @@ class XmlShape(Drawn):
         mid = _at(self.m, (tx + ox * c - oy * s, ty + ox * s + oy * c))
         m = self.m
         u, v = _unit(m[0] * c + m[2] * s, m[1] * c + m[3] * s), _unit(-m[0] * s + m[2] * c, -m[1] * s + m[3] * c)
-        if vertical:
-            w, h, du, dv = h, w, 0.0, 0.0
+        said = ["".join(c[0] for c in ln) for ln in lines]
+        if vertical:                                          # columns: judged as one block
+            said, spans = [" ".join(said)], [(-h / 2, h / 2, -w / 2, w / 2)]
         else:
             ha, va = int(n("Paragraph/0/HorzAlign", 1)), int(n("VerticalAlign", 1))
-            du = {0: -tw * k / 2 + lm + w / 2, 3: -tw * k / 2 + lm + w / 2, 2: tw * k / 2 - rm - w / 2}.get(ha, (lm - rm) / 2)
-            dv = {0: th * k / 2 - tm - h / 2, 2: -th * k / 2 + bm + h / 2}.get(va, (bm - tm) / 2)
-            if m[0] * m[3] - m[1] * m[2] < 0:                 # mirrored: the block moves with the shape, the letters stay readable
-                du = -du
-        at = (mid[0] + du * u[0] + dv * v[0], mid[1] + du * u[1] + dv * v[1])
-        t = Text(at, u, v, w, h, ["".join(c for c, _ in ln) for ln in lines], look[self._runs[0][1]][0])
+            y = {0: th * k / 2 - tm, 2: -th * k / 2 + bm + h}.get(va, (bm - tm + h) / 2)              # the top of the first line
+            turn = -1 if m[0] * m[3] - m[1] * m[2] < 0 else 1   # mirrored: the block moves with the shape, the letters stay readable
+            spans = []
+            for lw, lh in zip(ws, hs):
+                x = turn * {0: -tw * k / 2 + lm + lw / 2, 3: -tw * k / 2 + lm + lw / 2, 2: tw * k / 2 - rm - lw / 2}.get(ha, (lm - rm) / 2)
+                spans.append((x - lw / 2, x + lw / 2, y - lh, y))
+                y -= lh
+        t = Text(mid, u, v, spans, said, look[self._runs[0][1]][0])
         t.exact = all(fk.values())
         return t
 
