@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Random clean pages as a person might draw them, and the same pages with one planted fault, judged by `visiowork check`.
+
+    python3 tests/unit/hand_random.py [--n 400] [--seed 0] [--jobs 4]
+
+A page is a grid of cells 3 in apart; what is put in a cell stays clear of its border, a label stays inside the gap it stands in whatever
+font measures it (its block is never wider than the gap and Visio breaks a word that does not fit), so a clean page is clean by the way
+it is built, not by what the checker thinks. On it: boxes, ellipses, diamonds, boxes turned by 90 / 180 degrees or flipped, groups (turned,
+flipped, a group in a group) whose inner box is what lines are glued to, frames and fill-only backgrounds round neighbouring cells, a
+heading in a frame, straight and bent lines glued to connection points or to a whole shape, labels on one or several lines, block
+arrows, free text; any of four fonts, a page scale. Prints how many pages gave findings; a clean page must give none, a planted
+fault exactly its own rule on its own shape."""
+from __future__ import annotations
+
+import argparse
+import collections
+import math
+import pathlib
+import random
+import sys
+
+if __name__ == "__main__":
+    sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[2]), str(pathlib.Path(__file__).resolve().parent)]
+
+from hand_page import HandDoc
+
+NAMES = ["pulse_a", "pulse_b", "xfer_a", "pipe_core", "check_unit", "alarm_hub", "line_io", "PART_A", "regs core", "idle src 2"]
+LABELS = ["data", "req", "ack", "s0", "clk 25MHz", "39.0625MHz", "*_parsed / *_final", "cfg and st", "資料", "tick-out", "a/b/c"]
+FONTS = ["Arial", "Times New Roman", "Calibri", "Some Font"]
+PX, PY = 3.0, 2.0            # cell pitch
+FAULTS = ("C001", "C004", "C005", "C008 box", "C008 label", "C008 text", "C009", "C010", "C011", "C012", "C013", "D004 text", "D004 line")
+
+
+def _on(q, x, y, angle, fx, fy):
+    """Point q (from the centre) of a shape at (x, y), flipped and turned."""
+    a, b = q[0] * (-1 if fx else 1), q[1] * (-1 if fy else 1)
+    return x + a * math.cos(angle) - b * math.sin(angle), y + a * math.sin(angle) + b * math.cos(angle)
+
+
+class Cell:
+    """A thing lines can be glued to: `side(d)` -> (page point, connection point number) on its left / right / top / bottom as seen."""
+
+    def __init__(self, sid, x, y, w, h, angle=0.0, fx=0, fy=0) -> None:
+        self.sid, self.x, self.y = sid, x, y
+        self.cps = [(_on(q, x, y, angle, fx, fy), i + 1) for i, q in enumerate(((-w / 2, 0), (w / 2, 0), (0, h / 2), (0, -h / 2)))]
+
+    def side(self, dx, dy):
+        return max(self.cps, key=lambda c: (c[0][0] - self.x) * dx + (c[0][1] - self.y) * dy)
+
+
+def _thing(p, r, x, y) -> Cell:
+    w, h = r.uniform(0.9, 1.5), r.uniform(0.5, 0.9)
+    kw = dict(font=r.choice(FONTS), size=r.choice([8, 9]), bold=r.random() < 0.2)
+    text, kind = r.choice(NAMES), r.random()
+    if kind < 0.5:
+        return Cell(p.box(x, y, w, h, text, master=r.choice(["Box", "Plain", None]), fill=r.random() < 0.8, **kw), x, y, w, h)
+    if kind < 0.65:
+        geo = [(w / 2 * (1 + math.cos(k * math.pi / 12)), h / 2 * (1 + math.sin(k * math.pi / 12))) for k in range(25)] if r.random() < 0.5 \
+            else [(0, h / 2), (w / 2, h), (w, h / 2), (w / 2, 0), (0, h / 2)]
+        geo[-1] = geo[0]
+        return Cell(p.box(x, y, w, h, "s0", geo=geo, **kw), x, y, w, h)
+    a, fx, fy = r.choice([0.0, math.pi / 2, math.pi, -math.pi / 2]), r.random() < 0.3, r.random() < 0.3
+    if a % math.pi:
+        w, h = h, w
+        if abs(w - h) < 0.2:
+            h = w + 0.2
+    if kind < 0.8:
+        return Cell(p.box(x, y, w, h, "u1", angle=a, flipx=int(fx), flipy=int(fy), **kw), x, y, w, h, a, fx, fy)
+    g = p.group(x, y, w, h, angle=a, flipx=int(fx), flipy=int(fy))
+    into = p.group(w / 2, h / 2, w, h, into=g) if r.random() < 0.4 else g
+    b = p.box(w / 2, h / 2, w, h, "", into=into, **kw)
+    if r.random() < 0.5:
+        p.box(w / 2, h / 2, w * 0.4, h * 0.4, "", into=into)
+    return Cell(b, x, y, w, h, a, fx, fy)
+
+
+def page(seed: int, fault: str | None = None, scale: float | None = None):
+    """(HandDoc, (rule, shape ids of which the finding names one)) of a random page; None instead of the pair without a fault."""
+    r = random.Random(seed)
+    nx, ny = r.randint(3, 5), r.randint(3, 4)
+    d = HandDoc()
+    k = scale or r.choice([1.0, 1.0, 1.0, 0.5])
+    p = d.page(r.choice(["Overview", "Page-1", "總覽"]), nx * PX + 1, ny * PY + 1, k)
+    at = {(i, j): (0.5 + PX * (i + 0.5), 0.5 + PY * (j + 0.5)) for i in range(nx) for j in range(ny)}
+    # behind everything: a frame or a background round some neighbouring cells, sometimes one in the other
+    if r.random() < 0.7:
+        i0, i1 = sorted(r.sample(range(nx + 1), 2))
+        j0, j1 = sorted(r.sample(range(ny + 1), 2))
+        for m in range(r.randint(1, 2)):
+            x0, x1, y0, y1 = (0.5 + PX * i0 + 0.05 + m * 0.06, 0.5 + PX * i1 - 0.05 - m * 0.06, 0.5 + PY * j0 + 0.05 + m * 0.06, 0.5 + PY * j1 - 0.05 - m * 0.06)
+            outlined = (i1 - i0) * (j1 - j0) > 1 and r.random() < 0.6
+            p.box((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, "", line=int(outlined), points=())
+    things = {}
+    for c, (x, y) in at.items():
+        t = r.random()
+        if t < 0.72 or c in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            things[c] = _thing(p, r, x, y)
+        elif t < 0.82:
+            p.arrow((x - 0.7, y), (x + 0.7, y), r.choice(["", "bus"]))
+        elif t < 0.95:
+            p.note(x, y, 1.6, 0.8, "a remark on " + r.choice(NAMES) + " that takes more than one line", font=r.choice(FONTS),
+                   halign=r.choice([0, 1]), valign=r.choice([0, 1]))
+    lines = []
+
+    def label(a, b, room):
+        """A text in the gap a - b: above the line, or on it, its block no wider than the gap."""
+        tw = r.uniform(0.6, 1.0) * room / max(k, 0.5) if False else r.uniform(0.6, 1.0) * room
+        return dict(text=r.choice(LABELS), txt=((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + r.choice([0.0, 0.12])), txtw=tw, font=r.choice(FONTS),
+                    size=r.choice([7, 8]) * k, halign=r.choice([0, 1, 2]), txtangle=None)
+    for (i, j), t in things.items():
+        o = things.get((i + 1, j))
+        if o and (r.random() < 0.8 or (i, j) in ((0, 0), (0, 1))):
+            (a, ca), (b, cb) = t.side(1, 0), o.side(-1, 0)
+            kw = label(a, b, b[0] - a[0] - 0.1) if r.random() < 0.7 or (i, j) in ((0, 0), (0, 1)) else {}
+            whole = r.random() < 0.2 and (i, j) not in ((0, 0), (0, 1))
+            if r.random() < 0.3 and (i, j) not in ((0, 0), (0, 1)) and kw:
+                kw.update(txtw=None, text="s0", size=8 * k)                    # a block as wide as its text
+            sid = p.line(a, b, begin=(t.sid, "pin" if whole else ca), end=(o.sid, cb), master=r.choice([None, "Dynamic connector"]),
+                         loc=r.choice([0.5, 0.5, 0.25]), **kw)
+            lines.append((sid, a, b, t, o, bool(kw)))
+        o = things.get((i + (1 if (i + j) % 2 else 0), j + 1))
+        if o and r.random() < 0.6 and (i, j) != (0, 0):
+            (a, ca), (b, cb) = t.side(0, 1), o.side(0, -1)
+            my = 0.5 + PY * (j + 1)
+            if abs(a[0] - b[0]) < 1e-9:
+                p.line(a, b, begin=(t.sid, ca), end=(o.sid, cb))
+            else:
+                p.line(a, b, begin=(t.sid, ca), end=(o.sid, cb), via=((a[0], my), (b[0], my)))
+    if fault is None:
+        return d, None
+    # the two bottom rows' first two cells always hold a thing each, joined by a labelled line
+    s, a, b, t, o, _ = next(ln for ln in lines if ln[3] is things[(0, 0)])
+    s2, a2, b2, *_ = next(ln for ln in lines if ln[3] is things[(0, 1)])
+    mx = (a[0] + b[0]) / 2
+    attrs, body, text, kids = p.xml[s]
+    y = a[1] + 0.35                                          # clear of the line and of its label
+    want = [s]
+    if fault == "C001":
+        p.connects = [c for c in p.connects if not (f'FromSheet="{s}"' in c and 'FromPart="12"' in c)]
+    elif fault == "C004":
+        want = [p.box(0.62, 0.62, 0.2, 0.2, "", points=()), p.box(0.72, 0.7, 0.2, 0.2, "", points=())]
+        for i in want:                                       # in front of a frame that may lie there: nested in it
+            pass
+    elif fault == "C005":
+        want = [p.box(p.w + 0.1, p.h - 0.25, 0.4, 0.3, "s0", points=())]
+    elif fault.startswith("C008"):
+        q = (o.x, o.y) if fault == "C008 box" else ((a2[0] + b2[0]) / 2, a2[1])
+        if fault == "C008 label":
+            q = (mx, a[1] - 0.4)
+            p.line((mx - 0.2, 0.2), (mx + 0.2, 0.2), "tick 7", begin=(t.sid, "pin"), end=(o.sid, "pin"), txt=q, size=8 * k)
+        if fault == "C008 text":
+            q = (mx, a[1] - 0.4)
+            p.note(q[0], q[1], 0.6, 0.3, "note", size=8 * k)
+        want = [p.line((mx - 0.2, 0.35 - 0.3), (mx + 0.2, 0.05), "req 3", begin=(t.sid, "pin"), end=(o.sid, "pin"), txt=q, size=8 * k)]
+    elif fault == "C009":
+        want = [p.line((mx, 0.1), (mx + 0.3, 0.1), "", begin=(t.sid, "pin"), end=(o.sid, "pin"), shift=(0.0, 0.05 / k))]
+    elif fault == "C010":
+        q = (a[0] + 0.02 / k * 1.5, a[1])
+        want = [p.line(q, (q[0], a[1] - 0.7), "", begin=(t.sid, t.side(1, 0)[1]), end=(o.sid, "pin"))]
+    elif fault == "C011":
+        want = [p.line((mx - 0.15, y0), (mx + 0.15, y0), "", begin=(t.sid, "pin"), end=(o.sid, "pin")) for y0 in (0.1, 0.2)]
+    elif fault == "C012":
+        want = [p.line((mx - 0.2, 0.2), (mx + 0.2, 0.2))]
+    elif fault == "C013":
+        want = [p.line((mx, 0.2), (mx + 0.2, 0.2), "", begin=(t.sid, "pin"), end=(o.sid, "pin"), via=((mx, -0.2 / k), (mx + 0.2, -0.2 / k)))]
+    elif fault == "D004 text":
+        want = [p.note(mx - 0.1, 0.25, 0.8, 0.3, "one remark", size=8 * k), p.note(mx + 0.1, 0.25, 0.8, 0.3, "two remarks", size=8 * k)]
+    elif fault == "D004 line":
+        want = [p.note(mx, 0.2, 0.8, 0.3, "one remark", size=8 * k), p.line((mx - 0.6 / k, 0.2), (mx + 0.6 / k, 0.2), "", begin=(t.sid, "pin"), end=(o.sid, "pin"))]
+    return d, (fault.split()[0], want)
+
+
+def judge(seed: int, fault: str | None = None) -> list:
+    """Findings that should not be there and faults not found, as text; [] = as expected."""
+    import tempfile
+
+    from visiowork import check as C
+    d, want = page(seed, fault)
+    with tempfile.TemporaryDirectory() as t:
+        rep = C.check(d.save(pathlib.Path(t) / "d.vsdx"))
+    out = [f"{v.rule} {v.severity} {v.message}" for v in rep.violations if want is None or v.rule != want[0] or not set(v.shape_ids) & set(want[1])]
+    if want and not any(v.rule == want[0] and set(v.shape_ids) & set(want[1]) for v in rep.violations):
+        out.append(f"MISSED {fault} on {want[1]}")
+    return out if rep.hand_drawn else out + ["not judged as hand-drawn"]
+
+
+def _job(a):
+    return a, judge(*a)
+
+
+def main() -> None:
+    from concurrent.futures import ProcessPoolExecutor
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=400)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--jobs", type=int, default=4)
+    a = ap.parse_args()
+    jobs = [(s, None) for s in range(a.seed, a.seed + a.n)] + [(s, f) for f in FAULTS for s in range(a.seed, a.seed + max(a.n // 8, 1))]
+    bad: collections.Counter = collections.Counter()
+    tot = collections.Counter(f or "clean" for _, f in jobs)
+    with ProcessPoolExecutor(a.jobs) as ex:
+        for (s, f), msgs in ex.map(_job, jobs, chunksize=8):
+            if msgs:
+                bad[f or "clean"] += 1
+                if bad[f or "clean"] <= 3:
+                    print(f"seed {s} {f or 'clean'}:", *msgs[:4], sep="\n    ")
+    for f, n in tot.items():
+        print(f"{f:12s} {n:5d} pages, {bad[f]} not as expected")
+
+
+if __name__ == "__main__":
+    main()

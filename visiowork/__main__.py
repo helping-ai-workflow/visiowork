@@ -149,6 +149,8 @@ def _check_summary(rep, path) -> None:
         if v.severity in ("error", "warn"):
             by.setdefault((v.rule, v.severity), []).append(v)
     name = os.path.basename(str(path))
+    if rep.hand_drawn:
+        print(f"check: {name}: {rep.hand_drawn_line()}")
     if not by:
         print(f"check: PASS {name}")
         return

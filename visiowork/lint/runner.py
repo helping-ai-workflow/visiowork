@@ -43,6 +43,14 @@ class Report:
     violations: list = field(default_factory=list)
     fixes_applied: int = 0        # number of fix ops sent to com.apply (the document is NOT saved)
     fixed_pages: list = field(default_factory=list)   # pages com.apply touched (not part of the yaml)
+    hand_drawn: list = field(default_factory=list)    # [(index, name)] of the pages judged as hand-drawn (lint/hand.py is_foreign)
+
+    def hand_drawn_line(self) -> str:
+        """What `check` / `audit` print about them: never silent ('' when there is none)."""
+        if not self.hand_drawn:
+            return ""
+        return ("hand-drawn page(s), judged by the rules for pages visiowork did not draw: "
+                + ", ".join(f"{i} {n!r}" for i, n in self.hand_drawn))
 
     @property
     def status(self) -> str:
@@ -54,6 +62,7 @@ class Report:
                 "warnings": sum(v.severity == "warn" for v in self.violations),
                 "infos": sum(v.severity == "info" for v in self.violations),
                 "fixes_applied": self.fixes_applied,
+                **({"hand_drawn_pages": [i for i, _ in self.hand_drawn]} if self.hand_drawn else {}),
                 "violations": [v.to_dict() for v in self.violations]}
 
     def to_yaml(self) -> str:
@@ -78,8 +87,12 @@ def load_rules(files: list) -> list:
                 raise ValueError(f"{f}: rule {r.get('id')!r} missing {miss}")
             if r["severity"] not in ("error", "warn", "info"):
                 raise ValueError(f"{f}: rule {r['id']}: bad severity {r['severity']!r}")
-            if r["applies"] not in ("schematic", "waveform", "block", "any"):
+            if r["applies"] not in ("schematic", "waveform", "block", "any", "hand_drawn"):
                 raise ValueError(f"{f}: rule {r['id']}: bad applies {r['applies']!r}")
+            hd = r.get("hand_drawn", True)
+            if not (isinstance(hd, bool) or isinstance(hd, dict) and set(hd) <= {"check", "severity"}
+                    and hd.get("severity", "warn") in ("error", "warn", "info")):
+                raise ValueError(f"{f}: rule {r['id']}: bad hand_drawn {hd!r} (true, false, or check / severity)")
             rules.append(r)
     return rules
 
@@ -109,25 +122,50 @@ def is_free(page) -> bool:
     return not any(s.master or "IsWD" in s.user for s in page.shapes.values() if not s.one_d)
 
 
+def _on_hand_drawn(r: dict, kind=None):
+    """(check, severity) of a rule on a hand-drawn page, None when it does not run there: `hand_drawn: false`, or a rule of one kind of
+    generated page (schematic / waveform; block rules see every page anyway) nobody asked for by `kind`. `hand_drawn: {check, severity}`
+    names what differs there."""
+    hd = r.get("hand_drawn", True)
+    if hd is False or r["applies"] == "block" or r["applies"] not in ("any", "hand_drawn", kind):
+        return None
+    hd = hd if isinstance(hd, dict) else {}
+    return hd.get("check", r["check"]), hd.get("severity", r["severity"])
+
+
 def run(doc: Document, rules_files: list, ctx: Optional[LintCtx] = None, fix: bool = False) -> Report:
     from visiowork import com
+    from visiowork.lint.hand import is_foreign
     ctx = ctx or LintCtx()
     ctx.rules_files = list(rules_files)
     rep = Report()
+    foreign = Document(doc.path, [pg for pg in doc.pages if is_foreign(pg)])
+    rep.hand_drawn = [(pg.index, pg.name) for pg in foreign.pages]
+    own = doc if not foreign.pages else Document(doc.path, [pg for pg in doc.pages if not any(pg is f for f in foreign.pages)])
     for r in load_rules(rules_files):
-        if ctx.kind is not None and r["applies"] not in ("any", ctx.kind):
+        if ctx.kind is not None and r["applies"] not in ("any", "hand_drawn", ctx.kind):
             continue
-        target = doc
-        # block pages are NOT "free": their shapes are Text-master instances, so every rule that is not block-only (the S-rules,
-        # the common rules) runs on them; block rules see every page and self-select on Bk* data. Only master-less (free) pages are
-        # left out of the non-block rules except FREE_RULES.
-        if r["applies"] != "block" and r["id"] not in FREE_RULES and any(is_free(pg) for pg in doc.pages):
-            target = Document(doc.path, [pg for pg in doc.pages if not is_free(pg)])
-        for v in resolve(r["check"])(target, ctx):
-            v.rule, v.severity = r["id"], r["severity"]      # the rule file is authoritative
-            if v.fix is not None and not r["auto_fixable"]:
-                v.fix = None
-            rep.violations.append(v)
+        runs = []
+        if r["applies"] == "block":
+            # block pages are NOT "free": their shapes are Text-master instances, so every rule that is not block-only (the S-rules,
+            # the common rules) runs on them; block rules see every page (a link may lead to a hand-drawn one) and self-select on
+            # Bk* data, which no hand-drawn page has.
+            runs.append((r["check"], r["severity"], doc))
+        elif r["applies"] != "hand_drawn":
+            # only master-less (free) pages are left out of the non-block rules except FREE_RULES
+            target = own
+            if r["id"] not in FREE_RULES and any(is_free(pg) for pg in own.pages):
+                target = Document(doc.path, [pg for pg in own.pages if not is_free(pg)])
+            runs.append((r["check"], r["severity"], target))
+        there = _on_hand_drawn(r, ctx.kind)
+        if foreign.pages and there:
+            runs.append((*there, foreign))
+        for check, severity, target in runs:
+            for v in resolve(check)(target, ctx):
+                v.rule, v.severity = r["id"], severity      # the rule file is authoritative
+                if v.fix is not None and not r["auto_fixable"]:
+                    v.fix = None
+                rep.violations.append(v)
     if fix:
         by_page: dict = {}
         for v in rep.violations:

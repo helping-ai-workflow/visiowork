@@ -1,0 +1,514 @@
+"""Pages a person drew in Visio (or another program wrote), and what is checked on them.
+
+`is_foreign(page)`: nothing on the page comes from visiowork. ONE visiowork shape makes it an ordinary page, judged by every rule as
+before: a damaged generated page must not escape its rules by looking hand-drawn. What marks a shape (nested in a group or not):
+  * a master of the shipped stencil. Names nobody else uses (WaveBlock, SYNC2, PortIn, DFF-CLR ...) count by themselves. Plain words
+    (Text, Module, port, gate, ff, junction) also occur in other stencils, so they count with visiowork's own cell `User.One`, which
+    every master of the stencil has; "Dynamic connector" is Visio's own and never counts;
+  * Shape Data only visiowork writes: any Bk*, or a row of MARK_DATA (Net, Scope, Role, DomainColor ...);
+  * the User cells One, IsWD (a waveform diagram's frame, which has no master).
+Every instance of a visiowork master inherits User.One and most inherit such Shape Data, so ungrouping, renaming or recolouring does
+not remove the mark. A page with no shape at all is not foreign (nothing on it was drawn by anybody).
+
+Free pages (runner.is_free: no 2-D shape has a master) are another question: a page can be free and foreign (a state diagram of plain
+shapes), free and ordinary (plain shapes and one wire with Shape Data Net), or foreign and not free (Visio's own Box, Circle ...).
+
+The rules below run on foreign pages only: C001 / C004 / C005 through the `hand_drawn` key of rules.common.yaml, C008 - C013 from
+rules.hand.yaml, D004 from check.py.
+They judge vsdx/drawn.py's page: what is shown, in paper inches. A page read through COM has no such geometry: only C001, C004, C005
+and C012 judge it, on the audit model."""
+from __future__ import annotations
+
+import math
+import re
+
+from visiowork.vsdx.drawn import _at, drawn
+from visiowork.vsdx.read import provisional
+from visiowork.vsdx.xml import V
+from .common import _v
+
+# masters of stencil/visiowork.vssx (tests/unit/test_lint_hand.py compares the two lists)
+OWN_MASTERS = {"DFF", "DFF-CLR", "DFF-SET", "DFFE", "AND2", "NAND2", "OR2", "NOR2", "XOR2", "XNOR2", "INV", "BUF", "PortIn", "PortOut",
+               "PortInOut", "SYNC2", "SYNC3", "sync_cell", "WaveEdge", "WaveSpan", "WaveBlock", "WaveFrame", "WaveHeader", "WaveName",
+               "WaveBlockPhase", "WaveLane", "WaveTail", "WaveDiagram"}
+PLAIN_MASTERS = {"Text", "Module", "port", "gate", "ff", "junction"}
+MARK_USER = {"One", "IsWD"}
+MARK_DATA = {"net", "scope", "role", "domaincolor", "box", "boxparent", "labelkey", "labelat", "lane", "unitns", "blockof", "netrole"}
+
+LABEL_HIT = 0.04        # C008 / D004: inches two texts, or a text and a box, may overlap in x or in y
+PIN_TOL = 0.01          # C009
+GLUE_TOL = 0.02         # C010
+GAP, GAP_RUN = 0.2, 0.05        # C011: closer than GAP over more than GAP_RUN
+SAME_LINE = 0.01        # C011: two pieces this close lie on each other
+OFF_PAGE = 0.05         # C013
+NEST = 0.02             # C004: inches a box may stick out of the box it stands in, or into its neighbour
+
+
+# ---------------------------------------------------------------- whose page is it
+def _marked(master, data, user) -> bool:
+    name = re.sub(r"\.\d+$", "", master or "")               # Visio numbers a second master of one name: "WaveBlock.35"
+    if name in OWN_MASTERS or MARK_USER & set(user):
+        return True
+    keys = {k.lower() for k in data}
+    return any(k.startswith("bk") for k in keys) or bool(MARK_DATA & keys)
+
+
+def _marked_inside(page) -> bool:
+    """A visiowork shape inside a group (the audit model holds top-level shapes only)."""
+    src = page.__dict__.get("_source")
+    if src is None:
+        return False
+    pkg = src.pkg
+
+    def rows(el, sec) -> list:
+        return [r.get("N") for s in el.findall(V + "Section") if s.get("N") == sec for r in s.findall(V + "Row") if r.get("N")]
+    for el, parent, mid in pkg.page_shapes(src.index):
+        if parent is None:
+            continue
+        m = pkg.masters.get(el.get("Master"))
+        src_els = [el]
+        if m is not None:
+            src_els.append(m[2])
+        elif el.get("MasterShape") is not None and mid in pkg.masters and el.get("MasterShape") in pkg.masters[mid][1]:
+            src_els.append(pkg.masters[mid][1][el.get("MasterShape")])
+        if _marked(m[0] if m else None, [k for e in src_els for k in rows(e, "Property")], [k for e in src_els for k in rows(e, "User")]):
+            return True
+    return False
+
+
+def is_foreign(page) -> bool:
+    """Nothing on the page comes from visiowork (see the module's text). An empty page is not foreign."""
+    if not page.shapes or any(_marked(s.master, s.data, s.user) for s in page.shapes.values()):
+        return False
+    # a model without a file behind it (simulated, or JSON) carries no User cells: there the stencil's name has to do
+    if "_source" not in page.__dict__ and any(re.sub(r"\.\d+$", "", s.master or "") in PLAIN_MASTERS and not s.user
+                                              for s in page.shapes.values()):
+        return False
+    return not _marked_inside(page)
+
+
+# ---------------------------------------------------------------- geometry
+def _extent(pts) -> tuple:
+    return min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts)
+
+
+def _clip(pts, a, n) -> list:
+    """The part of polygon `pts` on the side of the line through `a` that n points to."""
+    out = []
+    for i, q in enumerate(pts):
+        p = pts[i - 1]
+        dp, dq = ((r[0] - a[0]) * n[0] + (r[1] - a[1]) * n[1] for r in (p, q))
+        if (dp >= 0) != (dq >= 0):
+            t = dp / (dp - dq)
+            out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+        if dq >= 0:
+            out.append(q)
+    return out
+
+
+def _area(pts) -> float:
+    return abs(sum(pts[i - 1][0] * q[1] - q[0] * pts[i - 1][1] for i, q in enumerate(pts))) / 2
+
+
+def _hull(pts) -> list:
+    pts = sorted({(round(x, 6), round(y, 6)) for x, y in pts})
+    if len(pts) < 3:
+        return pts
+
+    def half(ps):
+        h: list = []
+        for q in ps:
+            while len(h) > 1 and (h[-1][0] - h[-2][0]) * (q[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (q[0] - h[-2][0]) <= 0:
+                h.pop()
+            h.append(q)
+        return h[:-1]
+    return half(pts) + half(pts[::-1])
+
+
+def _common(poly, convex) -> list:
+    """The part of `poly` inside the convex polygon `convex` (counter-clockwise or not)."""
+    ring = convex
+    if sum(ring[i - 1][0] * q[1] - q[0] * ring[i - 1][1] for i, q in enumerate(ring)) < 0:
+        ring = ring[::-1]
+    out = list(poly)
+    for i, b in enumerate(ring):
+        a = ring[i - 1]
+        out = _clip(out, a, (a[1] - b[1], b[0] - a[0]))
+        if len(out) < 3:
+            return []
+    return out
+
+
+def _bite(poly, rect, tol: float):
+    """How far `poly` reaches into the (possibly turned) rectangle `rect`, along the rectangle's sides: (width, height) when both are
+    over `tol`, else None. Upright boxes: the overlap in x and in y."""
+    c = _common(poly, rect)
+    if len(c) < 3 or _area(c) < tol * tol / 4:
+        return None
+    (ax, ay), (bx, by), _, (dx, dy) = rect
+    out = []
+    for ux, uy in ((bx - ax, by - ay), (dx - ax, dy - ay)):
+        n = math.hypot(ux, uy) or 1.0
+        t = [(q[0] * ux + q[1] * uy) / n for q in c]
+        out.append(max(t) - min(t))
+    return tuple(out) if min(out) > tol else None
+
+
+def _ring(b) -> list:
+    return [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
+
+
+def _apart(a, b, tol: float = 0.0) -> bool:
+    return a[2] - b[0] <= tol or b[2] - a[0] <= tol or a[3] - b[1] <= tol or b[3] - a[1] <= tol
+
+
+def _within(i, o, tol: float = NEST) -> bool:
+    return i[0] >= o[0] - tol and i[1] >= o[1] - tol and i[2] <= o[2] + tol and i[3] <= o[3] + tol
+
+
+def _pieces(s) -> list:
+    return [(a, b, st) for p in s.paths for a, b, st in zip(p.pts, p.pts[1:], p.straight)]
+
+
+def _inside_len(a, b, rect) -> float:
+    """Length of segment a-b inside a convex polygon."""
+    ring = rect if sum(rect[i - 1][0] * q[1] - q[0] * rect[i - 1][1] for i, q in enumerate(rect)) >= 0 else rect[::-1]
+    t0, t1 = 0.0, 1.0
+    for i, q in enumerate(ring):
+        p = ring[i - 1]
+        n = (p[1] - q[1], q[0] - p[0])
+        da, db = ((r[0] - p[0]) * n[0] + (r[1] - p[1]) * n[1] for r in (a, b))
+        if da < 0 and db < 0:
+            return 0.0
+        if da < 0:
+            t0 = max(t0, da / (da - db))
+        elif db < 0:
+            t1 = min(t1, da / (da - db))
+    return max(t1 - t0, 0.0) * math.dist(a, b)
+
+
+# ---------------------------------------------------------------- what a message calls a shape
+def _short(text: str, n: int = 40) -> str:
+    t = " ".join((text or "").split())
+    return t if len(t) <= n else t[: n - 3] + "..."
+
+
+def _name(s, what: str | None = None) -> str:
+    what = what or ("outline shape" if s.one_d and s.outline else "line" if s.one_d else "box" if s.paths else "group" if s.kids else "text")
+    return f"{what} {s.id}" + (f" {_short(s.text)!r}" if s.text else "")
+
+
+def _say(pg, msg: str, ids, model_page):
+    return _v(f"page {pg.name!r}: {msg}", ids, model_page.index)
+
+
+def _each(doc):
+    for p in doc.pages:
+        yield p, drawn(p)
+
+
+def _is_line(s) -> bool:
+    return s.one_d and s.shown and not s.outline
+
+
+def _stray(pg, s) -> bool:
+    return not s.text and not any((s.id, e) in pg.glue for e in ("begin", "end"))
+
+
+def _place(s) -> str:
+    """Where a line runs."""
+    pts = [q for p in s.paths for q in p.pts] or list(getattr(s, "ends", ()))
+    return f" from {s.at(pts[0])} to {s.at(pts[-1])}" if pts else ""
+
+
+# ---------------------------------------------------------------- C001, C004, C005 on a foreign page
+def c001(doc, ctx) -> list:
+    """A line with an end that is not glued (one finding a line). Not a drawn outline (a block arrow has no ends to glue), not a line
+    C012 reports, not a line inside a group (it moves with the group)."""
+    out = []
+    for p, pg in _each(doc):
+        for s in pg.tops:
+            if not _is_line(s) or _stray(pg, s):
+                continue
+            free = [e for e in ("begin", "end") if (s.id, e) not in pg.glue]
+            if free:
+                ends = dict(zip(("begin", "end"), getattr(s, "ends", ())))
+                where = " and ".join(f"{e}" + (f" at {s.at(ends[e])}" if ends else "") for e in free)
+                out.append(_say(pg, f"{_name(s)}: its {where} {'is' if len(free) == 1 else 'are'} not glued to a shape", [s.id], p))
+    return out
+
+
+def _solid(s) -> list:
+    """The page polygons a top-level 2-D shape covers (a group: its box)."""
+    return s.bodies or ([_ring(s.box)] if s.kids and s.box else [])
+
+
+def c004(doc, ctx) -> list:
+    """Two boxes that overlap in part. A box inside another is a drawing of nesting, not a defect; a text without a box is no box."""
+    out = []
+    for p, pg in _each(doc):
+        boxes = [(s, _solid(s)) for s in pg.tops if not s.one_d and s.shown]
+        boxes = [(s, b, _extent([q for r in b for q in r])) for s, b in boxes if b]
+        boxes = [x for x in boxes if max(x[2][2] - x[2][0], x[2][3] - x[2][1]) > 0.1]            # a dot on a border is a dot
+        for i, (a, pa, ba) in enumerate(boxes):
+            for b, pb, bb in boxes[i + 1:]:
+                if _apart(ba, bb, NEST) or _within(ba, bb) or _within(bb, ba):
+                    continue
+                common = [(c, y) for x in pa for y in pb for c in [_common(x, _hull(y))] if len(c) > 2]
+                bite = max((r for r in (_bite(c, _ring(_extent(y)), NEST) for c, y in common) if r), default=None)
+                if bite:
+                    x, y = max(ba[0], bb[0]), max(ba[1], bb[1])
+                    out.append(_say(pg, f"{_name(a)} and {_name(b)} overlap by {bite[0]:.2f} x {bite[1]:.2f} in near {a.at((x, y))}",
+                                    [a.id, b.id], p))
+    return out
+
+
+def c005(doc, ctx) -> list:
+    """A 2-D shape drawn past the edge of the page (as drawn: turned shapes included)."""
+    from .common import EPS
+    out = []
+    for p, pg in _each(doc):
+        for s in pg.tops:
+            b = s.box if not s.one_d and s.shown else None
+            if b and not _within(b, (0.0, 0.0, pg.width, pg.height), EPS):
+                out.append(_say(pg, f"{_name(s)} extends outside the page: it covers {s.at(b[:2])} to {s.at(b[2:])}, the page is "
+                                    f"{p.width:g} x {p.height:g} in", [s.id], p))
+    return out
+
+
+# ---------------------------------------------------------------- C008 / D004: texts
+def _is_frame(s, pg) -> bool:
+    """A box other boxes stand in: a group with children, or a shape another drawn box lies inside of."""
+    if s.kids:
+        return True
+    b = s.box
+    return any(o is not s and not o.one_d and o.shown and o.bodies and _within(o.box, b)
+               and (o.box[2] - o.box[0]) * (o.box[3] - o.box[1]) < 0.98 * (b[2] - b[0]) * (b[3] - b[1])
+               and max(o.box[2] - o.box[0], o.box[3] - o.box[1]) > 0.1 for o in pg.shapes.values())
+
+
+def _background(box, line, rect) -> bool:
+    """A leaf box this line's label may lie on: it is behind the line, the line itself runs over it and does not end on it by glue,
+    and it has no text, or a heading (text at its top or bottom) clear of the label. An outlined one must hold the whole label."""
+    if box.z > line.z or any(line.page.glue.get((line.id, e), (None,))[0] == box.id for e in ("begin", "end")):
+        return False
+    if box.text_box is not None and (_bite(box.text_box.rect, rect, 0.0) or int(box.num("VerticalAlign", 1)) == 1):
+        return False
+    if box.lined and not _within(_extent(rect), box.box):
+        return False
+    return any(sum(_inside_len(a, b, _hull(body)) for a, b, _ in _pieces(line)) > 0.05 for body in box.bodies)
+
+
+def _obstacles(pg) -> list:
+    """[(shape, polygons, box, is a box)] of what a line's label must keep off: leaf boxes with a fill or a text, and texts drawn
+    outside such a box (free text, the heading of a frame)."""
+    out = []
+    for s in pg.shapes.values():
+        if s.one_d or not s.shown:
+            continue
+        leaf = bool(s.bodies) and (s.filled or s.text_box is not None) and not _is_frame(s, pg)
+        polys = list(s.bodies) if leaf else []
+        if s.text_box is not None and not leaf:
+            polys = [s.text_box.rect]
+        if polys:
+            out.append((s, polys, _extent([q for r in polys for q in r]), leaf))
+    return out
+
+
+def c008(doc, ctx) -> list:
+    """The text of a line, where it is drawn and wrapped as Visio wraps it, on a box it does not belong to or on another line's text."""
+    out = []
+    for p, pg in _each(doc):
+        labels = [(s, s.text_box) for s in pg.shapes.values() if s.one_d and s.text_box is not None]
+        obst = _obstacles(pg) if labels else []
+        labels = [(s, t, _extent(t.rect)) for s, t in labels]
+        for i, (s, t, b) in enumerate(labels):
+            for o, polys, ob, leaf in obst:
+                if _apart(b, ob, LABEL_HIT * 0.5) or _symbol(s, o):
+                    continue
+                bite = max((c for c in (_bite(r, t.rect, LABEL_HIT) for r in polys) if c), default=None)
+                if bite and not (leaf and _background(o, s, t.rect)):
+                    what = _name(o) if leaf else f"the text {_short(o.text)!r} of shape {o.id}"
+                    out.append(_say(pg, f"the text {_short(s.text)!r} of line {s.id} lies on {what}: {bite[0]:.2f} x {bite[1]:.2f} in of it "
+                                        f"are covered; the text is drawn from {s.at(b[:2])} to {s.at(b[2:])}{_wrapped(t)}", [s.id, o.id], p))
+            for s2, t2, b2 in labels[i + 1:]:
+                if _apart(b, b2, LABEL_HIT * 0.5) or _symbol(s, s2):
+                    continue
+                bite = _bite(t2.rect, t.rect, LABEL_HIT)
+                if bite:
+                    out.append(_say(pg, f"the texts {_short(s.text)!r} of line {s.id} and {_short(s2.text)!r} of line {s2.id} lie on each "
+                                        f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {s.at((max(b[0], b2[0]), max(b[1], b2[1])))}",
+                                    [s.id, s2.id], p))
+    return out
+
+
+def _wrapped(t) -> str:
+    return f" in {len(t.lines)} lines" if len(t.lines) > 1 else ""
+
+
+def _symbol(a, b) -> bool:
+    """Both belong to one instance of a master (a symbol's own inside)."""
+    return a.parent is not None and b.parent is not None and a.top is b.top and getattr(a.top, "mel", None) is not None
+
+
+def d004(doc) -> list:
+    """D004 on a foreign page: two texts of 2-D shapes drawn over each other (error); a line drawn through such a text (warn). A line that
+    ends in the text (glued to the middle of its box), or runs behind the box, is not through it. A line's own text: C008."""
+    out = []
+    for p, pg in _each(doc):
+        texts = [(s, s.text_box, _extent(s.text_box.rect)) for s in pg.shapes.values() if not s.one_d and s.text_box is not None]
+        for i, (a, ta, ba) in enumerate(texts):
+            for b, tb, bb in texts[i + 1:]:
+                if _apart(ba, bb, LABEL_HIT * 0.5) or _symbol(a, b):
+                    continue
+                low, high = (a, b) if a.z < b.z else (b, a)
+                if high.filled and any(_within(low.box, _extent(r), 0.0) for r in high.bodies):
+                    continue                                                  # wholly behind a filled box: not seen
+                bite = _bite(tb.rect, ta.rect, LABEL_HIT)
+                if bite:
+                    v = _say(pg, f"the text {_short(a.text)!r} of shape {a.id} and the text {_short(b.text)!r} of shape {b.id} lie on each "
+                                 f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {a.at((max(ba[0], bb[0]), max(ba[1], bb[1])))}", [a.id, b.id], p)
+                    out.append(v)
+        for w in pg.shapes.values():
+            if not _is_line(w) or not w.paths or not w.lined:
+                continue
+            wb = w.box
+            tips = [q for path in w.paths for q in (path.pts[0], path.pts[-1])]
+            for s, t, b in texts:
+                if _apart(wb, b, -1e-6) or _symbol(w, s) or (s.filled and s.z > w.z):
+                    continue
+                if any(b[0] - 0.05 <= q[0] <= b[2] + 0.05 and b[1] - 0.05 <= q[1] <= b[3] + 0.05 for q in tips):
+                    continue
+                cx, cy = sum(q[0] for q in t.rect) / 4, sum(q[1] for q in t.rect) / 4
+                core = [(cx + (q[0] - cx) * 0.9, cy + (q[1] - cy) * 0.7) for q in t.rect]      # the letters, not the line spacing
+                run = sum(_inside_len(a, c, core) for a, c, _ in _pieces(w))
+                if run > 0.05:
+                    v = _say(pg, f"{_name(w)} runs through the text {_short(s.text)!r} of shape {s.id} near {s.at((cx, cy))}", [w.id, s.id], p)
+                    v.severity = "warn"
+                    out.append(v)
+    for v in out:
+        v.severity = v.severity or "error"
+    return out
+
+
+# ---------------------------------------------------------------- C009, C010: a line and its ends
+def _pins(s) -> list:
+    """Where a 1-D shape's Pin may stand for its Begin and End, in its parent's coordinates. Its ends lie on a line of its own box
+    whose place the pin's LocPin gives, and turning or flipping keeps the proportion on that line, so the pin divides Begin - End as LocPin divides
+    the Width (a line, an arrow: the ends at x = 0 and Width) or the Height (a vertical connector). A connector whose box spans its
+    ends has Begin in the corner (0, 0), a shape whose ends are drawn at half its height has it at (0, Height / 2)."""
+    n = s.num
+    w, h = n("Width"), n("Height")
+    lx, ly = n("LocPinX", w / 2), n("LocPinY", h / 2)
+    bx, by, ex, ey = n("BeginX"), n("BeginY"), n("EndX"), n("EndY")
+    out = []
+    for size, loc in ((w, lx), (h, ly)):
+        f = loc / size if abs(size) > 1e-6 else 0.5
+        out.append((bx + f * (ex - bx), by + f * (ey - by)))
+    a, fx, fy = n("Angle"), (-1 if n("FlipX") else 1), (-1 if n("FlipY") else 1)
+    for y0 in (0.0, h / 2):
+        dx, dy = lx * fx, (ly - y0) * fy
+        out.append((bx + math.cos(a) * dx - math.sin(a) * dy, by + math.sin(a) * dx + math.cos(a) * dy))
+    return out
+
+
+def _walks(s) -> bool:
+    return provisional(s.el)
+
+
+def c009(doc, ctx) -> list:
+    """A 1-D shape drawn in another place than its Begin / End say (its Pin is not where they put it), as a copy can leave it."""
+    out = []
+    for p, pg in _each(doc):
+        for s in pg.shapes.values() if pg.exact else ():
+            if not s.one_d or not s.shown or _walks(s):
+                continue
+            pin = (s.num("PinX"), s.num("PinY"))
+            want = _pins(s)
+            off = min(math.dist(pin, q) for q in want) * pg.scale
+            if off > PIN_TOL:
+                (b, e), q = s.ends, _at(s.outer, want[0])
+                out.append(_say(pg, f"{_name(s)} is drawn {math.dist(s.pin, q):.2f} in away from its ends: it begins at {s.at(b)} and ends at "
+                                    f"{s.at(e)}, which puts its pin at {s.at(q)}, but the pin is at {s.at(s.pin)}", [s.id], p))
+    return out
+
+
+def c010(doc, ctx) -> list:
+    """An end glued to a connection point that does not stand on it. An end glued to a whole shape walks round it: not judged."""
+    out = []
+    for p, pg in _each(doc):
+        for (sid, end), (tid, cell, part) in sorted(pg.glue.items()) if pg.exact else ():
+            s, t = pg.shapes.get(sid), pg.shapes.get(tid)
+            if s is None or t is None or not s.one_d or not s.shown or not cell.lower().startswith("connections.") or _walks(s):
+                continue
+            q = t.connection(cell, part)
+            if q is None:
+                continue
+            at = s.ends[0 if end == "begin" else 1]
+            if math.dist(at, q) > GLUE_TOL:
+                out.append(_say(pg, f"{_name(s)}: its {end} at {s.at(at)} is glued to a connection point of {_name(t)} that stands at "
+                                    f"{t.at(q)}, {math.dist(at, q):.2f} in away", [sid, tid], p))
+    return out
+
+
+# ---------------------------------------------------------------- C011, C012, C013: lines
+def c011(doc, ctx) -> list:
+    """Two lines side by side so close that they read as one. Lines on top of each other that share a shape at an end are a trunk."""
+    out = []
+    for p, pg in _each(doc):
+        runs = []                                             # (axis, place, from, to, shape)
+        for s in pg.shapes.values():
+            if not _is_line(s) or not s.lined:
+                continue
+            for a, b, straight in _pieces(s):
+                if straight and math.dist(a, b) > GAP_RUN:
+                    if abs(a[1] - b[1]) < 1e-3:
+                        runs.append((0, (a[1] + b[1]) / 2, min(a[0], b[0]), max(a[0], b[0]), s))
+                    elif abs(a[0] - b[0]) < 1e-3:
+                        runs.append((1, (a[0] + b[0]) / 2, min(a[1], b[1]), max(a[1], b[1]), s))
+        runs.sort(key=lambda r: r[:4])
+        ends = {}
+        for (sid, _), (tid, *_x) in pg.glue.items():
+            ends.setdefault(sid, set()).add(tid)
+        worst: dict = {}
+        for i, r in enumerate(runs):
+            for o in runs[i + 1:]:
+                gap = o[1] - r[1]
+                if o[0] != r[0] or gap >= GAP - 1e-6:
+                    break
+                run = min(r[3], o[3]) - max(r[2], o[2])
+                if o[4] is r[4] or run <= GAP_RUN or (o[4].parent is not None and o[4].top is r[4].top):
+                    continue
+                a, b = sorted((r[4], o[4]), key=lambda s: s.id)
+                ea, eb = ends.get(a.id, set()), ends.get(b.id, set())
+                if gap <= SAME_LINE and (ea & eb or a.id in eb or b.id in ea):
+                    continue
+                key = (a.id, b.id)
+                if key not in worst or gap < worst[key][0]:
+                    mid = max(r[2], o[2]) + run / 2
+                    worst[key] = (gap, run, a, b, (mid, r[1]) if r[0] == 0 else (r[1], mid))
+        for gap, run, a, b, q in worst.values():
+            out.append(_say(pg, f"{_name(a)} and {_name(b)} run side by side {gap:.2f} in apart over {run:.2f} in near {a.at(q)}: they read "
+                                "as one line", [a.id, b.id], p))
+    return out
+
+
+def c012(doc, ctx) -> list:
+    """A line glued to nothing at both ends and without a text: left over, or a connection somebody forgot."""
+    return [_say(pg, f"{_name(s)}{_place(s)} is glued to nothing at either end and has no text: a stray line?", [s.id], p)
+            for p, pg in _each(doc) for s in pg.tops if _is_line(s) and _stray(pg, s)]
+
+
+def c013(doc, ctx) -> list:
+    """A 1-D shape drawn past the edge of the page (C005 looks at 2-D shapes)."""
+    out = []
+    for p, pg in _each(doc):
+        for s in pg.shapes.values() if pg.exact else ():
+            if not s.one_d or not s.shown or _walks(s):
+                continue
+            pts = [q for path in s.paths for q in path.pts]
+            far = max(((max(-q[0], q[0] - pg.width, -q[1], q[1] - pg.height), q) for q in pts), default=None)
+            if far and far[0] > OFF_PAGE:
+                out.append(_say(pg, f"{_name(s)} leaves the page by {far[0]:.2f} in at {s.at(far[1])} (the page is {p.width:g} x {p.height:g} in)",
+                                [s.id], p))
+    return out

@@ -1,0 +1,15 @@
+# Rules for hand-drawn pages only (applies: hand_drawn; nothing on the page comes from visiowork: visiowork/lint/hand.py). They judge the page as
+# drawn: groups, turned and flipped shapes, text wrapped with its own font's widths. Not on visiowork's own pages: C009 and C010 report the waveform
+# reference drawings of the repo, C013 a schematic one, and C008 / C011 have their counterparts there (D004, S / B rules).
+- {id: C008, severity: error, check: "visiowork.lint.hand:c008", applies: hand_drawn, auto_fixable: false,
+   message: "連線的文字不准壓在方塊或別的文字上"}
+- {id: C009, severity: error, check: "visiowork.lint.hand:c009", applies: hand_drawn, auto_fixable: false,
+   message: "1-D shape 必須畫在它兩端 (Begin / End) 所說的位置"}
+- {id: C010, severity: error, check: "visiowork.lint.hand:c010", applies: hand_drawn, auto_fixable: false,
+   message: "黏在連接點上的端點必須站在那個連接點上"}
+- {id: C011, severity: warn, check: "visiowork.lint.hand:c011", applies: hand_drawn, auto_fixable: false,
+   message: "兩條線並排太近，看起來像一條"}
+- {id: C012, severity: warn, check: "visiowork.lint.hand:c012", applies: hand_drawn, auto_fixable: false,
+   message: "兩端都沒黏、也沒有文字的線"}
+- {id: C013, severity: warn, check: "visiowork.lint.hand:c013", applies: hand_drawn, auto_fixable: false,
+   message: "線畫出頁面外"}
