@@ -393,19 +393,21 @@ def d004(doc) -> list:
 
 # ---------------------------------------------------------------- C009, C010: a line and its ends
 def _pins(s) -> list:
-    """Where a 1-D shape's Pin may stand for its Begin and End, in its parent's coordinates. Its ends lie on a line of its own box
-    whose place the pin's LocPin gives, and turning or flipping keeps the proportion on that line, so the pin divides Begin - End as LocPin divides
-    the Width (a line, an arrow: the ends at x = 0 and Width) or the Height (a vertical connector). A connector whose box spans its
-    ends has Begin in the corner (0, 0), a shape whose ends are drawn at half its height has it at (0, Height / 2)."""
+    """Where a 1-D shape's Pin may stand for its Begin and End, in its parent's coordinates (LocPin need not be the middle):
+      * a line or an arrow is turned along its ends, which stand at x = 0 and Width of its own box: the pin divides Begin - End as
+        LocPinX divides Width, however the shape is turned or flipped;
+      * a connector's box spans its ends unturned (Width = EndX - BeginX, Height = EndY - BeginY): the same in x and in y apart;
+      * a shape whose ends are not on the line through its LocPin (at its lower edge, at half its height): Begin + the way from there to
+        LocPin, turned and flipped."""
     n = s.num
     w, h = n("Width"), n("Height")
     lx, ly = n("LocPinX", w / 2), n("LocPinY", h / 2)
     bx, by, ex, ey = n("BeginX"), n("BeginY"), n("EndX"), n("EndY")
-    out = []
-    for size, loc in ((w, lx), (h, ly)):
-        f = loc / size if abs(size) > 1e-6 else 0.5
-        out.append((bx + f * (ex - bx), by + f * (ey - by)))
+    f, g = (loc / size if abs(size) > 1e-6 else 0.5 for loc, size in ((lx, w), (ly, h)))
+    out = [(bx + f * (ex - bx), by + f * (ey - by))]
     a, fx, fy = n("Angle"), (-1 if n("FlipX") else 1), (-1 if n("FlipY") else 1)
+    if abs(a) < 1e-9:
+        out.append((bx + f * (ex - bx), by + g * (ey - by)))
     for y0 in (0.0, h / 2):
         dx, dy = lx * fx, (ly - y0) * fy
         out.append((bx + math.cos(a) * dx - math.sin(a) * dy, by + math.sin(a) * dx + math.cos(a) * dy))

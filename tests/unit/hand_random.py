@@ -48,9 +48,9 @@ class Cell:
         return max(self.cps, key=lambda c: (c[0][0] - self.x) * dx + (c[0][1] - self.y) * dy)
 
 
-def _thing(p, r, x, y) -> Cell:
+def _thing(p, r, x, y, k) -> Cell:
     w, h = r.uniform(0.9, 1.5), r.uniform(0.5, 0.9)
-    kw = dict(font=r.choice(FONTS), size=r.choice([8, 9]), bold=r.random() < 0.2)
+    kw = dict(font=r.choice(FONTS), size=r.choice([8, 9]) * k, bold=r.random() < 0.2)
     text, kind = r.choice(NAMES), r.random()
     if kind < 0.5:
         return Cell(p.box(x, y, w, h, text, master=r.choice(["Box", "Plain", None]), fill=r.random() < 0.8, **kw), x, y, w, h)
@@ -94,17 +94,17 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
     for c, (x, y) in at.items():
         t = r.random()
         if t < 0.72 or c in ((0, 0), (1, 0), (0, 1), (1, 1)):
-            things[c] = _thing(p, r, x, y)
+            things[c] = _thing(p, r, x, y, k)
         elif t < 0.82:
-            p.arrow((x - 0.7, y), (x + 0.7, y), r.choice(["", "bus"]))
+            p.arrow((x - 0.7, y), (x + 0.7, y), r.choice(["", "bus"]), size=8 * k)
         elif t < 0.95:
-            p.note(x, y, 1.6, 0.8, "a remark on " + r.choice(NAMES) + " that takes more than one line", font=r.choice(FONTS),
+            p.note(x, y, 1.6, 0.8, "a remark on " + r.choice(NAMES) + " that takes more than one line", font=r.choice(FONTS), size=8 * k,
                    halign=r.choice([0, 1]), valign=r.choice([0, 1]))
     lines = []
 
     def label(a, b, room):
         """A text in the gap a - b: above the line, or on it, its block no wider than the gap."""
-        tw = r.uniform(0.6, 1.0) * room / max(k, 0.5) if False else r.uniform(0.6, 1.0) * room
+        tw = r.uniform(0.6, 1.0) * room
         return dict(text=r.choice(LABELS), txt=((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + r.choice([0.0, 0.12])), txtw=tw, font=r.choice(FONTS),
                     size=r.choice([7, 8]) * k, halign=r.choice([0, 1, 2]), txtangle=None)
     for (i, j), t in things.items():
@@ -132,26 +132,22 @@ def page(seed: int, fault: str | None = None, scale: float | None = None):
     s, a, b, t, o, _ = next(ln for ln in lines if ln[3] is things[(0, 0)])
     s2, a2, b2, *_ = next(ln for ln in lines if ln[3] is things[(0, 1)])
     mx = (a[0] + b[0]) / 2
-    attrs, body, text, kids = p.xml[s]
-    y = a[1] + 0.35                                          # clear of the line and of its label
     want = [s]
     if fault == "C001":
         p.connects = [c for c in p.connects if not (f'FromSheet="{s}"' in c and 'FromPart="12"' in c)]
     elif fault == "C004":
-        want = [p.box(0.62, 0.62, 0.2, 0.2, "", points=()), p.box(0.72, 0.7, 0.2, 0.2, "", points=())]
-        for i in want:                                       # in front of a frame that may lie there: nested in it
-            pass
+        want = [p.box(mx, 0.25, 0.4, 0.3, "", points=()), p.box(mx + 0.3, 0.3, 0.4, 0.3, "", points=())]
     elif fault == "C005":
         want = [p.box(p.w + 0.1, p.h - 0.25, 0.4, 0.3, "s0", points=())]
     elif fault.startswith("C008"):
         q = (o.x, o.y) if fault == "C008 box" else ((a2[0] + b2[0]) / 2, a2[1])
         if fault == "C008 label":
             q = (mx, a[1] - 0.4)
-            p.line((mx - 0.2, 0.2), (mx + 0.2, 0.2), "tick 7", begin=(t.sid, "pin"), end=(o.sid, "pin"), txt=q, size=8 * k)
+            p.line((mx + PX - 0.2, 0.05), (mx + PX + 0.2, 0.05), "tick 7", begin=(t.sid, "pin"), end=(o.sid, "pin"), txt=q, size=8 * k)
         if fault == "C008 text":
             q = (mx, a[1] - 0.4)
             p.note(q[0], q[1], 0.6, 0.3, "note", size=8 * k)
-        want = [p.line((mx - 0.2, 0.35 - 0.3), (mx + 0.2, 0.05), "req 3", begin=(t.sid, "pin"), end=(o.sid, "pin"), txt=q, size=8 * k)]
+        want = [p.line((mx - 0.2, 0.05), (mx + 0.2, 0.05), "req 3", begin=(t.sid, "pin"), end=(o.sid, "pin"), txt=q, size=8 * k)]
     elif fault == "C009":
         want = [p.line((mx, 0.1), (mx + 0.3, 0.1), "", begin=(t.sid, "pin"), end=(o.sid, "pin"), shift=(0.0, 0.05 / k))]
     elif fault == "C010":

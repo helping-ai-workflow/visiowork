@@ -37,8 +37,10 @@ def _rect(w, h, nofill=0) -> str:
     return geometry(pts, nofill)
 
 
-def geometry(pts, nofill=0, ix=0, noline=0) -> str:
+def geometry(pts, nofill=0, ix=0, noline=0, rows_of_master=0) -> str:
+    """`rows_of_master`: how many rows the master's section has; those the shape does not use are deleted, as Visio writes it."""
     rows = "".join(f'<Row T="{"LineTo" if i else "MoveTo"}" IX="{i + 1}">{_cells({"X": x, "Y": y})}</Row>' for i, (x, y) in enumerate(pts))
+    rows += "".join(f'<Row T="LineTo" IX="{i}" Del="1"/>' for i in range(len(pts) + 1, rows_of_master + 1))
     return f'<Section N="Geometry" IX="{ix}">{_cells({"NoFill": nofill, "NoLine": noline, "NoShow": 0})}{rows}</Section>'
 
 
@@ -72,7 +74,7 @@ class HandPage:
         m = f' Master="{MASTERS[master]}"' if master else ""
         body = _cells(cells) + (_char(font, size, bold) if text else "") + \
             f'<Section N="Paragraph"><Row IX="0">{_cells({"HorzAlign": halign})}</Row></Section>' + \
-            (f'<Section N="Connection">{cps}</Section>' if cps else "") + (geometry(geo) if geo else _rect(w, h)) + extra
+            (f'<Section N="Connection">{cps}</Section>' if cps else "") + (geometry(geo, rows_of_master=5 if master else 0) if geo else _rect(w, h)) + extra
         return self.add(f'Type="Shape"{m} LineStyle="3" FillStyle="3" TextStyle="3"', body, text, into)
 
     def note(self, x, y, w, h, text, **kw) -> int:
@@ -116,7 +118,7 @@ class HandPage:
                  "TxtLocPinX": (txtw or 1.0) / 2, "TxtLocPinY": th / 2, "TxtAngle": ta, **(more or {})}
         m = f' Master="{MASTERS[master]}"' if master else ""
         body = _cells(cells) + (_char(font, size, bold) if text else "") + \
-            f'<Section N="Paragraph"><Row IX="0">{_cells({"HorzAlign": halign})}</Row></Section>' + geometry(pts, 0 if fill else 1)
+            f'<Section N="Paragraph"><Row IX="0">{_cells({"HorzAlign": halign})}</Row></Section>' + geometry(pts, 0 if fill else 1, rows_of_master=3 if master else 0)
         sid = self.add(f'Type="Shape"{m} LineStyle="3" FillStyle="3" TextStyle="3"', body, text, into)
         for spec, part, cell in ((begin, 9, "BeginX"), (end, 12, "EndX")):
             if spec is not None:
