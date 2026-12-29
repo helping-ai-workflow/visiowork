@@ -15,6 +15,8 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
+from visiowork.vsdx.xml import rels
+
 NS = "http://schemas.microsoft.com/office/visio/2012/main"
 RNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 V = "{%s}" % NS
@@ -76,8 +78,7 @@ def dump_vsdx(path: str) -> dict:
         masters = rd("visio/masters/masters.xml") if "visio/masters/masters.xml" in z.namelist() else None
         master_names = {m.get("ID"): m.get("NameU") for m in masters.findall(V + "Master")} if masters is not None else {}
         pages_el = rd("visio/pages/pages.xml")
-        rels = ET.fromstring(z.read("visio/pages/_rels/pages.xml.rels"))
-        target = {r.get("Id"): r.get("Target") for r in rels}
+        target = rels(z, "visio/pages/pages.xml")
         pages = []
         for i, p in enumerate(pages_el.findall(V + "Page"), 1):
             ps = p.find(V + "PageSheet")
@@ -85,7 +86,7 @@ def dump_vsdx(path: str) -> dict:
             layer_names = {}
             for r in psd["sections"].get("Layer", []):
                 layer_names[r["IX"] if "IX" in r else str(len(layer_names))] = (r["cells"].get("Name") or [""])[0]
-            root = rd("visio/pages/" + target[p.find(V + "Rel").get("{%s}id" % RNS)])
+            root = rd(target[p.find(V + "Rel").get("{%s}id" % RNS)])
             shapes: list = []
             sh = root.find(V + "Shapes")
             if sh is not None:

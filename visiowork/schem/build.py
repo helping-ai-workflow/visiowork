@@ -108,6 +108,8 @@ def part_pins(master: str, props: dict):
 
 def size_of(inst) -> tuple:
     mst = inst.preset or inst.master
+    if not mst:
+        raise SpecError(f"{inst.inst}: a part without a master (no pin geometry)")
     if mst == "junction":
         return JUNCTION, JUNCTION
     if mst in ("gate", "AND2", "NAND2", "OR2", "NOR2", "XOR2", "XNOR2", "INV", "BUF"):

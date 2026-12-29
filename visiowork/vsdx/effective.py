@@ -10,43 +10,48 @@ from __future__ import annotations
 
 import hashlib
 import os
-import posixpath
 import re
 import zipfile
 import xml.etree.ElementTree as ET
 from collections import OrderedDict
+from typing import NamedTuple
 
-from visiowork.vsdx.xml import PRNS, RID, V
+from visiowork.vsdx.xml import RID, V, rels
 
 _SHEET = re.compile(r"Sheet\.(\d+)!")
 
 
-def _rels(z, part: str) -> dict:
-    """{relationship id: name of the part it leads to in the package} of a part. A target is relative to the part's folder, or absolute
-    (`/visio/pages/page1.xml`)."""
-    d, f = part.rsplit("/", 1)
-    name = f"{d}/_rels/{f}.rels"
-    if name not in z.namelist():
-        return {}
-    root = ET.fromstring(z.read(name))
-    return {r.get("Id"): posixpath.normpath(posixpath.join("/", d, r.get("Target") or "")).lstrip("/")
-            for r in root.findall("{%s}Relationship" % PRNS)}
+class Lost(NamedTuple):
+    """A master shapes of a page name and the document does not hold, or holds without a shape in it."""
+    mid: str | None             # its ID, as the shapes name it
+    name: str | None            # its NameU, when masters.xml lists it
+    ids: list                   # the shapes of the page that name it
 
 
-def _drop_missing_masters(root, masters: dict) -> None:
+def _drop_missing_masters(root, masters: dict) -> tuple:
     """A shape that names a master the document does not have (or that has no shape in it) stands as a shape without one, and so do the
-    children it took from that master. Changes the parsed page, so every reader sees the same."""
-    def walk(el, mid, lost):
+    children it took from that master. Changes the parsed page (never the file), so every reader sees the same. Returns what was dropped, for
+    `check` and `audit` to report (C014): {master ID: [ids of the shapes that name it]}, and {master ID, None without one: [ids of the
+    top-level shapes with a child that names a shape the master does not have]}."""
+    dropped: dict = {}
+    torn: dict = {}
+
+    def walk(el, mid, lost, top):
         for s in el.findall(V + "Shapes/" + V + "Shape"):
             m, gone = mid, lost
             if s.get("Master") is not None:
                 m, gone = s.get("Master"), s.get("Master") not in masters
                 if gone:
+                    dropped.setdefault(m, []).append(int(s.get("ID")))
                     del s.attrib["Master"]
-            if s.get("MasterShape") is not None and (gone or m in masters and s.get("MasterShape") not in masters[m][1]):
+            head = top or int(s.get("ID"))
+            if s.get("MasterShape") is not None and (gone or m not in masters or s.get("MasterShape") not in masters[m][1]):
+                if not gone and head not in torn.setdefault(m, []):
+                    torn[m].append(head)
                 del s.attrib["MasterShape"]
-            walk(s, m, gone)
-    walk(root, None, False)
+            walk(s, m, gone, head)
+    walk(root, None, False, None)
+    return dropped, torn
 
 
 def _cellmap(el, out: dict, prefix: str = "") -> None:
@@ -81,28 +86,34 @@ def _local(c):
 
 
 class Package:
-    """Read-only view of a .vsdx: masters (by ID) and pages."""
+    """Read-only view of a .vsdx: masters (by ID), pages, and what its pages name in vain: `lost`, [(page index, Lost)], masters;
+    `torn`, the same for shapes of a master that is there (mid None: of no master at all), `ids` the top-level shapes they stand in."""
 
     def __init__(self, path_or_bytes):
         src = path_or_bytes if isinstance(path_or_bytes, str) else __import__("io").BytesIO(path_or_bytes)
         with zipfile.ZipFile(src) as z:
+            names = set(z.namelist())
             self.masters: dict = {}          # master ID -> (NameU, {shape id: element}, top element)
-            if "visio/masters/masters.xml" in z.namelist():
-                rel = _rels(z, "visio/masters/masters.xml")
+            said: dict = {}                  # master ID -> NameU, the empty ones too
+            if "visio/masters/masters.xml" in names:
+                rel = rels(z, "visio/masters/masters.xml")
                 for m in ET.fromstring(z.read("visio/masters/masters.xml")).findall(V + "Master"):
-                    root = ET.fromstring(z.read(rel[m.find(V + "Rel").get(RID)]))
-                    flat = {s.get("ID"): s for s in root.iter(V + "Shape")}
-                    top = root.find(V + "Shapes/" + V + "Shape")
+                    said[m.get("ID")] = m.get("NameU") or m.get("Name")
+                    part = rel.get(m.find(V + "Rel").get(RID)) if m.find(V + "Rel") is not None else None
+                    root = ET.fromstring(z.read(part)) if part in names else None
+                    top = root.find(V + "Shapes/" + V + "Shape") if root is not None else None
                     if top is None:
                         continue                 # an empty master has no cells to give
-                    self.masters[m.get("ID")] = (m.get("NameU"), flat, top)
-            rel = _rels(z, "visio/pages/pages.xml")
+                    self.masters[m.get("ID")] = (m.get("NameU"), {s.get("ID"): s for s in root.iter(V + "Shape")}, top)
+            rel = rels(z, "visio/pages/pages.xml")
             self.pages = []
-            for p in ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page"):
+            self.lost: list = []
+            self.torn: list = []
+            for i, p in enumerate(ET.fromstring(z.read("visio/pages/pages.xml")).findall(V + "Page"), 1):
                 root = ET.fromstring(z.read(rel[p.find(V + "Rel").get(RID)]))
-                _drop_missing_masters(root, self.masters)
+                for into, found in zip((self.lost, self.torn), _drop_missing_masters(root, self.masters)):
+                    into += [(i, Lost(mid, said.get(mid), ids)) for mid, ids in found.items()]
                 self.pages.append((p, root))
-            names = set(z.namelist())
             self.document_xml = z.read("visio/document.xml") if "visio/document.xml" in names else None      # styles and fonts,
             self.theme_xml = z.read("visio/theme/theme1.xml") if "visio/theme/theme1.xml" in names else None  # read by vsdx/drawn.py
         self._eff: dict = {}

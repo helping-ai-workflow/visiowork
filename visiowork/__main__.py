@@ -567,6 +567,11 @@ def cmd_preview(a) -> int:
     except (ValueError, OSError) as e:
         print(f"preview: {e}", file=sys.stderr)
         return 2
+    from visiowork.vsdx.effective import load
+    for index, m in load(a.doc).lost:
+        if index == a.page:
+            print(f"preview: the master {m.name or 'ID ' + m.mid!r} is missing or empty: {len(m.ids)} shape(s) are drawn without it "
+                  "(see `check`)", file=sys.stderr)
     print(f"preview: {out}")
     print("note: an approximation drawn from the document model (no Visio): check layout, colours and wiring, not exact looks")
     return 0

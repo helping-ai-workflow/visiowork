@@ -1,0 +1,3 @@
+# Rules about the file a page is stored in, for every page, generated or hand-drawn (the rules on what is drawn: rules.common.yaml, rules.hand.yaml).
+- {id: C014, severity: error, check: "visiowork.lint.common:c014", applies: any, auto_fixable: false,
+   message: "頁面用到的 master 必須在檔案裡，而且裡面有 shape"}

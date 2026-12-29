@@ -158,26 +158,28 @@ def small(tmp_path):
     return d.save(tmp_path / "d.vsdx"), [("C012", "warn", n)]
 
 
-def results(f):
+def results(f, code=0):
     from visiowork import audit
     r = f + ".yaml"
-    assert audit.main(["--doc", f, "--via", "xml", "--report", r]) == 0 and pathlib.Path(r).exists()
+    assert audit.main(["--doc", f, "--via", "xml", "--report", r]) == code and pathlib.Path(r).exists()
     return [(v.rule, v.severity, *v.shape_ids) for v in check(f).violations]
 
 
 @pytest.mark.parametrize("empty", ["", "<Shapes/>"])
 @pytest.mark.parametrize("part", ["master1.xml", "master2.xml"])
-def test_a_master_without_a_shape_is_ignored(tmp_path, empty, part):
+def test_a_master_without_a_shape_is_an_error_where_it_is_used(tmp_path, empty, part):
+    """master1.xml is that of the two boxes; no shape uses master2.xml."""
     import re
     f, want = small(tmp_path)
     g = rewrite(f, tmp_path / "e.vsdx", lambda n, t: re.sub(r"<Shapes>.*</Shapes>", empty, t) if n.endswith("masters/" + part) else t)
-    assert results(g) == want
+    used = part == "master1.xml"
+    assert sorted(results(g, int(used))) == sorted(want + [("C014", "error", 1, 2)] * used)
 
 
-def test_a_shape_that_names_a_missing_master_is_one_without(tmp_path):
+def test_a_shape_that_names_a_missing_master_is_an_error_and_judged_as_one_without(tmp_path):
     f, want = small(tmp_path)
     g = rewrite(f, tmp_path / "e.vsdx", lambda n, t: t.replace('Master="2"', 'Master="77"') if "pages/page1" in n else t)
-    assert results(g) == want
+    assert sorted(results(g, 1)) == sorted(want + [("C014", "error", 1, 2)])
 
 
 def test_the_children_of_a_missing_master_do_not_take_another_ones_cells(tmp_path):

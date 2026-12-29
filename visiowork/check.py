@@ -62,6 +62,7 @@ and reports every defect that must not reach the user. Each rule here comes from
 Pages a person drew (nothing on them comes from visiowork: lint/hand.py `is_foreign`) are recognised by themselves and named in the
 report. Of the rules above only D004 (as lint/hand.py `d004` judges it) and D007's page names run there, and D005 not when every page is
 such a page; the common rules C001, C004, C005 and C008 - C013 judge the drawing itself.
+On every page C014 (error) names a master its shapes use and the document lacks or holds without a shape in it: the file is damaged.
 
 It also runs `audit --via xml` (every kind's rules, on the cached values as stored) and keeps its violations under their own rule ids.
 The report is the audit's YAML (status, counts, violations); `check` exits 1 when any error is reported."""

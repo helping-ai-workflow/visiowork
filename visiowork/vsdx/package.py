@@ -10,12 +10,13 @@ from __future__ import annotations
 import copy
 import io
 import pathlib
+import posixpath
 import re
 import zipfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import quoteattr
 
-from visiowork.vsdx.xml import NS, PRNS, RID, RNS, V, group_cells, num, set_cell
+from visiowork.vsdx.xml import NS, PRNS, RID, RNS, V, group_cells, num, part_name, set_cell
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "stencil" / "template.vsdx"
@@ -144,16 +145,24 @@ class Doc:
         self.masters_xml = ET.fromstring(self.parts["visio/masters/masters.xml"])
         mrel = self._rels("visio/masters/masters.xml")
         self.masters: dict = {}       # NameU -> (master ID, <Master>, part name, top <Shape>, {shape id: <Shape>})
+        whole: set = set()            # IDs of the masters with a shape in them (a NameU may be there twice)
+        self.empty: dict = {}         # NameU -> <Master> of a master without a shape in it (or without its part): no page uses it
         for m in self.masters_xml.findall(V + "Master"):
-            part = "visio/masters/" + mrel[m.find(V + "Rel").get(RID)]
-            root = ET.fromstring(self.parts[part])
-            top = root.find(V + "Shapes").find(V + "Shape")
+            rel = m.find(V + "Rel")
+            part = mrel.get(rel.get(RID)) if rel is not None else None
+            root = ET.fromstring(self.parts[part]) if part in self.parts else None
+            top = root.find(V + "Shapes/" + V + "Shape") if root is not None else None
+            if top is None:
+                self.empty[m.get("NameU")] = m
+                continue
+            whole.add(m.get("ID"))
             self.masters[m.get("NameU")] = (m.get("ID"), m, part, top, {s.get("ID"): s for s in root.iter(V + "Shape")})
         self.pages_xml = ET.fromstring(self.parts["visio/pages/pages.xml"])
         prel = self._rels("visio/pages/pages.xml")
+        lost: list = []
         self.pages: list = []
         for p in self.pages_xml.findall(V + "Page"):
-            part = "visio/pages/" + prel[p.find(V + "Rel").get(RID)]
+            part = prel[p.find(V + "Rel").get(RID)]
             pg = Page(self, p, part)
             root = ET.fromstring(self.parts[part])
             box = root.find(V + "Shapes")
@@ -162,14 +171,52 @@ class Doc:
                     raise ValueError(f"template page {pg.name} is not empty")
                 pg.frozen = True
                 pg.frozen_masters = [m for m in dict.fromkeys(e.get("Master") for e in root.iter(V + "Shape")) if m is not None]
+                lost += [(pg.name, m) for m in pg.frozen_masters if m not in whole]
             self.pages.append(pg)
+        if lost:
+            # a master added now could take the ID those shapes name, and they would silently become instances of it
+            names = {m.get("ID"): n for n, m in self.empty.items()}
+            raise ValueError(f"{self.path.name} is damaged, nothing was written: " + "; ".join(
+                f"page {p!r} uses the master {names[m]!r}, which has no shape in it" if m in names else
+                f"page {p!r} uses a master (ID {m}) the document does not have" for p, m in lost) + " (`check` lists the shapes)")
         self.recalc_on_open = True
         self.prune_masters = False    # True: keep only the masters the pages use (the document stencil then lacks the other parts)
         self._template = None
 
     def _rels(self, part: str) -> dict:
+        """{relationship id: name of the part it leads to}, wherever the target is written from (xml.part_name)."""
         root = ET.fromstring(self.parts[_rels_name(part)])
-        return {r.get("Id"): r.get("Target") for r in root.findall("{%s}Relationship" % PRNS)}
+        return {r.get("Id"): part_name(part, r.get("Target")) for r in root.findall("{%s}Relationship" % PRNS)}
+
+    def _place_master(self, name: str, m, data: bytes) -> tuple:
+        """(ID, part name) of a <Master> element that joins the document with the contents `data`. It takes the place of an empty one of its
+        name (ID, relationship and part stay, so the document never holds two of one name); else it gets an ID no master has."""
+        old = self.empty.pop(name, None)
+        rel = m.find(V + "Rel")
+        if old is not None:
+            at = list(self.masters_xml).index(old)
+            orel = old.find(V + "Rel")
+            rid = orel.get(RID) if orel is not None else None
+            part = self._rels("visio/masters/masters.xml").get(rid)
+            mid = old.get("ID")
+            self.masters_xml[at] = m
+        else:
+            part = None
+            mid = str(max([int(x.get("ID")) for x in self.masters_xml.findall(V + "Master")] + [0]) + 1)
+            self.masters_xml.append(m)
+        if part is None:
+            n = 1
+            while f"visio/masters/master{n}.xml" in self.parts:
+                n += 1
+            part = f"visio/masters/master{n}.xml"
+            rid = self._add_rel("visio/masters/masters.xml", MASTER_REL, f"master{n}.xml")
+        m.set("ID", mid)
+        rel.set(RID, rid)
+        self.parts[part] = data
+        if part not in self.order:
+            self.order.append(part)
+        self._add_override("/" + part, MASTER_CT)
+        return mid, part
 
     # ---- masters
     def master(self, name: str):
@@ -202,17 +249,7 @@ class Doc:
                     raise ValueError(f"{self.path.name}: its styles differ from the visiowork template (style {sid}); it was not "
                                      "generated by visiowork: draw into it with --via com")
         m = copy.deepcopy(tm)
-        mid = str(max([int(x[0]) for x in self.masters.values()] + [0]) + 1)
-        m.set("ID", mid)
-        n = 1
-        while f"visio/masters/master{n}.xml" in self.parts:
-            n += 1
-        part = f"visio/masters/master{n}.xml"
-        self.parts[part] = t.parts[tpart]
-        self.order.append(part)
-        m.find(V + "Rel").set(RID, self._add_rel("visio/masters/masters.xml", MASTER_REL, f"master{n}.xml"))
-        self.masters_xml.append(m)
-        self._add_override("/" + part, MASTER_CT)
+        mid, part = self._place_master(name, m, t.parts[tpart])
         top = root.find(V + "Shapes").find(V + "Shape")
         self.masters[name] = (mid, m, part, top, {e.get("ID"): e for e in root.iter(V + "Shape")})
 
@@ -229,19 +266,7 @@ class Doc:
         m = root.find(V + "Master")
         contents = root.find(V + "MasterContents")
         style = root.find(V + "StyleSheet")
-        mid = str(max([int(x[0]) for x in self.masters.values()] + [0]) + 1)
-        m.set("ID", mid)
-        n = 1
-        while f"visio/masters/master{n}.xml" in self.parts:
-            n += 1
-        part = f"visio/masters/master{n}.xml"
-        self.parts[part] = _xml(contents)
-        self.order.append(part)
-        rid = self._add_rel("visio/masters/masters.xml", MASTER_REL, f"master{n}.xml")
-        rel = m.find(V + "Rel")
-        rel.set(RID, rid)
-        self.masters_xml.append(m)
-        self._add_override("/" + part, MASTER_CT)
+        mid, part = self._place_master(CONNECTOR, m, _xml(contents))
         sheets = self.document.find(V + "StyleSheets")
         if style is not None and not any(s.get("NameU") == style.get("NameU") for s in sheets):
             sheets.append(style)
@@ -361,7 +386,7 @@ class Doc:
                 for i, mid in enumerate(used, 1):
                     mpart = next(p for (i2, _, p, _, _) in self.masters.values() if i2 == mid)
                     ET.SubElement(root, "{%s}Relationship" % PRNS, {"Id": f"rId{i}", "Type": MASTER_REL,
-                                                                     "Target": "../" + mpart.split("/", 1)[1]})
+                                                                     "Target": posixpath.relpath(mpart, pg.part.rsplit("/", 1)[0])})
                 parts[rname] = _opc(root)
                 if rname not in order:
                     order.append(rname)
@@ -380,7 +405,7 @@ class Doc:
             for r in list(mrels):
                 if r.get("Id") == rid:
                     mrels.remove(r)
-                    mpart = "visio/masters/" + r.get("Target")
+                    mpart = part_name("visio/masters/masters.xml", r.get("Target"))
                     parts.pop(mpart, None)
                     if mpart in order:
                         order.remove(mpart)

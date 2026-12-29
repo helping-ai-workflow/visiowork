@@ -113,8 +113,9 @@ def _merge(fixes: list) -> Ops:
 
 
 # A page without any visiowork-mastered shape (state diagram / table drawn with plain shapes, spec 5.6) is kind "free":
-# only connector glue and the off-page / overlap rules apply to it, not membership (C003) or any schematic / waveform rule.
-FREE_RULES = {"C001", "C004", "C005"}
+# only connector glue, the off-page / overlap rules and a damaged master (C014: a page can look free because its masters are gone) apply to
+# it, not membership (C003) or any schematic / waveform rule.
+FREE_RULES = {"C001", "C004", "C005", "C014"}
 
 
 def is_free(page) -> bool:

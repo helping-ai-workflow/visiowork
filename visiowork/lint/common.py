@@ -156,6 +156,34 @@ def c006(doc, ctx: LintCtx):
     return out
 
 
+def c014(doc, ctx: LintCtx):
+    """A master shapes of the page name and the document does not have, or holds without a shape in it (one finding a page and master): what
+    those shapes took from it (outline, connection points, text place) is gone, and the other rules judge what is left. On a page of
+    visiowork's also a master that lost some of its inner shapes, and a group that lost its link while its children still name shapes of a
+    master. Read from the file; a page read through Visio carries no such record."""
+    from .hand import is_foreign
+    out = []
+
+    def say(p, m, what):
+        n = len(m.ids)
+        some = ", ".join(str(i) for i in m.ids[:5]) + (", ..." if n > 5 else "")
+        out.append(_v(f"page {p.name!r}: {what}, and {n} shape{'s' if n > 1 else ''} of the page use{'' if n > 1 else 's'} it ({some}): the file "
+                      "is damaged", m.ids[:20], p.index))
+    for p in doc.pages:
+        src = p.__dict__.get("_source")
+        if src is None:
+            continue
+        for index, m in src.pkg.lost:
+            if index == src.index:
+                say(p, m, f"the master {m.name!r} (ID {m.mid}) has no shape in it" if m.name is not None else
+                    f"the document has no master with ID {m.mid}")
+        torn = [m for index, m in src.pkg.torn if index == src.index]
+        for m in torn if torn and not is_foreign(p) else ():
+            say(p, m, f"the master {m.name!r} (ID {m.mid}) lacks inner shapes" if m.mid is not None else
+                "the link to the master of a group is lost")
+    return out
+
+
 # Masters whose label is drawn INSIDE the body (not beside it): a label wider than the body is clipped / wrapped.
 INSIDE_TEXT = {"portin", "portout", "portinout", "port", "wavename"}
 CHAR_W = 0.09       # inches per character at the stencil's label size (CJK counts double)

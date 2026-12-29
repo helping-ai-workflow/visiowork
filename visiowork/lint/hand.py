@@ -17,7 +17,7 @@ Free pages (runner.is_free: no 2-D shape has a master) are another question: a p
 shapes), free and ordinary (plain shapes and one wire with Shape Data Net), or foreign and not free (Visio's own Box, Circle ...).
 
 The rules below run on foreign pages only: C001 / C004 / C005 through the `hand_drawn` key of rules.common.yaml, C008 - C013 from
-rules.hand.yaml, D004 from check.py.
+rules.hand.yaml, D004 from check.py. C014 (rules.file.yaml: a damaged master) runs on every page.
 They judge vsdx/drawn.py's page: what is shown, in paper inches. A page read through COM has no such geometry, nor the shapes
 inside its groups (a generated page whose every shape was grouped is not recognised there): only C001, C004, C005 and C012 judge it, on
 the audit model."""

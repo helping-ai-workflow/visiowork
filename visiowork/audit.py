@@ -17,6 +17,7 @@ SKILLS = pathlib.Path(__file__).resolve().parents[1] / "skills"
 RULES = {
     "common": SKILLS / "auditing-visio-figure" / "rules.common.yaml",
     "hand_drawn": SKILLS / "auditing-visio-figure" / "rules.hand.yaml",
+    "file": SKILLS / "auditing-visio-figure" / "rules.file.yaml",
     "schematic": SKILLS / "drawing-logic-schematic" / "rules.yaml",
     "waveform": SKILLS / "drawing-timing-waveform" / "rules.yaml",
     "block": SKILLS / "drawing-block-diagram" / "rules.yaml",
@@ -25,7 +26,7 @@ RULES = {
 
 def default_rules(kind=None) -> list:
     kinds = [kind] if kind else ["schematic", "waveform", "block"]
-    return [str(RULES["common"]), str(RULES["hand_drawn"])] + [str(RULES[k]) for k in kinds]
+    return [str(RULES["common"]), str(RULES["hand_drawn"]), str(RULES["file"])] + [str(RULES[k]) for k in kinds]
 
 
 def add_rtl_args(ap: argparse.ArgumentParser) -> None:
