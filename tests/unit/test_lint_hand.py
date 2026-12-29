@@ -2,6 +2,7 @@
 A finding is compared as (rule, severity, shape ids)."""
 import math
 import pathlib
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -62,7 +63,7 @@ def test_one_visiowork_shape_makes_it_an_ordinary_page(tmp_path, mark, nested):
 
 def test_shape_data_of_somebody_else_is_no_mark(tmp_path):
     d, p, a, b = pair()
-    p.box(4, 2, 1, 0.5, "", extra=NET.replace('"Net"', '"Owner"') + ONE.replace('"One"', '"visVersion"'))
+    p.box(4, 2, 1, 0.5, "", extra=NET.replace('"Net"', '"Owner"') + NET.replace('"Net"', '"Lane"') + NET.replace('"Net"', '"role"') + ONE.replace('"One"', '"visVersion"'))
     assert rep_of(d, tmp_path).hand_drawn == [(1, "Overview")]
 
 
@@ -159,7 +160,79 @@ def test_d004_two_texts_on_each_other(tmp_path):
     assert found(d, tmp_path) == [("D004", "error", a, b)]
 
 
+def test_d004_a_text_is_hidden_only_where_it_is_covered_itself(tmp_path):
+    """A small box behind a bigger one, its caption moved below both: seen, and printed over by another caption there. Left in its box it is not."""
+    for y, want in ((-0.6, 1), (0.1, 0)):
+        d = HandDoc()
+        p = d.page()
+        below = {"TxtPinX": 0.2, "TxtPinY": y, "TxtWidth": 1, "TxtHeight": 0.2, "TxtLocPinX": 0.5, "TxtLocPinY": 0.1}
+        a = p.box(3, 3, 0.4, 0.2, "s0 low", more=below)
+        b = p.box(3, 3, 1, 1, "s1 low", more={**below, "TxtPinX": 0.5, "TxtPinY": y + 0.4})
+        assert found(d, tmp_path) == [("D004", "error", a, b)] * want
+
+
+def test_c004_a_copy_left_on_its_original(tmp_path):
+    d = HandDoc()
+    p = d.page()
+    a, b = p.box(3, 3, 1, 0.8, "pulse_a"), p.box(3, 3, 1, 0.8, "pulse_a")
+    p.box(6, 3, 1, 0.8, "", line=0)                                             # a fill and a border of one size: a way to draw a box
+    p.box(6, 3, 1, 0.8, "pulse_b", fill=0)
+    assert found(d, tmp_path) == [("C004", "warn", a, b)]
+
+
+@pytest.mark.parametrize("l_first", [True, False])
+def test_c004_a_box_in_the_notch_of_an_l(tmp_path, l_first):
+    ell = [(0, 0), (2, 0), (2, 0.6), (0.6, 0.6), (0.6, 2), (0, 2), (0, 0)]
+    for y, want in ((3.3, 0), (2.9, 1)):
+        d = HandDoc()
+        p = d.page()
+        for k in (0, 1) if l_first else (1, 0):
+            p.box(8.6, y, 1, 1) if k else p.box(8, 3, 2, 2, geo=ell)
+        assert found(d, tmp_path) == [("C004", "warn", 1, 2)] * want
+
+
+# ---------------------------------------------------------------- lines of other kinds
+def test_a_connector_with_many_bends_is_a_line_and_a_grouped_arrow_is_not(tmp_path):
+    d, p, a, b = pair()
+    via = [(3 + 0.4 * (i // 2 + i % 2), 2 + 0.5 * (i // 2 % 2)) for i in range(12)]
+    n = p.line((3, 2), (6, 3), via=via)
+    g = p.group(8, 2, 2, 0.4)
+    p.xml[g][1] += "".join(f'<Cell N="{c}" V="{v}"/>' for c, v in (("BeginX", 7), ("BeginY", 2), ("EndX", 9), ("EndY", 2)))
+    p.box(1, 0.2, 2, 0.4, "", into=g)
+    assert found(d, tmp_path) == [("C012", "warn", n)]
+
+
+def test_a_connector_stored_without_a_route_is_judged_by_its_ends(tmp_path):
+    d, p, a, b = pair()
+    n = p.line((3, 2), (6, 2))
+    p.xml[n][1] = re.sub(r'<Section N="Geometry".*?</Section>', "", p.xml[n][1])
+    r = rep_of(d, tmp_path)
+    assert [(v.rule, v.shape_ids) for v in r.violations] == [("C012", [n])] and "(3.00, 2.00) to (6.00, 2.00)" in r.violations[0].message
+
+
+def test_a_page_read_through_visio_leaves_out_plain_texts_and_hidden_layers(tmp_path):
+    """The audit model alone, as the COM reader fills it."""
+    d, p, a, b = pair()
+    p.layers = [("Notes", 0)]
+    p.note(2.5, 5, 1, 0.3, "remark")
+    p.line((3, 2), (6, 2), more={"LayerMember": "0"})
+    n = p.line((3, 1), (6, 1))
+    doc = read.read(d.save(tmp_path / "d.vsdx"))
+    for pg in doc.pages:
+        pg.__dict__.pop("_source")
+    rep = runner.run(doc, audit.default_rules(None), runner.LintCtx())
+    assert rep.hand_drawn and [(v.rule, v.shape_ids) for v in rep.violations] == [("C012", [n])]
+
+
 # ---------------------------------------------------------------- C008 (A1)
+def test_c008_says_when_a_width_is_an_estimate(tmp_path):
+    for font, want in (("Some Font", True), ("Arial", False)):
+        d, p, a, b = pair()
+        p.line((2.5, 5), (5.5, 5), "data", begin=(a, 2), end=(b, 1), txt=(5.6, 5), font=font)
+        (v,) = rep_of(d, tmp_path).violations
+        assert v.rule == "C008" and ("no table for the font Some Font" in v.message) is want
+
+
 def test_c008_a_label_block_widened_by_hand_is_judged_by_its_text(tmp_path):
     """The block is 1.50 in wide, the text in it 0.81 in: the box 0.19 in beside the text is clear, one 0.06 in into it is not."""
     for gap, want in ((0.19, 0), (-0.06, 1)):

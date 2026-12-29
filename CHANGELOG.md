@@ -17,12 +17,12 @@
 - Rule files: `applies: hand_drawn`, and a key `hand_drawn` (false, or `{check, severity}`) that says what a rule does on a hand-drawn page.
 
 ### Changed
-- On a hand-drawn page an unglued end (C001) and a partial overlap (C004) are warnings, and a box inside another is no finding. D004 judges the texts of boxes with exact widths. C002, C003, C006, C007, the page titles of D007, the other D rules and the schematic / waveform / block rules do not run there, and D005 not when every page is hand-drawn. `audit --kind` still runs the rules of the kind it names.
+- On a hand-drawn page an unglued end (C001) and a partial overlap (C004) are warnings, and a box inside another is no finding (a copy of the same size and text on its original is). D004 judges the texts of boxes with exact widths. C002, C003, C006, C007, the page titles of D007, the other D rules and the schematic / waveform / block rules do not run there, and D005 not when every page is hand-drawn. `audit --kind` still runs the rules of the kind it names.
 - Findings on pages visiowork made, and everything it generates, are unchanged.
 
 ### Known limits
 - A curve drawn as a spline is judged by its chord, an italic by its upright widths. A line inside a group is not reported as unglued or stray.
-- `audit` through an open Visio has no drawn geometry: only C001, C004, C005 and C012 judge a hand-drawn page there.
+- `audit` through an open Visio has no drawn geometry: only C001, C004, C005 and C012 judge a hand-drawn page there, and a visiowork shape inside a group is not seen.
 - Not run in Visio.
 
 ## [0.11.1] - 2026-12-23

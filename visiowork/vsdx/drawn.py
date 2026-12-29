@@ -142,8 +142,14 @@ class Drawn:
 
     @cached_property
     def outline(self) -> bool:
-        """A 1-D shape that is a drawn outline (block arrow, brace of many rows), not a line."""
-        return self.one_d and (self.rows > OUTLINE_ROWS or any(p.closed for p in self.paths))
+        """A 1-D shape that is a drawn outline (block arrow, brace of many rows, one built as a group), not a line. A connector is a line
+        however many bends it has."""
+        return self.one_d and (bool(self.kids) or not self.dynamic and (self.rows > OUTLINE_ROWS or any(p.closed for p in self.paths)))
+
+    @cached_property
+    def unrouted(self) -> bool:
+        """A connector stored without a route (another program wrote it): Visio draws one when it opens the file."""
+        return self.one_d and self.dynamic and self.visible and not self.paths and not self._own_route
 
     @cached_property
     def shown(self) -> bool:
@@ -270,6 +276,10 @@ class XmlShape(Drawn):
         return self.num("ObjType") == 2 or "ConFixedCode" in self.own or \
             (self.el.get("Master") in self.page.pkg.masters and self.page.pkg.masters[self.el.get("Master")][0] == "Dynamic connector")
 
+    @cached_property
+    def _own_route(self) -> bool:
+        return any(k.startswith("Geometry") for k in self.own)
+
     # ---- outline
     def _sections(self) -> list:
         """[(IX, [(row IX, T)])]: the master's Geometry rows under the shape's own, deleted ones left out."""
@@ -296,7 +306,7 @@ class XmlShape(Drawn):
 
     @cached_property
     def paths(self) -> list:
-        if self.one_d and self.dynamic and not any(k.startswith("Geometry") for k in self.own):
+        if self.one_d and self.dynamic and not self._own_route:
             return []                                       # a connector nobody has routed yet: the master's bend is a placeholder
         line_on = self.num("LinePattern", 1) != 0 and self.num("LineColorTrans") < 1
         fill_on = self.num("FillPattern", 1) != 0 and self.num("FillForegndTrans") < 1
@@ -547,15 +557,18 @@ def _from_model(p) -> DrawnPage:
     pg.exact = False
     for s in p.shapes.values():
         d = Drawn(pg, s.id, s.one_d)
-        d.visible, d.text, d.text_box = not s.hidden, (s.text or "").strip(), None
+        off = bool(s.layers) and all((p.layers.get(n) or {}).get("visible") is False for n in s.layers)
+        d.visible, d.text, d.text_box = not s.hidden and not off, (s.text or "").strip(), None
+        d.dynamic, d._own_route = bool(s.dynamic), True
+        plain = all(str(s.style.get(c, "1")).strip() == "0" for c in ("FillPattern", "LinePattern"))          # a text without a box
         x0, y0, x1, y1 = s.bbox()
         ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
         if s.one_d:
             pts = [tuple(q) for q in s.verts or []]
             d.paths = [Path(pts, [True] * (len(pts) - 1), False, True)] if len(pts) > 1 else []
-            d.shown = not s.hidden
+            d.shown = d.visible
         else:
-            d.paths = [Path(ring, [True] * 4, True, True)] if not s.hidden else []
+            d.paths = [Path(ring, [True] * 4, True, True)] if d.visible and not plain else []
         d.rows = sum(len(q.pts) for q in d.paths)
         pg.add(d)
     for c in p.connects:

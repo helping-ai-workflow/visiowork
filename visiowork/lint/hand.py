@@ -5,7 +5,9 @@ before: a damaged generated page must not escape its rules by looking hand-drawn
   * a master of the shipped stencil. Names nobody else uses (WaveBlock, SYNC2, PortIn, DFF-CLR ...) count by themselves. Plain words
     (Text, Module, port, gate, ff, junction) also occur in other stencils, so they count with visiowork's own cell `User.One`, which
     every master of the stencil has; "Dynamic connector" is Visio's own and never counts;
-  * Shape Data only visiowork writes: any Bk*, or a row of MARK_DATA (Net, Scope, Role, DomainColor ...);
+  * Shape Data visiowork writes: any Bk<Name>, or a row of MARK_DATA (Net, Scope, Role, DomainColor ...), spelled exactly so. Its rows Box
+    and Lane are everyday words and never stand alone, so they do not count. Net, Scope and Role are words others may use too: such a page
+    is then judged as an ordinary one, the safe side;
   * the User cells One, IsWD (a waveform diagram's frame, which has no master).
 Every instance of a visiowork master inherits User.One and most inherit such Shape Data, so ungrouping, renaming or recolouring does
 not remove the mark. A page with no shape at all is not foreign (nothing on it was drawn by anybody).
@@ -15,8 +17,9 @@ shapes), free and ordinary (plain shapes and one wire with Shape Data Net), or f
 
 The rules below run on foreign pages only: C001 / C004 / C005 through the `hand_drawn` key of rules.common.yaml, C008 - C013 from
 rules.hand.yaml, D004 from check.py.
-They judge vsdx/drawn.py's page: what is shown, in paper inches. A page read through COM has no such geometry: only C001, C004, C005
-and C012 judge it, on the audit model."""
+They judge vsdx/drawn.py's page: what is shown, in paper inches. A page read through COM has no such geometry, nor the shapes
+inside its groups (a generated page whose every shape was grouped is not recognised there): only C001, C004, C005 and C012 judge it, on
+the audit model."""
 from __future__ import annotations
 
 import math
@@ -33,7 +36,7 @@ OWN_MASTERS = {"DFF", "DFF-CLR", "DFF-SET", "DFFE", "AND2", "NAND2", "OR2", "NOR
                "WaveBlockPhase", "WaveLane", "WaveTail", "WaveDiagram"}
 PLAIN_MASTERS = {"Text", "Module", "port", "gate", "ff", "junction"}
 MARK_USER = {"One", "IsWD"}
-MARK_DATA = {"net", "scope", "role", "domaincolor", "box", "boxparent", "labelkey", "labelat", "lane", "unitns", "blockof", "netrole"}
+MARK_DATA = {"Net", "Scope", "Role", "DomainColor", "BoxParent", "LabelKey", "LabelAt", "UnitNs", "BlockOf", "NetRole"}
 
 LABEL_HIT = 0.04        # C008 / D004: inches two texts, or a text and a box, may overlap in x or in y
 PIN_TOL = 0.01          # C009
@@ -49,8 +52,7 @@ def _marked(master, data, user) -> bool:
     name = re.sub(r"\.\d+$", "", master or "")               # Visio numbers a second master of one name: "WaveBlock.35"
     if name in OWN_MASTERS or MARK_USER & set(user):
         return True
-    keys = {k.lower() for k in data}
-    return any(k.startswith("bk") for k in keys) or bool(MARK_DATA & keys)
+    return bool(MARK_DATA & set(data)) or any(re.match(r"Bk[A-Z]", k) for k in data)
 
 
 def _marked_inside(page) -> bool:
@@ -208,7 +210,7 @@ def _each(doc):
 
 
 def _is_line(s) -> bool:
-    return s.one_d and s.shown and not s.outline
+    return s.one_d and not s.outline and (s.shown or s.unrouted)
 
 
 def _stray(pg, s) -> bool:
@@ -243,8 +245,16 @@ def _solid(s) -> list:
     return s.bodies or ([_ring(s.box)] if s.kids and s.box else [])
 
 
+def _overlap(x, y):
+    """(width, height) two outlines have in common, None when that is no more than NEST. Clipping needs a convex outline, so each is clipped by the
+    other's hull and the smaller answer counts: right as long as one of the two is convex (a box in the notch of an L is clear of it)."""
+    both = [_bite(c, _ring(_extent(c)), NEST) if len(c) > 2 else None for c in (_common(x, _hull(y)), _common(y, _hull(x)))]
+    return min(both) if all(both) else None
+
+
 def c004(doc, ctx) -> list:
-    """Two boxes that overlap in part. A box inside another is a drawing of nesting, not a defect; a text without a box is no box."""
+    """Two boxes that overlap in part. A box inside another is a drawing of nesting, not a defect; a text without a box is no box. Two of one
+    size and one text on the same spot are a copy somebody left on its original."""
     out = []
     for p, pg in _each(doc):
         boxes = [(s, _solid(s)) for s in pg.tops if not s.one_d and s.shown]
@@ -252,10 +262,13 @@ def c004(doc, ctx) -> list:
         boxes = [x for x in boxes if max(x[2][2] - x[2][0], x[2][3] - x[2][1]) > 0.1]            # a dot on a border is a dot
         for i, (a, pa, ba) in enumerate(boxes):
             for b, pb, bb in boxes[i + 1:]:
+                if _within(ba, bb) and _within(bb, ba) and a.text and a.text == b.text:
+                    out.append(_say(pg, f"{_name(a)} and {_name(b)} lie on each other at {a.at(ba[:2])}: a copy left on its original?",
+                                    [a.id, b.id], p))
+                    continue
                 if _apart(ba, bb, NEST) or _within(ba, bb) or _within(bb, ba):
                     continue
-                common = [(c, y) for x in pa for y in pb for c in [_common(x, _hull(y))] if len(c) > 2]
-                bite = max((r for r in (_bite(c, _ring(_extent(y)), NEST) for c, y in common) if r), default=None)
+                bite = max((r for r in (_overlap(x, y) for x in pa for y in pb) if r), default=None)
                 if bite:
                     x, y = max(ba[0], bb[0]), max(ba[1], bb[1])
                     out.append(_say(pg, f"{_name(a)} and {_name(b)} overlap by {bite[0]:.2f} x {bite[1]:.2f} in near {a.at((x, y))}",
@@ -337,13 +350,19 @@ def c008(doc, ctx) -> list:
                 bite = _bite(t2.rect, t.rect, LABEL_HIT)
                 if bite:
                     out.append(_say(pg, f"the texts {_short(s.text)!r} of line {s.id} and {_short(s2.text)!r} of line {s2.id} lie on each "
-                                        f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {s.at((max(b[0], b2[0]), max(b[1], b2[1])))}",
+                                        f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {s.at((max(b[0], b2[0]), max(b[1], b2[1])))}{_guess(t, t2)}",
                                     [s.id, s2.id], p))
     return out
 
 
 def _wrapped(t) -> str:
-    return f" in {len(t.lines)} lines" if len(t.lines) > 1 else ""
+    return (f" in {len(t.lines)} lines" if len(t.lines) > 1 else "") + _guess(t)
+
+
+def _guess(*texts) -> str:
+    """A font without a width table is measured by an estimate on the wide side: the reader has to know."""
+    fonts = sorted({t.font for t in texts if not t.exact})
+    return f" (its width is an estimate: no table for the font {', '.join(fonts)})" if fonts else ""
 
 
 def _symbol(a, b) -> bool:
@@ -361,13 +380,13 @@ def d004(doc) -> list:
             for b, tb, bb in texts[i + 1:]:
                 if _apart(ba, bb, LABEL_HIT * 0.5) or _symbol(a, b):
                     continue
-                low, high = (a, b) if a.z < b.z else (b, a)
-                if high.filled and any(_within(low.box, _extent(r), 0.0) for r in high.bodies):
-                    continue                                                  # wholly behind a filled box: not seen
+                low, high = (ba, b) if a.z < b.z else (bb, a)
+                if high.filled and any(_within(low, _extent(r), 0.0) for r in high.bodies):
+                    continue                                                  # the lower text is wholly behind a filled box: not seen
                 bite = _bite(tb.rect, ta.rect, LABEL_HIT)
                 if bite:
                     v = _say(pg, f"the text {_short(a.text)!r} of shape {a.id} and the text {_short(b.text)!r} of shape {b.id} lie on each "
-                                 f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {a.at((max(ba[0], bb[0]), max(ba[1], bb[1])))}", [a.id, b.id], p)
+                                 f"other: {bite[0]:.2f} x {bite[1]:.2f} in near {a.at((max(ba[0], bb[0]), max(ba[1], bb[1])))}{_guess(ta, tb)}", [a.id, b.id], p)
                     out.append(v)
         for w in pg.shapes.values():
             if not _is_line(w) or not w.paths or not w.lined:
